@@ -14,6 +14,7 @@ import {
   type TransferReport,
 } from "@/store/pendingCreates";
 import type { Recipe } from "@/types/recipe";
+import type { ConfirmOptions } from "@/composables/useConfirm";
 
 /** Vorgemerkt: wird übertragen, sobald eine gültige Sitzung besteht. */
 export const LOCAL_PENDING_TEXT =
@@ -79,6 +80,16 @@ export function appendFailedMessage(error: unknown): string {
 function updateRejectedMessage(error: unknown, name?: string): string {
   const what = name ? `Rezept „${name}“` : "Rezept";
   return `${what} angelegt, letzte Änderung nicht übertragen: ${rejectReason(error)}.`;
+}
+
+/** Rückfrage vor dem Löschen eines Rezepts (`useConfirm().confirm`), überall gleich. */
+export function deleteConfirmOptions(name: string | undefined): ConfirmOptions {
+  return {
+    title: name ? `Rezept „${name}“ löschen?` : "Rezept löschen?",
+    confirmLabel: "Löschen",
+    cancelLabel: "Behalten",
+    danger: true,
+  };
 }
 
 /** Fehlermeldung, wenn das Löschen scheiterte; das Rezept bleibt. */

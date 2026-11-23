@@ -4,12 +4,14 @@ import { useRouter } from "vue-router";
 import { useColorMode } from "@vueuse/core";
 import { useRecipeStore } from "@/store/recipeStore";
 import { logout } from "@/auth/oidc";
+import { useConfirm } from "@/composables/useConfirm";
 
 declare const __COMMIT_HASH__: string;
 const commitHash = __COMMIT_HASH__;
 
 const router = useRouter();
 const recipeStore = useRecipeStore();
+const { confirm } = useConfirm();
 const { store: colorMode } = useColorMode({
   attribute: "data-bs-theme",
   storageKey: "my-cookbook-color-mode",
@@ -32,7 +34,12 @@ const roleLabel = computed(() => {
 const isAdmin = computed(() => role.value === "admin");
 
 async function handleLogout() {
-  if (!window.confirm("Möchtest du dich wirklich abmelden?")) return;
+  const ok = await confirm({
+    title: "Abmelden?",
+    confirmLabel: "Abmelden",
+    cancelLabel: "Angemeldet bleiben",
+  });
+  if (!ok) return;
   await logout();
 }
 </script>
