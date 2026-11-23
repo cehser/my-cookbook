@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { flushPromises, mount } from "@vue/test-utils";
+import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import { ref } from "vue";
 import type { Recipe } from "@/types/recipe";
 import { canEdit } from "@/auth/role";
@@ -35,7 +35,13 @@ const { store, push, toast, current, confirm, view, recent } = vi.hoisted(
   }),
 );
 
-vi.mock("@/store/recipeStore", () => ({ useRecipeStore: () => store }));
+// Reaktiver Proxy über `store`: Schreiben über `liveStore()` löst Watcher in
+// der offenen Ansicht aus (R-09); rohe Zuweisungen an `store` wie bisher
+vi.mock("@/store/recipeStore", async () => {
+  const { reactive } = await import("vue");
+  const live = reactive(store);
+  return { useRecipeStore: () => live };
+});
 vi.mock("@/store/uiStore", () => ({
   useUIStore: () => ({
     restoreUIState: vi.fn(),
@@ -59,7 +65,14 @@ vi.mock("@/composables/useConfirm", () => ({
 }));
 
 import { ApiError } from "@/api/client";
+import { useRecipeStore } from "@/store/recipeStore";
 import RecipeView from "./Recipe.vue";
+
+// Offene Ansichten hängen am reaktiven Store-Mock: nach jedem Test aushängen
+enableAutoUnmount(afterEach);
+
+/** Reaktiver Store-Mock (siehe `vi.mock` oben) */
+const liveStore = () => useRecipeStore() as unknown as typeof store;
 
 function render(settings: Settings, canDelete = false, attach = false) {
   store.settings = settings;
@@ -307,17 +320,37 @@ describe("Recipe: unbekanntes Rezept (R-09)", () => {
     expect(push).toHaveBeenCalledWith("/");
   });
 
-  it("Liste wird erst nach dem Öffnen verbindlich: Meldung und Eintrag entfernt", async () => {
+  it("Kaltstart: Ansicht offen, Liste kommt von der API ohne Treffer → Meldung, genau einmal aus „Zuletzt“", async () => {
     store.recipeListSource = null;
     const w = mountView();
+    expect(w.find(".spinner-border").exists()).toBe(true);
     expect(recent.trackRecipe).toHaveBeenCalledWith("r1");
+    expect(recent.forgetRecipe).not.toHaveBeenCalled();
 
-    // Store-Mock ist nicht reaktiv: Neu einhängen simuliert den neuen Stand
-    w.unmount();
-    store.recipeListSource = "api";
-    const w2 = mountView();
-    expect(w2.find(".recipe-missing h2").text()).toBe("Rezept nicht gefunden");
+    liveStore().recipeListSource = "api";
+    await flushPromises();
+    expect(w.find(".spinner-border").exists()).toBe(false);
+    expect(w.find(".recipe-missing h2").text()).toBe("Rezept nicht gefunden");
+    expect(recent.forgetRecipe).toHaveBeenCalledTimes(1);
     expect(recent.forgetRecipe).toHaveBeenCalledWith("r1");
+
+    // weiterer verbindlicher Abruf ohne Treffer: kein zweites Entfernen
+    liveStore().recipes = [{ recipe_uuid: "r3" } as Recipe];
+    await flushPromises();
+    expect(recent.forgetRecipe).toHaveBeenCalledTimes(1);
+    w.unmount();
+  });
+
+  it("Kaltstart: Ansicht offen, Liste nur aus dem Cache ohne Treffer → „nicht verfügbar“, bleibt in „Zuletzt“", async () => {
+    store.recipeListSource = null;
+    const w = mountView();
+    expect(w.find(".spinner-border").exists()).toBe(true);
+
+    liveStore().recipeListSource = "cache";
+    await flushPromises();
+    expect(w.find(".recipe-missing h2").text()).toBe("Rezept nicht verfügbar");
+    expect(recent.forgetRecipe).not.toHaveBeenCalled();
+    w.unmount();
   });
 
   it.each(["cache", "none"] as const)(
