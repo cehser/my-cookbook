@@ -144,6 +144,10 @@ describe("appendFeedback", () => {
     expect(deleteFailedMessage(new LocalReadError(new Error("idb")))).toBe(
       "Rezept nicht gelöscht: auf diesem Gerät nicht lesbar.",
     );
+    // Verzögerte Löschung abgelehnt (U.18): mit Namen, das Rezept ist zurück
+    expect(deleteFailedMessage(new ApiError(403, ""), "Apfelkuchen")).toBe(
+      "Rezept „Apfelkuchen“ nicht gelöscht: keine Berechtigung.",
+    );
   });
 
   it("Speichern gescheitert: Grund statt allgemeiner Meldung", () => {

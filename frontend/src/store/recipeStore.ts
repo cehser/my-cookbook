@@ -47,6 +47,18 @@ import {
   transferPending,
   type TransferReport,
 } from "@/store/pendingCreates";
+import { heldDeletions } from "@/store/pendingDeletes";
+import {
+  commitDelete,
+  flushDueDeletes,
+  scheduleDelete,
+  undoDelete,
+  withoutHeld,
+  type DeleteHost,
+  type DeleteRejected,
+  type ScheduleResult,
+  type UndoResult,
+} from "@/store/scheduledDeletes";
 import { saveChange, sessionError, type SaveResult } from "@/store/saveRecipe";
 import {
   markListRows,
@@ -131,6 +143,8 @@ export const useRecipeStore = defineStore("recipe", {
     rejectedIds: [] as string[],
     /** `sub` der Sitzung (auch abgelaufen), für Rechte in der Oberfläche */
     userSub: null as string | null,
+    /** Zuletzt abgelehnte verzögerte Löschung (für Toasts) */
+    deleteRejected: null as DeleteRejected | null,
   }),
 
   getters: {
@@ -196,10 +210,16 @@ export const useRecipeStore = defineStore("recipe", {
       if (await isAuthenticated()) await this.transferPending();
     },
 
-    /** Vorgemerkte Rezepte übertragen (nur mit gültiger Sitzung aufrufen). */
+    /**
+     * Vorgemerktes übertragen (nur mit gültiger Sitzung aufrufen): erst
+     * abgelaufene Löschungen, dann Anlagen (ohne die zum Löschen
+     * vorgemerkten).
+     */
     async transferPending(): Promise<void> {
+      await this.flushDueDeletes();
       const report = await transferPending({
         onCreated: (detail) => this.insertCreated(detailToRecipe(detail)),
+        held: await heldDeletions(),
       });
       // Parallele Aufrufer teilen den Lauf und damit dasselbe Objekt: Die
       // zweite Zuweisung ändert nichts, der Toast erscheint einmal.
@@ -240,11 +260,12 @@ export const useRecipeStore = defineStore("recipe", {
 
     /** Zeigt vorhandene Cache-Daten als vorläufigen Stand. */
     async showCachedData() {
-      const [settings, recipes, favorites, pending] = await Promise.all([
+      const [settings, recipes, favorites, pending, held] = await Promise.all([
         readSettings(),
         readRecipes(),
         readFavorites(),
         listPending(),
+        heldDeletions(),
       ]);
       if (!settings && !recipes && !favorites) return;
       // Nur übernehmen, solange nichts Verbindliches geladen ist
@@ -253,7 +274,9 @@ export const useRecipeStore = defineStore("recipe", {
         this.settings = settings;
         this.roleKnown = true;
       }
-      if (recipes) this.recipes = markListRows(recipes, pending);
+      if (recipes) {
+        this.recipes = withoutHeld(markListRows(recipes, pending), held);
+      }
       if (favorites) this.favorites = favorites;
       this.dataSource = "cache";
     },
@@ -310,7 +333,11 @@ export const useRecipeStore = defineStore("recipe", {
       const val = await readRecipes();
       if (val) {
         const pending = await listPending();
-        this.recipes = this.withPendingIds(markListRows(val, pending), pending);
+        const held = await heldDeletions();
+        this.recipes = withoutHeld(
+          this.withPendingIds(markListRows(val, pending), pending),
+          held,
+        );
         return "cache";
       }
       console.warn("Fallback to localstorage");
@@ -330,6 +357,7 @@ export const useRecipeStore = defineStore("recipe", {
       }
 
       recipes = this.withPendingIds(recipes, await listPending());
+      recipes = withoutHeld(recipes, await heldDeletions());
       void writeRecipes(recipes);
       this.recipes = recipes;
       return source;
@@ -421,6 +449,41 @@ export const useRecipeStore = defineStore("recipe", {
       const index = this.recipes.findIndex((r) => r.recipe_uuid === uuid);
       if (index >= 0) this.recipes.splice(index, 1);
       this.saveRecipes();
+    },
+
+    // --- Löschen mit Rückgängig (U.18, Ablauf in `store/scheduledDeletes.ts`) ---
+
+    /** Zustand und Rückrufe für `store/scheduledDeletes.ts` */
+    deleteHost(): DeleteHost {
+      return {
+        recipes: () => this.recipes,
+        saveRecipes: () => this.saveRecipes(),
+        deleteRecipe: (uuid) => this.deleteRecipe(uuid),
+        commitDelete: (uuid) => this.commitDelete(uuid),
+        onRejected: (rejected) => {
+          this.deleteRejected = rejected;
+        },
+      };
+    },
+
+    /** Sofort ausblenden, nach Ablauf (`dueAt`) senden, auch offline. */
+    scheduleDelete(uuid: string): Promise<ScheduleResult> {
+      return scheduleDelete(this.deleteHost(), uuid);
+    },
+
+    /** Rückgängig bis `dueAt`, siehe `UndoResult`. */
+    undoDelete(uuid: string): Promise<UndoResult> {
+      return undoDelete(this.deleteHost(), uuid);
+    },
+
+    /** Vorgemerkte Löschung über `deleteRecipe` senden. */
+    commitDelete(uuid: string): Promise<void> {
+      return commitDelete(this.deleteHost(), uuid);
+    },
+
+    /** Abgelaufene Löschungen senden (vor den Anlagen). */
+    flushDueDeletes(): Promise<void> {
+      return flushDueDeletes(this.deleteHost());
     },
 
     /**
@@ -683,6 +746,9 @@ export const useRecipeStore = defineStore("recipe", {
       const seq = startListFetch();
       const items = await recipeApi.listAll();
       const { pending, deleted } = await readPending();
+      // Zum Löschen vorgemerkte (Rückgängig, ausstehend) nicht wieder zeigen;
+      // zuletzt gelesen, danach läuft alles ohne `await` bis zur Zuweisung
+      const held = await heldDeletions();
       // Gelöschte Vorgemerkte, deren `DELETE` aussteht, nicht wieder zeigen
       const fromApi = items
         .map(listItemToRecipe)
@@ -690,7 +756,7 @@ export const useRecipeStore = defineStore("recipe", {
       const merged = mergeFetched(seq, fromApi);
       if (!merged) return;
       // Vorgemerkte (noch nicht übertragene) Rezepte bleiben sichtbar.
-      this.recipes = this.withPendingIds(merged, pending);
+      this.recipes = withoutHeld(this.withPendingIds(merged, pending), held);
       void writeRecipes(deepCopyJSON(this.recipes));
       this.prefetchRecipeDetails(fromApi);
     },
