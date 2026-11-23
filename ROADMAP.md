@@ -18,7 +18,7 @@ Erledigt (Archiv): U.1, U.3, U.4, U.5, U.6, U.7, U.8, U.9, U.11, U.12, U.13, U.1
 - [ ] U.10 Design-Tokens und Begriffe: Kontraste (X-01), Bootstrap-Farben (X-02), Glossar (X-06, inkl. Editor-Begriffe Speichern/Schließen/Entwurf/Verwerfen/Abschnitt/Weitere Angaben/Ergibt und „Std.“/„Min.“), `theme_color` (X-10), Platzhalter dunkel (H-07), Tag-Badge in der Rezeptansicht dunkel weiß (`bg-light`, Befund U.4), `btn-primary` blau statt Olivgrün (Befund U.5) · S–M · Opus · nach W.15
 - [ ] U.18 Löschen mit Rückgängig statt Rückfrage: Rezept sofort ausblenden, Toast „Rezept gelöscht · Rückgängig“ (5 s), DELETE verzögert mit Vormerkung nach `pendingCreates`-Muster (X-08) · M · Opus · nach U.11 · [Bericht U.11](docs/tasks/U.11.bericht.md)
 - [~] U.19 Editor: Abschnitte nur bei Bedarf (Regeln 1–3, Aufteilen-Sheet, Abschnittsmenü, Löschen mit Wahl und Rückgängig; D2 B, D3, D4, D15; E-06, E-12, E-13) · M · Opus · 2026-11-23 · [Auftrag](docs/tasks/U.19-editor-abschnitte.md)
-- [ ] U.21 Info-Dialog (ⓘ) abschaffen: alle vorhandenen Zeiten kompakt in der Infozeile (ohne Gesamtzeit die Einzelzeiten), Autor und Quelle als Fußzeile am Rezeptende, ⓘ und `MetadataOverlay` entfallen (Befund lokaler Test 2026-11-23) · S · Opus
+- [~] U.21 Info-Dialog abschaffen: Zeiten in der Infozeile, Autor/Quelle als Fußzeile, ⓘ und `MetadataOverlay` entfallen · S · Opus · 2026-11-23 · [Auftrag](docs/tasks/U.21-info-dialog-abschaffen.md)
 
 ## 5 — Einkaufsliste-Export
 Zutaten eines Rezepts als Einkaufsliste per Clipboard und Native Share. Plan: [ui-roadmap-2025-26.md](docs/plans/ui-roadmap-2025-26.md#sprint-5-einkaufsliste-export-1-2-tage--quick-win)
