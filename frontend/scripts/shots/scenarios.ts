@@ -70,6 +70,88 @@ function adminUser(name: string, role: string) {
   };
 }
 
+// U.4: Rezeptinhalt (Notizen, HACCP, Infozeile, ohne Bild, nicht gefunden)
+const LASAGNE_ID = "3f9a6c2e-81d4-4b7a-9e05-7c1d2b8a4f36";
+const LINSEN_ID = "a47e2b19-5c83-4d6f-8b20-e93f1c7d5a68";
+const UNKNOWN_ID = "00000000-dead-4bee-8f00-000000000404";
+
+const lasagne = {
+  id: LASAGNE_ID,
+  recipe_name: "Lasagne",
+  tags: ["Pasta"],
+  data: {
+    subtitle: "klassisch mit Ragù und Béchamel",
+    author: "Oma",
+    prep_time: "45 Minuten",
+    total_time: "3 Stunden 30 Minuten",
+    difficulty: "medium",
+    notes:
+      "Ragù am Vortag kochen, dann schmeckt es besser.\nLasagne vor dem Anschneiden 10 Minuten ruhen lassen.",
+    yields: [{ unit: "Portionen", value: 6 }],
+    sections: [{ section: "Ragù" }, { section: "Béchamel" }],
+    ingredients: [
+      {
+        name: "Zwiebel",
+        amounts: [{ amount: 1, unit: "" }],
+        section: "Ragù",
+        processing: ["fein gewürfelt"],
+      },
+      {
+        name: "Hackfleisch",
+        amounts: [{ amount: 600, unit: "g" }],
+        section: "Ragù",
+        notes: ["halb Rind, halb Schwein"],
+      },
+      {
+        name: "Milch",
+        amounts: [{ amount: 900, unit: "ml" }],
+        section: "Béchamel",
+      },
+      {
+        name: "Muskatnuss",
+        amounts: [{ amount: null, unit: "" }],
+        section: "Béchamel",
+        processing: ["frisch gerieben"],
+      },
+    ],
+    steps: [
+      {
+        step: "Zwiebel glasig dünsten, Hackfleisch zugeben und krümelig braten.",
+        section: "Ragù",
+        haccp: {
+          critical_control_point: "Kerntemperatur mindestens 75 °C",
+        },
+      },
+      {
+        step: "Mit Tomaten 2 Stunden schmoren.",
+        section: "Ragù",
+        notes: ["Wird es zu dick, etwas Wasser angießen."],
+      },
+      {
+        step: "Butter schmelzen, Mehl einrühren, Milch nach und nach zugeben.",
+        section: "Béchamel",
+      },
+    ],
+  },
+};
+
+const linsen = {
+  id: LINSEN_ID,
+  recipe_name: "Linsensuppe",
+  tags: ["Suppe"],
+  data: {
+    total_time: "40 Min.",
+    yields: [{ unit: "Portionen", value: 4 }],
+    ingredients: [
+      { name: "Linsen", amounts: [{ amount: 250, unit: "g" }], section: "" },
+      { name: "Möhren", amounts: [{ amount: 2, unit: "" }], section: "" },
+    ],
+    steps: [
+      { step: "Gemüse würfeln und anschwitzen.", section: "" },
+      { step: "Linsen zugeben und 30 Minuten köcheln.", section: "" },
+    ],
+  },
+};
 export const scenarios: Scenario[] = [
   {
     name: "rezept-nur-auf-geraet",
@@ -243,5 +325,66 @@ export const scenarios: Scenario[] = [
     seed: { user: { ...profileUser, role: "pending" } },
     themes: ["hell"],
     waitForText: "Wartet auf Freigabe",
+  },
+  {
+    name: "rezept-notizen-haccp",
+    description:
+      "Rezeptansicht (U.4): Schritt-Notiz, HACCP-Hinweis am Schritt, Infozeile, Notizblock zu",
+    route: `/recipe/${LASAGNE_ID}`,
+    seed: { user, serverRecipes: [lasagne] },
+    waitForText: "Kerntemperatur mindestens 75 °C",
+    fullPage: true,
+  },
+  {
+    name: "rezept-notizen-auf",
+    description:
+      "Rezeptansicht (U.4): Infozeile und aufgeklappte Rezept-Notizen vor „Zubereitung“",
+    route: `/recipe/${LASAGNE_ID}`,
+    seed: { user, serverRecipes: [lasagne] },
+    waitForText: "Ragù am Vortag kochen",
+    clicks: ["details.recipe-notes summary"],
+  },
+  {
+    name: "rezept-zutaten-verarbeitung",
+    description:
+      "Zutaten-Sheet „Nur aktuell“ (U.4): Verarbeitung hinter dem Namen, Zutat-Notiz darunter",
+    route: `/recipe/${LASAGNE_ID}`,
+    seed: { user, serverRecipes: [lasagne] },
+    waitForText: "Kerntemperatur mindestens 75 °C",
+    clicks: [".step-btn >> nth=0", ".bottom-bar-collapsed"],
+  },
+  {
+    name: "rezept-info-zeiten",
+    description:
+      "Info-Sheet (U.4): Autor und Einzelzeiten, ohne angehängtes „Min“",
+    route: `/recipe/${LASAGNE_ID}`,
+    seed: { user, serverRecipes: [lasagne] },
+    waitForText: "Kerntemperatur mindestens 75 °C",
+    clicks: ["button[aria-label='Informationen']"],
+  },
+  {
+    name: "rezept-ohne-bild",
+    description:
+      "Rezept ohne Bild (U.4, R-14/U.17): kompakter Titelblock ohne Bildfläche",
+    route: `/recipe/${LINSEN_ID}`,
+    seed: { user, serverRecipes: [linsen] },
+    waitForText: "Linsen zugeben",
+  },
+  {
+    name: "rezept-nicht-gefunden",
+    description:
+      "Unbekannte Rezept-ID, Liste von der API (U.4, R-09): „Rezept nicht gefunden“",
+    route: `/recipe/${UNKNOWN_ID}`,
+    seed: { user, serverRecipes: [linsen] },
+    waitForText: "Rezept nicht gefunden",
+  },
+  {
+    name: "rezept-nicht-verfuegbar",
+    description:
+      "Unbekannte Rezept-ID, Liste nicht ladbar (503, kein Cache; U.4, R-09): „Rezept nicht verfügbar“",
+    route: `/recipe/${UNKNOWN_ID}`,
+    seed: { user, serverRecipes: [linsen] },
+    responses: { "GET /recipes": { status: 503 } },
+    waitForText: "Rezept nicht verfügbar",
   },
 ];

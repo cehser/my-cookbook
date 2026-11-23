@@ -17,13 +17,15 @@ import IngredientsSection from "@/components/recipe/display/IngredientsSection.v
 import IngredientFilterToggle from "@/components/recipe/display/IngredientFilterToggle.vue";
 import MobileIngredientsBar from "@/components/recipe/display/MobileIngredientsBar.vue";
 import StepSection from "@/components/recipe/display/StepSection.vue";
-import LocalStatusBadge from "@/components/recipe/ui/LocalStatusBadge.vue";
+import RecipeHeader from "@/components/recipe/display/RecipeHeader.vue";
+import RecipeNotes from "@/components/recipe/display/RecipeNotes.vue";
 import { effectiveSections } from "@/js/recipeSections";
 import type { Recipe } from "@/types/recipe";
 
 const props = withDefaults(
   defineProps<{
     recipe: Recipe;
+    /** Bild-URL; leer = Rezept ohne Bild (kompakter Kopf, R-14) */
     imageSrc: string;
     editMode?: boolean;
     /** Kennzeichnung im Kopf (`store.localStatus`), wie an der Karte */
@@ -41,6 +43,15 @@ const { portions, unit, factor, hasYields, setPortions } = usePortions(
 );
 
 const { isDesktopOrTablet } = useViewport();
+
+// Kopf (Titel, Infozeile, ⓘ) für beide Layouts
+const headerProps = computed(() => ({
+  recipe: props.recipe,
+  imageSrc: props.imageSrc,
+  localStatus: props.localStatus,
+  portions: hasYields.value ? portions.value : null,
+  unit: hasYields.value ? unit.value : null,
+}));
 
 // UI state
 const showMetadata = ref(false);
@@ -206,56 +217,10 @@ defineExpose({ reinitObserver });
       <!-- Right Column: Recipe Content -->
       <main class="steps-column">
         <div class="card rounded-0">
-          <div id="recipe_title_container" class="recipe-image-container">
-            <img
-              class="card-img-top rounded-0"
-              id="recipe_img"
-              :src="imageSrc"
-              alt="Rezeptbild"
-            />
-            <!-- Slot for overlays on the image (e.g. favorite star) -->
-            <slot name="image-overlays" />
-
-            <!-- Metadaten-Button -->
-            <button
-              type="button"
-              class="metadata-toggle-icon"
-              aria-label="Informationen"
-              title="Informationen"
-              aria-haspopup="dialog"
-              @click.prevent.stop="showMetadata = true"
-            >
-              <i class="bi bi-info-circle" aria-hidden="true"></i>
-            </button>
-
-            <div class="card-body" id="recipe_title">
-              <LocalStatusBadge
-                v-if="localStatus"
-                class="title-local-badge"
-                :status="localStatus"
-              />
-              <h2 class="card-title">
-                <slot name="title">
-                  {{ recipe.recipe_name }}
-                </slot>
-              </h2>
-              <slot name="subtitle">
-                <p v-if="recipe.subtitle" class="card-text">
-                  {{ recipe.subtitle }}
-                </p>
-              </slot>
-              <div v-if="recipe.tags && recipe.tags.length" class="mt-2">
-                <span
-                  v-for="(tag, idx) in recipe.tags"
-                  :key="idx"
-                  class="badge bg-light text-dark me-1"
-                  >{{ tag }}</span
-                >
-              </div>
-            </div>
-          </div>
+          <RecipeHeader v-bind="headerProps" @info="showMetadata = true" />
 
           <div class="card-body">
+            <RecipeNotes :notes="recipe.notes" />
             <h3>Zubereitung</h3>
             <StepSection
               :sections="recipe.sections"
@@ -277,54 +242,9 @@ defineExpose({ reinitObserver });
   <div v-else class="recipe-container mobile-view">
     <div class="recipe-content">
       <div class="card rounded-0">
-        <div id="recipe_title_container" class="recipe-image-container">
-          <img
-            class="card-img-top rounded-0"
-            id="recipe_img"
-            :src="imageSrc"
-            alt="Rezeptbild"
-          />
-          <!-- Slot for overlays on the image (e.g. favorite star) -->
-          <slot name="image-overlays" />
-
-          <!-- Metadaten-Button -->
-          <button
-            type="button"
-            class="metadata-toggle-icon"
-            aria-label="Informationen"
-            title="Informationen"
-            aria-haspopup="dialog"
-            @click.prevent.stop="showMetadata = true"
-          >
-            <i class="bi bi-info-circle" aria-hidden="true"></i>
-          </button>
-          <div class="card-body" id="recipe_title">
-            <LocalStatusBadge
-              v-if="localStatus"
-              class="title-local-badge"
-              :status="localStatus"
-            />
-            <h2 class="card-title">
-              <slot name="title">
-                {{ recipe.recipe_name }}
-              </slot>
-            </h2>
-            <slot name="subtitle">
-              <p v-if="recipe.subtitle" class="card-text">
-                {{ recipe.subtitle }}
-              </p>
-            </slot>
-            <div v-if="recipe.tags && recipe.tags.length" class="mt-2">
-              <span
-                v-for="(tag, idx) in recipe.tags"
-                :key="idx"
-                class="badge bg-light text-dark me-1"
-                >{{ tag }}</span
-              >
-            </div>
-          </div>
-        </div>
+        <RecipeHeader v-bind="headerProps" @info="showMetadata = true" />
         <div class="card-body">
+          <RecipeNotes :notes="recipe.notes" />
           <h3>Zubereitung</h3>
           <StepSection
             :sections="recipe.sections"
@@ -360,8 +280,6 @@ defineExpose({ reinitObserver });
   <MetadataOverlay
     :show="showMetadata"
     :recipe="recipe"
-    :yields-value="hasYields ? portions : null"
-    :yields-unit="hasYields ? unit : null"
     @close="showMetadata = false"
   />
 
@@ -371,8 +289,4 @@ defineExpose({ reinitObserver });
 
 <style scoped>
 @import "@/assets/recipe-layout.css";
-
-.title-local-badge {
-  margin-bottom: var(--space-1);
-}
 </style>
