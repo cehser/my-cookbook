@@ -20,7 +20,11 @@ const { store: colorMode } = useColorMode({
 });
 
 const role = computed(() => recipeStore.settings.role);
-const roleText = computed(() => roleLabel(role.value));
+// Erst anzeigen, wenn die Rolle aus Server oder Cache feststeht; der
+// Vorgabewert `readonly` davor gilt nur für die Rechte.
+const roleText = computed(() =>
+  recipeStore.roleKnown ? roleLabel(role.value) : null,
+);
 const isAdmin = computed(() => role.value === "admin");
 
 // Name und E-Mail aus `/me` (offline: letzte Antwort für diesen `sub`).
@@ -70,7 +74,7 @@ async function handleLogout() {
           <div v-if="profile?.email" class="profile-email">
             {{ profile.email }}
           </div>
-          <div class="profile-role">{{ roleText }}</div>
+          <div v-if="roleText" class="profile-role">{{ roleText }}</div>
         </div>
       </div>
 

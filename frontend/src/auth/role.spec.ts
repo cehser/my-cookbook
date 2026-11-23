@@ -15,6 +15,7 @@ import {
   fetchRole,
   normalizeUserId,
   readStoredProfile,
+  readStoredRole,
   roleLabel,
   sameUser,
 } from "@/auth/role";
@@ -96,6 +97,27 @@ describe("roleLabel", () => {
     [undefined, "Unbekannte Rolle"],
   ] as const)("%s → %s", (role, label) => {
     expect(roleLabel(role)).toBe(label);
+  });
+});
+
+describe("readStoredRole", () => {
+  beforeEach(() => {
+    clearStoredRole();
+    vi.mocked(api.get).mockReset();
+  });
+
+  it("findet die Rolle unabhängig von der Schreibweise des sub", async () => {
+    vi.mocked(api.get).mockResolvedValue({
+      oidc_sub: SUB,
+      display_name: "Lena Neumann",
+      role: "editor",
+    });
+    await fetchRole();
+    expect(readStoredRole(SUB)).toBe("editor");
+    expect(readStoredRole(`{${SUB.toUpperCase()}}`)).toBe("editor");
+    expect(readStoredRole(SUB.replace(/-/g, ""))).toBe("editor");
+    expect(readStoredRole("11111111-2222-3333-4444-555555555555")).toBe(null);
+    expect(readStoredRole(null)).toBe(null);
   });
 });
 

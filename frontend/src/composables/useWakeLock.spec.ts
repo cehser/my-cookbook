@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, nextTick, ref, type Ref } from "vue";
-import { flushPromises, mount } from "@vue/test-utils";
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { useWakeLock } from "./useWakeLock";
 
 /** Nachgebauter WakeLockSentinel mit auslösbarem „release“. */
@@ -22,6 +22,8 @@ class FakeSentinel extends EventTarget {
 let sentinels: FakeSentinel[];
 let request: ReturnType<typeof vi.fn>;
 let visibility: DocumentVisibilityState;
+/** Alle Hosts; afterEach hängt übrig gebliebene aus (sonst hören sie weiter auf visibilitychange). */
+const hosts: VueWrapper[] = [];
 
 function setVisibility(state: DocumentVisibilityState) {
   visibility = state;
@@ -37,6 +39,7 @@ function host(enabled: Ref<boolean>) {
     },
   });
   const wrapper = mount(Comp);
+  hosts.push(wrapper);
   return { wrapper, api: () => api };
 }
 
@@ -58,6 +61,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  for (const w of hosts.splice(0)) {
+    if (!w.vm.$.isUnmounted) w.unmount();
+  }
   vi.restoreAllMocks();
   Reflect.deleteProperty(navigator, "wakeLock");
 });

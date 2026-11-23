@@ -28,7 +28,7 @@ Betrieb (Repo-Root, `docker-compose.yml` aus `.example` kopiert):
 
 ## Verifikation
 - Frontend: `npm run lint:check && npm run typecheck && npm test && npm run build`. Der Pre-Commit-Hook prüft nur lint-staged und `npm run typecheck` (keine Tests).
-- Backend: `uv sync --frozen && uv run ruff check && uv run ruff format --check && uv run pytest`. Bei Änderungen an Abhängigkeiten, Dockerfile oder Migrationen zusätzlich Container lokal bauen und starten (`docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`), im Log die erfolgreiche Migration prüfen, `GET /api/health`.
+- Backend: `uv sync --frozen && uv audit --frozen --preview-features audit-command && uv run ruff check && uv run ruff format --check && uv run pytest`. Bei Änderungen an Abhängigkeiten, Dockerfile oder Migrationen zusätzlich Container lokal bauen und starten (`docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`), im Log die erfolgreiche Migration prüfen, `GET /api/health`.
 - DB-Tests (Marker `db`, `backend/tests/db/`: Migrationen up/down/up, Rezept-API, `/me`) laufen nur mit `DB_HOST` und `DB_NAME=test…` (sie leeren das Schema!), sonst übersprungen. Lokal: `postgres:16-alpine` starten (nicht das Debian-Image, Collation siehe `.claude/rules/backend-tooling.md`), dann `DB_HOST=localhost DB_NAME=test_cookbook DB_USER=… DB_PASSWORD=… uv run pytest -m db`. Details im Docstring von `tests/db/conftest.py`.
 - CI: `.github/workflows/ci.yml` (Push auf `main`, Pull Requests) führt Frontend, Backend und DB-Tests aus; bei PRs baut `images` beide Images ohne Push, bei Push auf `main` baut `publish` nach allen Prüfungen und pusht nach ghcr.io (Tags: kurzer SHA, `main`). Actions per Commit-SHA gepinnt, Login/Build/Push per `docker`-CLI ohne weitere Actions. Schwachstellen: Frontend `npm audit --audit-level=high`, Backend `uv audit --frozen --preview-features audit-command` (jeder Fund scheitert, Ausnahmen siehe `.claude/rules/backend-tooling.md`).
 
@@ -47,4 +47,4 @@ Betrieb (Repo-Root, `docker-compose.yml` aus `.example` kopiert):
 - Aufträge: `docs/tasks/`
 - Pläne und Specs: `docs/plans/`
 - Ideen ohne Zuschnitt: [docs/IDEAS.md](docs/IDEAS.md)
-- Fließband: max 2 (Umsetzer bauen keinen Compose-Stack; DB-Tests und Shots nutzen freie Ports)
+- Fließband: max 3 (parallele Umsetzer prüfen den Container per `docker build`/`docker run` in eigenem Netz mit freiem Port statt über den Compose-Stack; DB-Tests und Shots nutzen ebenfalls freie Ports)
