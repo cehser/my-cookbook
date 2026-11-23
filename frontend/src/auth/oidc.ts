@@ -9,7 +9,7 @@
 import { userManager } from "@/auth/userManager";
 import { currentRenewal, setLogoutInProgress } from "@/auth/session";
 import { clearStoredRole } from "@/auth/role";
-import { clearUserData } from "@/js/offlineCache";
+import { clearUserData, unlockUserData } from "@/js/offlineCache";
 
 /**
  * Callback bei neuem Token (Login-Callback oder Erneuerung).
@@ -56,6 +56,7 @@ export async function logout(): Promise<void> {
     await userManager.signoutRedirect();
   } catch (e) {
     setLogoutInProgress(false);
+    unlockUserData();
     throw e;
   }
 }

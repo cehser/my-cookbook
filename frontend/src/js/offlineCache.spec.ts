@@ -35,6 +35,7 @@ import {
   readFavorites,
   readRecipes,
   readSettings,
+  unlockUserData,
   writeFavorites,
   writeRecipes,
   writeSettings,
@@ -65,6 +66,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   idb.data.clear();
   idb.sub = "user-a";
+  unlockUserData(); // clearUserData sperrt bis zum Seitenwechsel
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
 

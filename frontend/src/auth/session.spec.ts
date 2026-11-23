@@ -27,6 +27,7 @@ const cache = vi.hoisted(() => ({ has: vi.fn() }));
 vi.mock("@/auth/userManager", () => ({ userManager: um }));
 vi.mock("@/js/offlineCache", () => ({
   hasCachedRecipes: () => cache.has(),
+  unlockUserData: () => undefined,
 }));
 
 type Session = typeof import("@/auth/session");

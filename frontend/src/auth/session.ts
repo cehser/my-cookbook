@@ -20,7 +20,7 @@
 import { readonly, shallowRef } from "vue";
 import { ErrorResponse, type User } from "oidc-client-ts";
 import { userManager } from "@/auth/userManager";
-import { hasCachedRecipes } from "@/js/offlineCache";
+import { hasCachedRecipes, unlockUserData } from "@/js/offlineCache";
 
 /**
  * Ergebnis der Auth-Prüfung:
@@ -293,6 +293,7 @@ window.addEventListener("pageshow", (event) => {
   if (event.persisted) {
     loginStarted = false;
     logoutInProgress = false;
+    unlockUserData();
   }
 });
 

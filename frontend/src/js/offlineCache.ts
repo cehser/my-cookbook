@@ -111,10 +111,19 @@ async function readOwn<T>(key: string): Promise<T | undefined> {
   return value.data as T;
 }
 
-/** Ohne angemeldeten Nutzer wird nichts gespeichert. */
+/**
+ * Logout hat die Nutzerdaten verworfen: Bis zum Seitenwechsel (bzw.
+ * `unlockUserData`) schreibt nichts sie neu, auch kein noch laufendes Laden
+ * von Settings oder Favoriten.
+ */
+let userDataLocked = false;
+
+/** Ohne angemeldeten Nutzer und während des Logouts wird nichts gespeichert. */
 async function writeOwn(key: string, data: unknown): Promise<void> {
+  if (userDataLocked) return;
   const sub = await sessionSub();
-  if (!sub) return;
+  // Erneut prüfen: Der Logout kann während des Lesens begonnen haben
+  if (!sub || userDataLocked) return;
   const entry: UserEntry<unknown> = { sub, data };
   await write(key, entry);
 }
@@ -136,15 +145,22 @@ export function writeFavorites(favorites: string[]): Promise<void> {
 }
 
 /**
- * Beim Logout: Settings und Favoriten verwerfen. Rezeptliste und Details
- * bleiben (für alle Rollen gleich). Fehler werden nur protokolliert.
+ * Beim Logout: Settings und Favoriten verwerfen und weitere Schreibvorgänge
+ * sperren (`unlockUserData` hebt das auf). Rezeptliste und Details bleiben
+ * (für alle Rollen gleich). Fehler werden nur protokolliert.
  */
 export async function clearUserData(): Promise<void> {
+  userDataLocked = true;
   try {
     await delMany([KEY_SETTINGS, KEY_FAVORITES]);
   } catch (e) {
     console.warn("[OfflineCache] Löschen der Nutzerdaten fehlgeschlagen", e);
   }
+}
+
+/** Logout gescheitert bzw. Rückkehr per Zurück (bfcache): wieder schreiben. */
+export function unlockUserData(): void {
+  userDataLocked = false;
 }
 
 /**

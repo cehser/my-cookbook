@@ -28,11 +28,12 @@ vi.mock("@/auth/role", () => ({ clearStoredRole: vi.fn() }));
 
 import { logout } from "@/auth/oidc";
 import { clearStoredRole } from "@/auth/role";
-import { userManager } from "@/auth/userManager";
+import { currentUserSub, userManager } from "@/auth/userManager";
 import {
   readFavorites,
   readRecipes,
   readSettings,
+  unlockUserData,
   writeFavorites,
   writeRecipes,
   writeSettings,
@@ -43,6 +44,8 @@ describe("logout", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     idb.data.clear();
+    unlockUserData(); // vorheriger Test endete mit Logout
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
   });
 
   it("leert Settings und Favoriten im Cache, Rezepte bleiben", async () => {
@@ -59,5 +62,36 @@ describe("logout", () => {
     expect(idb.data.has("favorites")).toBe(false);
     expect(await readRecipes()).toHaveLength(1);
     expect(userManager.signoutRedirect).toHaveBeenCalled();
+  });
+
+  it("ein laufendes Laden schreibt nach dem Leeren nichts neu", async () => {
+    // Laden von Settings/Favoriten wartet beim Schreiben noch auf den `sub`
+    let resolveSub!: (sub: string) => void;
+    vi.mocked(currentUserSub).mockReturnValueOnce(
+      new Promise((r) => (resolveSub = r)),
+    );
+    const pendingWrite = writeSettings({ role: "editor" });
+    // … und eines startet erst während des Widerrufs
+    vi.mocked(userManager.revokeTokens).mockImplementationOnce(async () => {
+      await writeFavorites(["r1"]);
+    });
+
+    await logout();
+    resolveSub("user-a");
+    await pendingWrite;
+
+    expect(idb.data.has("settings")).toBe(false);
+    expect(idb.data.has("favorites")).toBe(false);
+  });
+
+  it("gescheiterter Logout gibt das Schreiben wieder frei", async () => {
+    vi.mocked(userManager.signoutRedirect).mockRejectedValueOnce(
+      new Error("Discovery-Timeout"),
+    );
+
+    await expect(logout()).rejects.toThrow("Discovery-Timeout");
+    await writeSettings({ role: "editor" });
+
+    expect(await readSettings()).toEqual({ role: "editor" });
   });
 });
