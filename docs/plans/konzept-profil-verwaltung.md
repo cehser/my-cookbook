@@ -312,6 +312,8 @@ Umsetzung von E1 C und E2 B, quer über viele Ansichten; deshalb nicht in U.8.
 - Neu: Kopfzeilen-Komponente für Unterseiten. Falls U.11 bis dahin eine gemeinsame Kopfzeile oder Dialoge liefert, diese nutzen.
 - Aufwand **M** bleibt. `Administration.vue` wird Übersicht, `components/admin/*` werden Seiteninhalte; `AdminRecipes.vue` schrumpft auf Export/Import.
 
+- **Zuschnitt laut Roadmap** (aus der Roadmap-Zeile hierher verschoben am 2026-11-23; maßgeblich, wo er von den Punkten oben abweicht): Nutzer mobil mit Rückfrage bei Herabstufung (V-02), Dunkelmodus (V-03), Wartung mit Rückfragen (V-04), Gliederung (V-05), Zurück (V-06), Freigaben mit Link und Max. Laufzeit (V-07); Rezeptliste, „Neues Rezept“, „Beispielrezept“, IndexedDB-„Speichern“ entfernen (E5); sofort speichern, nur KI-Modelle per „Speichern und prüfen“ (E9). Eine Seite mit gegliederten Abschnitten statt Unterseiten, Zähler springt per Anker zu „Nutzer“, abgelaufene Freigaben eingeklappt (E4); externe Bild-URLs: Hinweis „Bild nur verlinkt“ mit „Bild übernehmen“ für Bearbeiter (Editor oder ⋮-Menü, nicht Leseansicht), Wartung zeigt die Anzahl und blendet den Sammelknopf bei 0 aus (E6; Download scheitert auch bei neuen Importen, `recipes.py` `_auto_download_imageurl`).
+
 ### 6.4 11.1 und 11.2
 
 - **Ort:** Verwaltung › „Export und Import“. Export (11.1) und Import (11.2, ZIP und einzelne YAML-Datei) als zwei Aktionen auf dieser Seite.
