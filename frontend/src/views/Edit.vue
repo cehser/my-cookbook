@@ -2,7 +2,7 @@
 import { ref, computed, nextTick } from "vue";
 import { useRouter, useRoute, onBeforeRouteLeave } from "vue-router";
 import { onKeyStroke } from "@vueuse/core";
-import SectionCard from "@/components/edit/SectionCard.vue";
+import SectionList from "@/components/edit/SectionList.vue";
 import EditHeader from "@/components/edit/EditHeader.vue";
 import DraftBanner from "@/components/edit/DraftBanner.vue";
 import EditTags from "@/components/edit/EditTags.vue";
@@ -16,14 +16,10 @@ import { useToast } from "@/composables/useToast";
 import { useConfirm, type SheetAction } from "@/composables/useConfirm";
 import { useDraft, type DraftEntry } from "@/composables/useDraft";
 import { useEditHistory } from "@/composables/useEditHistory";
-import { useSectionEditor } from "@/composables/useSectionEditor";
-import { useIngredientEditor } from "@/composables/useIngredientEditor";
-import { useStepEditor } from "@/composables/useStepEditor";
-import { useRowDelete } from "@/composables/useRowDelete";
-import { useRowSortable } from "@/composables/useRowSortable";
 import { useRecipeStore } from "@/store/recipeStore";
 import { editStatus } from "@/js/editStatus";
 import { findInvalidQuantity } from "@/js/invalidQuantity";
+import { normalizeForEditor } from "@/js/recipeSections";
 import {
   EMPTY_RECIPE_TEXT,
   dropEmptyRows,
@@ -57,25 +53,6 @@ const {
   setYieldsValue,
   loadRecipe,
 } = useRecipeHelper({ recipeId: idRef });
-
-// --- Editor CRUD Composables ---
-const { addSection, updateSectionName, deleteSection, moveSection } =
-  useSectionEditor(current_recipe);
-const {
-  ingredient_units,
-  addIngredient,
-  updateIngredient,
-  reorderIngredientInSection,
-  crossMoveIngredient,
-} = useIngredientEditor(current_recipe);
-const {
-  addStep,
-  updateStepText,
-  updateStepNotes,
-  reorderStepInSection,
-  crossMoveStep,
-} = useStepEditor(current_recipe);
-const { deleteRow } = useRowDelete(current_recipe);
 
 // Override do_recalc default
 do_recalc.value = false;
@@ -117,16 +94,23 @@ const showBanner = computed(
   () => bannerFor.value !== null && bannerFor.value === currentJson.value,
 );
 
+/** Abschnitte normalisieren (Konzept Editor 3, Regeln 1–2) */
+const normalize = () =>
+  !!current_recipe.value && normalizeForEditor(current_recipe.value);
+
 // --- Undo / Redo (inkl. Strg/Cmd+Z/Y) ---
 const { undo, redo, canUndo, canRedo, reset } = useEditHistory(
   current_recipe,
   isLoaded,
   {
     onLoaded() {
+      // Regeln 1–2 vor dem Schnappschuss: Altrezepte gelten nicht als geändert
+      if (normalize()) reset();
       loadedSnapshot.value = JSON.stringify(current_recipe.value);
       // Nur die Listenzeile: kein Editor, also auch keinen Entwurf darüber
       if (loadFailed.value) return;
-      // Entwurf übernehmen, nicht rückgängig zu machen
+      // Entwurf übernehmen, nicht rückgängig zu machen (normalisiert schon
+      // parseDraft, damit er als unverändert gilt und seine Zeit behält)
       if (restoreDraft()) {
         reset();
         bannerFor.value = JSON.stringify(current_recipe.value);
@@ -335,17 +319,6 @@ async function askLeave(): Promise<boolean> {
       return false;
   }
 }
-// --- Abschnitte ziehen (Ziel erscheint erst mit dem Rezept) ---
-const sectionContainerRef = ref<HTMLElement>();
-useRowSortable(sectionContainerRef, {
-  handle: ".section-drag-handle",
-  onReorder(oldIndex, newIndex) {
-    const sections = current_recipe.value?.sections;
-    if (!sections) return;
-    const [moved] = sections.splice(oldIndex, 1);
-    sections.splice(newIndex, 0, moved!);
-  },
-});
 // Schließen: zurück bzw. Home; die Rückfrage kommt aus dem Route-Guard
 function close() {
   if (!window.history.state?.back) router.push("/");
@@ -391,14 +364,6 @@ function close() {
     </div>
 
     <BContainer v-else-if="current_recipe" class="edit-body mt-3 mb-5">
-      <datalist id="ingredient-units-list">
-        <option
-          v-for="unit in ingredient_units"
-          :key="unit"
-          :value="unit"
-        ></option>
-      </datalist>
-
       <!-- Titel & Untertitel — nebeneinander auf lg+ -->
       <BRow class="mb-3 g-3">
         <BCol lg="6">
@@ -443,45 +408,10 @@ function close() {
         </BCol>
       </BRow>
 
-      <!-- ===== Rezept-Inhalt: SectionCards ===== -->
+      <!-- Rezept-Inhalt: Listen bzw. Abschnitte (U.19) -->
       <h2 class="h3 mt-4 mb-3">Rezept-Inhalt</h2>
 
-      <div ref="sectionContainerRef">
-        <SectionCard
-          v-for="(section, idx) in current_recipe.sections"
-          :key="'sec-' + idx"
-          :section="section"
-          :sections="current_recipe.sections"
-          :ingredients="current_recipe.ingredients"
-          :steps="current_recipe.steps"
-          :section-index="idx"
-          :show-header="current_recipe.sections.length > 1"
-          @update:section-name="updateSectionName(idx, $event)"
-          @delete-section="deleteSection(idx)"
-          @move-section="moveSection(idx, $event)"
-          @add-ingredient="addIngredient($event)"
-          @add-step="addStep($event)"
-          @delete-ingredient="deleteRow('ingredients', $event)"
-          @update-ingredient="(i, ing) => updateIngredient(i, ing)"
-          @delete-step="deleteRow('steps', $event)"
-          @update-step-text="(i, txt) => updateStepText(i, txt)"
-          @update-step-notes="(i, notes) => updateStepNotes(i, notes)"
-          @reorder-ingredient="(o, n) => reorderIngredientInSection(idx, o, n)"
-          @reorder-step="(o, n) => reorderStepInSection(idx, o, n)"
-          @cross-move-ingredient="
-            (origIdx, targetLocal, targetSec) =>
-              crossMoveIngredient(origIdx, targetLocal, targetSec)
-          "
-          @cross-move-step="
-            (origIdx, targetLocal, targetSec) =>
-              crossMoveStep(origIdx, targetLocal, targetSec)
-          "
-        />
-      </div>
-
-      <BButton variant="outline-secondary" class="mt-2" @click="addSection">
-        <i class="bi bi-plus"></i> Abschnitt hinzufügen
-      </BButton>
+      <SectionList :recipe="current_recipe" />
 
       <MoreDetails :recipe="current_recipe" />
     </BContainer>

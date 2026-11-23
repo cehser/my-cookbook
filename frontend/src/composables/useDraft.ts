@@ -2,6 +2,7 @@ import { ref, watch, onBeforeUnmount, type Ref, type ComputedRef } from "vue";
 import { watchDebounced, useEventListener } from "@vueuse/core";
 import type { Recipe } from "@/types/recipe";
 import { normalizeRecipeTimes } from "@/js/recipeTime";
+import { normalizeForEditor } from "@/js/recipeSections";
 
 /**
  * Stand des Entwurfs für den Speicherstand im Editor (Konzept 4.4):
@@ -43,23 +44,31 @@ interface UseDraftReturn {
 
 const DRAFT_PREFIX = "draft:";
 
+/**
+ * Rezept eines Entwurfs wie beim Laden in den Editor: Zeiten älterer
+ * Entwürfe als Text (vor U.20) in Minuten, Abschnitte nach Regel 1–2 (U.19).
+ * So gleicht der Editor nach dem Wiederherstellen dem gelesenen Entwurf; die
+ * Normalisierung zählt nicht als Änderung, der Zeitpunkt bleibt.
+ */
+function draftRecipe(raw: Recipe): Recipe {
+  const recipe = normalizeRecipeTimes(raw);
+  normalizeForEditor(recipe);
+  return recipe;
+}
+
 /** Neues Format `{ savedAt, recipe }` oder Altformat (Rezept direkt). */
 export function parseDraft(stored: string): DraftEntry | null {
   try {
     const parsed = JSON.parse(stored) as unknown;
     if (!parsed || typeof parsed !== "object") return null;
     const obj = parsed as Record<string, unknown>;
-    // Zeiten älterer Entwürfe als Text (vor U.20) in Minuten
     if (obj.recipe && typeof obj.recipe === "object") {
       return {
         savedAt: typeof obj.savedAt === "string" ? obj.savedAt : null,
-        recipe: normalizeRecipeTimes(obj.recipe as Recipe),
+        recipe: draftRecipe(obj.recipe as Recipe),
       };
     }
-    return {
-      savedAt: null,
-      recipe: normalizeRecipeTimes(obj as unknown as Recipe),
-    };
+    return { savedAt: null, recipe: draftRecipe(obj as unknown as Recipe) };
   } catch {
     return null;
   }

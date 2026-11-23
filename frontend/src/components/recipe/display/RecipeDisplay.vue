@@ -11,7 +11,6 @@ import {
 import { useViewport } from "@/composables/useViewport";
 import { usePortions } from "@/composables/usePortions";
 import { useDebounceFn } from "@vueuse/core";
-import MetadataOverlay from "@/components/recipe/display/MetadataOverlay.vue";
 import PortionControl from "@/components/recipe/display/PortionControl.vue";
 import IngredientsSection from "@/components/recipe/display/IngredientsSection.vue";
 import IngredientFilterToggle from "@/components/recipe/display/IngredientFilterToggle.vue";
@@ -19,6 +18,7 @@ import MobileIngredientsBar from "@/components/recipe/display/MobileIngredientsB
 import StepSection from "@/components/recipe/display/StepSection.vue";
 import RecipeHeader from "@/components/recipe/display/RecipeHeader.vue";
 import RecipeNotes from "@/components/recipe/display/RecipeNotes.vue";
+import RecipeSource from "@/components/recipe/display/RecipeSource.vue";
 import { effectiveSections } from "@/js/recipeSections";
 import type { Recipe } from "@/types/recipe";
 
@@ -47,7 +47,7 @@ const { portions, unit, factor, hasYields, setPortions } = usePortions(
 
 const { isDesktopOrTablet } = useViewport();
 
-// Kopf (Titel, Infozeile, ⓘ) für beide Layouts
+// Kopf (Titel, Infozeile) für beide Layouts
 const headerProps = computed(() => ({
   recipe: props.recipe,
   imageSrc: props.imageSrc,
@@ -57,7 +57,6 @@ const headerProps = computed(() => ({
 }));
 
 // UI state
-const showMetadata = ref(false);
 const onlyCurrentDesktop = ref(false);
 const onlyCurrentMobile = ref(true);
 const ingredientsExpanded = ref(false);
@@ -227,11 +226,7 @@ defineExpose({ reinitObserver, scaling });
       <!-- Right Column: Recipe Content -->
       <div class="steps-column">
         <div class="card rounded-0">
-          <RecipeHeader
-            v-bind="headerProps"
-            :title-tag="titleTag"
-            @info="showMetadata = true"
-          />
+          <RecipeHeader v-bind="headerProps" :title-tag="titleTag" />
 
           <div class="card-body">
             <RecipeNotes :notes="recipe.notes" />
@@ -244,6 +239,7 @@ defineExpose({ reinitObserver, scaling });
               key-prefix="desktop-"
               @select-step="selectStep"
             />
+            <RecipeSource :recipe="recipe" />
             <!-- Slot unter der Zubereitung (z. B. Vorlage des Imports) -->
             <slot name="after-steps" />
           </div>
@@ -256,11 +252,7 @@ defineExpose({ reinitObserver, scaling });
   <div v-else class="recipe-container mobile-view">
     <div class="recipe-content">
       <div class="card rounded-0">
-        <RecipeHeader
-          v-bind="headerProps"
-          :title-tag="titleTag"
-          @info="showMetadata = true"
-        />
+        <RecipeHeader v-bind="headerProps" :title-tag="titleTag" />
         <div class="card-body">
           <RecipeNotes :notes="recipe.notes" />
           <h2 class="h3">Zubereitung</h2>
@@ -272,6 +264,7 @@ defineExpose({ reinitObserver, scaling });
             key-prefix="mobile-"
             @select-step="selectStep"
           />
+          <RecipeSource :recipe="recipe" />
           <slot name="after-steps" />
         </div>
       </div>
@@ -293,13 +286,6 @@ defineExpose({ reinitObserver, scaling });
       @update:only-current="onlyCurrentMobile = $event"
     />
   </div>
-
-  <!-- Informationen: Sheet bzw. Dialog (AppSheet) -->
-  <MetadataOverlay
-    :show="showMetadata"
-    :recipe="recipe"
-    @close="showMetadata = false"
-  />
 
   <!-- Slot for extra content (FAB, ShareManager, etc.) -->
   <slot name="after-content" />
