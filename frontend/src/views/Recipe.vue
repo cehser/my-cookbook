@@ -308,7 +308,8 @@ function goBack() {
           <!-- Share Manager Overlay -->
           <ShareManager
             :show="showShareManager"
-            :recipe-id="current_recipe?.recipe_uuid"
+            :recipe-id="current_recipe.recipe_uuid"
+            :recipe-name="current_recipe.recipe_name"
             @close="showShareManager = false"
           />
         </template>
