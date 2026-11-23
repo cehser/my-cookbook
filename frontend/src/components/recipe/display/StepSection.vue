@@ -2,6 +2,8 @@
 import { computed } from "vue";
 import type { Step, Section } from "@/types/recipe";
 import { effectiveSections } from "@/js/recipeSections";
+import ItemNotes from "./ItemNotes.vue";
+import HaccpHint from "./HaccpHint.vue";
 
 const props = defineProps<{
   sections: Section[];
@@ -27,19 +29,6 @@ const shownSections = computed(() =>
 function getFilteredSteps(sectionName: string) {
   return props.steps.filter((x) => (x.section ?? "") === sectionName);
 }
-
-function getStepNumber(sectionName: string, stepIndex: number) {
-  let globalIndex = 0;
-  for (const section of shownSections.value) {
-    if (section.section === sectionName) {
-      return globalIndex + stepIndex + 1;
-    }
-    globalIndex += props.steps.filter(
-      (x) => (x.section ?? "") === section.section,
-    ).length;
-  }
-  return stepIndex + 1;
-}
 </script>
 
 <template>
@@ -57,7 +46,7 @@ function getStepNumber(sectionName: string, stepIndex: number) {
       placeholder="Abschnittsname"
     />
 
-    <!-- Steps -->
+    <!-- Schritte, nummeriert je Abschnitt (R-13, entschieden 2026-11-23) -->
     <ul class="list-group list-group-numbered list-group-flush">
       <li
         class="list-group-item"
@@ -68,18 +57,21 @@ function getStepNumber(sectionName: string, stepIndex: number) {
         v-for="(step, stepIndex) in getFilteredSteps(section.section)"
         :key="keyPfx + 'step-' + stepIndex"
         :data-section="section.section"
-        :data-step-number="getStepNumber(section.section, stepIndex)"
       >
-        <!-- Ganze Zeile antippbar (::after), Text bleibt normal umbrochen -->
-        <button
-          v-if="!editMode"
-          type="button"
-          class="step-btn"
-          :aria-pressed="steps.indexOf(step) === activeStep"
-          @click="$emit('select-step', steps.indexOf(step))"
-        >
-          {{ step.step }}
-        </button>
+        <!-- Ganze Zeile antippbar (::after), Text bleibt normal umbrochen;
+             Notizen und HACCP darunter fangen das Antippen nicht ab -->
+        <div v-if="!editMode" class="step-body">
+          <button
+            type="button"
+            class="step-btn"
+            :aria-pressed="steps.indexOf(step) === activeStep"
+            @click="$emit('select-step', steps.indexOf(step))"
+          >
+            {{ step.step }}
+          </button>
+          <ItemNotes :notes="step.notes" />
+          <HaccpHint :haccp="step.haccp" />
+        </div>
         <BFormTextarea v-else v-model="step.step" rows="3" />
       </li>
     </ul>
@@ -115,9 +107,15 @@ function getStepNumber(sectionName: string, stepIndex: number) {
     box-shadow var(--transition-fast);
 }
 
-.step-btn {
+/* Text und Hinweise untereinander, die Nummer (::before) bleibt links */
+.step-body {
   flex: 1;
   min-width: 0;
+}
+
+.step-btn {
+  display: block;
+  width: 100%;
   padding: 0;
   border: none;
   background: none;
