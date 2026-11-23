@@ -95,8 +95,20 @@ describe("AdminYamlImport", () => {
     w.unmount();
   });
 
+  it("leere Datei: Meldung von js-yaml, nichts angelegt", async () => {
+    // js-yaml 5 wirft bei leerer Eingabe (auch nur Kommentare) selbst
+    const w = render();
+    await pick(w, "# nur Kommentar\n");
+    expect(toast).toHaveBeenCalledWith(
+      expect.stringMatching(/^Fehler beim Importieren: /),
+      "danger",
+    );
+    expect(store.appendRecipe).not.toHaveBeenCalled();
+    w.unmount();
+  });
+
   it.each([
-    ["leer", ""],
+    ["null", "~\n"],
     ["nur Text", "hallo\n"],
     ["Liste", "- a\n- b\n"],
   ])("Datei %s: Meldung, nichts angelegt", async (_label, yaml) => {
