@@ -16,6 +16,11 @@ Ein Rezept ohne Abschnitte zeigt zwei schlichte Listen „Zutaten“ und „Schr
 - `7aecf84` chore(frontend): ungenutztes InlineEditField entfernen
 - `f3bcb01` Merge branch 'main' into U.19-editor-abschnitte
 - `e968a08` docs(frontend): Screenshots Abschnitte nach Merge neu
+- `8137f47`, `58d418a` docs(roadmap): Bericht U.19
+- `34e6e82` fix(frontend): Abschnitte in Entwurf und KI-Import normalisieren (Nacharbeit 1)
+- `2ed5a6a` fix(frontend): Abschnittsname aus Leerzeichen als "Ohne Überschrift" (Nacharbeit 1)
+- `7b2f983` docs(frontend): Normalisierung in Entwurf und initRecipe festhalten (Nacharbeit 1)
+- `6b04dae` docs(roadmap): Bericht U.19 um Nacharbeit 1 ergänzt
 
 ## Verifikation
 Nach dem Merge von `main`:
@@ -79,7 +84,7 @@ Nach dem Merge von `main`:
     - `recipes.spec.ts` neu (+2)
     - `recipeSections.spec.ts` +1
   - KI-Import und Duplikat sind in `Edit.spec.ts` mit der Rezeptform geprüft, die der jeweilige Weg an den Editor übergibt (`initRecipe` bzw. Kopie). Der Ablauf über Router und `appendRecipe` ist nicht Teil des Tests; im Betrieb lädt `/edit` beide wie jedes Rezept über `onLoaded`.
-  - Fixtures `ORIGINAL`/`recipe()` in `useDraft.spec.ts` haben jetzt `sections: [{ section: "" }]` statt `[]`.
+  - Fixture `recipe()` in `useDraft.spec.ts` hat jetzt `sections: [{ section: "" }]` statt `[]`, wie `ORIGINAL` in `Edit.spec.ts`.
 - Runde 1, Befund 2 (`sectionLabel` trimmt nicht) → `2ed5a6a`:
   - `sectionLabel` und `isStructured` trimmen.
   - `RowMenu` nutzt `sectionLabel`, `SectionCard` markiert einen Namen aus Leerzeichen als unbenannt.
@@ -102,7 +107,7 @@ Nach dem Merge von `main`:
 - **Abschnitte ziehen** entfällt ganz, auch ab 768 px (der Auftrag lässt „gar nicht“ zu). Verschieben geht über das Menü.
 - **Umbenennen** im Sheet, nicht inline.
 - **Übernommener Inhalt** steht als Block hinter den Einträgen des Ziels, beim ersten Abschnitt vor denen des nächsten. Die Konzeptskizze legt das nicht fest.
-- **`initRecipe` geändert** (Nacharbeit 1): Es ordnet Abschnitte jetzt wie Regel 1 (verwaiste vorne). Das gilt auch für YAML-Import und das Laden über `initRecipe`; die Ansicht zeigte sie schon vorher so.
+- **`initRecipe` geändert** (Nacharbeit 1): Es ordnet Abschnitte jetzt wie Regel 1 (verwaiste vorne). Das gilt auch für den YAML-Import. Bei bisher so angelegten Rezepten stehen sie in `sections` hinten; das bleibt, bis jemand umsortiert, denn Regel 1 ordnet nur fehlende Namen ein.
 - **Überschriften** nach dem Merge mit U.14: „Rezept-Inhalt“ h2, Abschnittstitel h3, „Zutaten“/„Schritte“ darunter h4. Ohne Abschnitte bleiben „Zutaten“/„Schritte“ h3 wie in U.14.
 
 ## Nachgetragen in Specs/Plänen
@@ -118,4 +123,4 @@ Nach dem Merge von `main`:
 - `U.19` fertig
 
 ## Vorschlag Roadmap-Zeilen
-`- [x] U.19 Editor – Abschnitte nur bei Bedarf · 2026-11-23 · 8137f47`
+`- [x] U.19 Editor – Abschnitte nur bei Bedarf · 2026-11-23 · 7b2f983`
