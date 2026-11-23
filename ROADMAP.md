@@ -12,7 +12,7 @@ Erledigt (Archiv): W.1, W.2, W.3, W.4, W.5, W.6, W.7, W.8, W.9, W.10, W.11, W.12
 - [ ] W.21 PostgreSQL 16 → 19: Dump/Restore als Skript mit Zielversion als Parameter (`scripts/pg-major-upgrade.sh`: Backup, Stopp, neues Volume an `/var/lib/postgresql` – ab 18 liegt PGDATA unter `/<major>/docker`, Restore, Gegenprüfung; altes Volume als Rückweg), CI, DB-Tests, Compose-Beispiel und Doku auf 19, Probelauf mit Kopie der Produktivdaten, Checkpoint vor dem Live-Schritt · M · Opus · nach Release von 19.1 (voraussichtlich 2027-02; PG 16 hat Support bis 2028-11) · Server ohne Git-Checkout (Skript per `scp`), vorher Backup laut README
 
 ## U — UX-2
-Bewertung und Verbesserung der Bedienung in Rezeptansicht, Bearbeitung, Profil und Verwaltung. Grundlage: [Audit](docs/plans/ux-audit.md) (61 Befunde, IDs in Klammern), Editor nach [Konzept](docs/plans/konzept-editor.md) (D1–D15 entschieden 2026-11-23). Reihenfolge: 7.1 frei (Editor fertig); U.10 frei. Touch-Ziele (X-03) je Ansicht im jeweiligen Punkt.
+Bewertung und Verbesserung der Bedienung in Rezeptansicht, Bearbeitung, Profil und Verwaltung. Grundlage: [Audit](docs/plans/ux-audit.md) (61 Befunde, IDs in Klammern), Editor nach [Konzept](docs/plans/konzept-editor.md) (D1–D15 entschieden 2026-11-23). Reihenfolge: 7.1 und U.10 parallel. Touch-Ziele (X-03) je Ansicht im jeweiligen Punkt.
 Erledigt (Archiv): U.1, U.3, U.4, U.5, U.6, U.7, U.8, U.9, U.11, U.12, U.13, U.14, U.15, U.16, U.17, U.18, U.19, U.20, U.21 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
 - [~] U.10 Design-Tokens, Kontraste und Glossar (X-01, X-02, X-06 freigegeben inkl. „Geteilte Links“, X-10, H-07, Befunde U.4/U.5/U.7/U.9) · M · Opus · 2026-11-23 · [Auftrag](docs/tasks/U.10-tokens-und-glossar.md)
@@ -30,7 +30,7 @@ Persönliche Notizen am Rezept, auch per Spracheingabe. Plan: [ui-roadmap-2025-2
 ## 7 — Rezept anlegen
 Ein Anlegeweg, angelegt wird erst beim Speichern; der Wizard aus [ui-roadmap-2025-26.md](docs/plans/ui-roadmap-2025-26.md#sprint-7-rezept-erstellungs-wizard-1-woche) entfällt (D13). Plan: [Konzept Editor](docs/plans/konzept-editor.md) 6.1, 8.2
 
-- [ ] 7.1 Anlegen erst beim Speichern, ein Anlegeweg (H-03, A-02, Duplizieren als Entwurf; Speichern erst mit Zutat oder Schritt) · M · Opus · nach U.19
+- [~] 7.1 Anlegen erst beim Speichern, ein Anlegeweg (FAB, KI-Import, Duplizieren), Entwürfe neuer Rezepte, Fotos im Entwurf in IndexedDB (H-03, A-02, R-15) · M · Opus · 2026-11-23 · [Auftrag](docs/tasks/7.1-anlegen-beim-speichern.md)
 
 ## 10 — PDF-Export
 Einzelne Rezepte als PDF mit festem Layout aus der App teilen. Ansatz (2026-11-23): PDF im Browser mit pdfmake (nachgeladen, offline), kein Druck-CSS, keine Erzeugung auf dem Server.
