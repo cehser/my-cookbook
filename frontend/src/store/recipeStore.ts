@@ -640,9 +640,8 @@ export const useRecipeStore = defineStore("recipe", {
           console.warn("Failed to add favorite via API", e);
         }
       }
-      const favorites = [...((await readFavorites()) || [])];
-      if (!favorites.includes(uuid)) favorites.push(uuid);
-      void writeFavorites(favorites);
+      // Aus dem Store, nicht aus dem Cache: Der kann fremd oder leer sein
+      void writeFavorites([...this.favorites]);
     },
 
     async removeFavorite(uuid: string) {
@@ -657,10 +656,7 @@ export const useRecipeStore = defineStore("recipe", {
           console.warn("Failed to remove favorite via API", e);
         }
       }
-      const favorites = ((await readFavorites()) || []).filter(
-        (id: string) => id !== uuid,
-      );
-      void writeFavorites(favorites);
+      void writeFavorites([...this.favorites]);
     },
 
     // --- API-backed actions ---

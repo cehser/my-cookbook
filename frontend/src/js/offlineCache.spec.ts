@@ -123,6 +123,30 @@ describe("offlineCache: Settings und Favoriten je Nutzer", () => {
     expect(await readFavorites()).toEqual(["neu"]);
   });
 
+  it.each([
+    ["Altbestand ohne `sub`", () => idb.data.set("favorites", ["alt"])],
+    ["leerer Cache", () => undefined],
+  ])(
+    "Stern offline (%s): Cache aus den Favoriten im Store",
+    async (_, prepare) => {
+      prepare();
+      idb.sub = SUB_A;
+      setActivePinia(createPinia());
+      const store = useRecipeStore();
+      store.favorites = ["a", "b"];
+
+      await store.addFavorite("c");
+      await vi.waitFor(async () =>
+        expect(await readFavorites()).toEqual(["a", "b", "c"]),
+      );
+
+      await store.removeFavorite("b");
+      await vi.waitFor(async () =>
+        expect(await readFavorites()).toEqual(["a", "c"]),
+      );
+    },
+  );
+
   it("clearUserData leert Settings und Favoriten, Rezepte bleiben", async () => {
     await cacheAsUserA();
     await writeRecipes([{ recipe_uuid: "r1" } as Recipe]);
