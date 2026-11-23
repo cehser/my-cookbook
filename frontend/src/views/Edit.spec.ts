@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import {
+  DOMWrapper,
+  flushPromises,
+  mount,
+  type VueWrapper,
+} from "@vue/test-utils";
 import { ref } from "vue";
 import type { Recipe } from "@/types/recipe";
 import type { Settings } from "@/types/settings";
@@ -887,5 +892,234 @@ describe("Edit: Speichern bei unlesbarer Menge (U.6)", () => {
     await flushPromises();
     const sent = store.setRecipe.mock.calls[0]![0] as Recipe;
     expect(sent.ingredients[0]!.amounts[0]!.amount).toBe(1.5);
+  });
+});
+
+describe("Edit: Abschnitte (U.19)", () => {
+  const ing = (name: string, section: string) => ({
+    name,
+    amounts: [{ amount: 1, unit: "" }],
+    section,
+  });
+  const plain = {
+    sections: [{ section: "" }],
+    ingredients: [ing("Mehl", ""), ing("Zucker", "")],
+    steps: [{ step: "Kneten", section: "" }],
+  } as Partial<Recipe>;
+  const twoParts = {
+    sections: [{ section: "Teig" }, { section: "Füllung" }],
+    ingredients: [ing("Mehl", "Teig"), ing("Quark", "Füllung")],
+    steps: [
+      { step: "Kneten", section: "Teig" },
+      { step: "Rühren", section: "Füllung" },
+    ],
+  } as Partial<Recipe>;
+
+  const body = () => new DOMWrapper(document.body);
+  const headers = (w: VueWrapper) =>
+    w.findAll(".section-title").map((h) => h.text());
+  const sectionOf = (w: VueWrapper, name: string) =>
+    w.find(`[data-section-name="${name}"]`);
+  const rowNames = (w: VueWrapper, name: string) =>
+    sectionOf(w, name)
+      .findAll(".ingredient-row [data-field=name]")
+      .map((f) => (f.element as HTMLTextAreaElement).value);
+  const lastToast = () =>
+    toast.mock.calls.at(-1) as [string, string, ToastOptions | undefined];
+
+  async function fillNames(...values: string[]) {
+    const inputs = body().findAll(".app-sheet input");
+    for (const [i, v] of values.entries()) await inputs[i]!.setValue(v);
+    await body().find(".section-name-confirm").trigger("click");
+    await flushPromises();
+  }
+  async function sectionMenu(w: VueWrapper, name: string, item: string) {
+    await sectionOf(w, name).find(".section-menu-toggle").trigger("click");
+    await sectionOf(w, name)
+      .findAll("[role=menuitem]")
+      .find((i) => i.text().includes(item))!
+      .trigger("click");
+    await flushPromises();
+  }
+  const action = (text: string) =>
+    body()
+      .findAll(".app-action")
+      .find((b) => b.text() === text);
+
+  it("verwaiste Einträge: als Abschnitt vorne, Rezept gilt nicht als geändert (E-12)", async () => {
+    const w = await render(
+      {
+        sections: [{ section: "Teig" }],
+        ingredients: [ing("Mehl", "Teig"), ing("Perlen", "Deko")],
+        steps: [{ step: "Backen", section: "Teig" }],
+      },
+      false,
+      "",
+      true,
+    );
+    expect(headers(w)).toEqual(["Deko", "Teig"]);
+    expect(rowNames(w, "Deko")).toEqual(["Perlen"]);
+    expect(statusText(w)).toBe("Gespeichert");
+    expect(saveButton(w).attributes("disabled")).toBeDefined();
+  });
+
+  it("ohne Abschnitte: schlichte Listen ohne Rahmen, „In Abschnitte aufteilen …“", async () => {
+    const w = await render(plain, false, "", true);
+    expect(w.find(".section-header").exists()).toBe(false);
+    expect(w.find(".section-card.card").exists()).toBe(false);
+    expect(w.find(".section-plain").text()).toContain("Zutaten");
+    expect(w.find(".section-split").text()).toBe("In Abschnitte aufteilen …");
+    expect(w.find(".section-add").exists()).toBe(false);
+  });
+
+  it("Aufteilen: beide Namen Pflicht und verschieden, dann zwei benannte Abschnitte", async () => {
+    const w = await render(plain, false, "", true);
+    await w.find(".section-split").trigger("click");
+    await flushPromises();
+    const labels = body()
+      .findAll(".app-sheet label")
+      .map((l) => l.text());
+    expect(labels).toEqual(["Bisheriger Teil heißt", "Neuer Abschnitt"]);
+
+    await fillNames("Teig", "teig");
+    expect(body().find(".app-sheet .invalid-feedback").text()).toBe(
+      "„teig“ gibt es schon.",
+    );
+    expect(headers(w)).toEqual([]);
+
+    await fillNames("Teig", "Füllung");
+    expect(body().find(".app-sheet").exists()).toBe(false);
+    expect(headers(w)).toEqual(["Teig", "Füllung"]);
+    expect(rowNames(w, "Teig")).toEqual(["Mehl", "Zucker"]);
+    expect(rowNames(w, "Füllung")).toEqual([]);
+    expect(w.find(".section-add").exists()).toBe(true);
+  });
+
+  it("Umbenennen auf vorhandenen Namen: abgelehnt, Sheet bleibt", async () => {
+    const w = await render(twoParts, false, "", true);
+    await sectionMenu(w, "Füllung", "Umbenennen");
+    await fillNames("TEIG");
+    expect(body().find(".app-sheet .invalid-feedback").text()).toBe(
+      "„TEIG“ gibt es schon.",
+    );
+    await fillNames("Quarkfüllung");
+    expect(headers(w)).toEqual(["Teig", "Quarkfüllung"]);
+    expect(rowNames(w, "Quarkfüllung")).toEqual(["Quark"]);
+  });
+
+  it("+ Abschnitt verlangt einen Namen; neben unbenanntem keine Kopie (E-13)", async () => {
+    const w = await render(
+      {
+        sections: [{ section: "" }, { section: "Deko" }],
+        ingredients: [ing("Mehl", ""), ing("Perlen", "Deko")],
+        steps: [],
+      },
+      false,
+      "",
+      true,
+    );
+    expect(headers(w)).toEqual(["Ohne Überschrift", "Deko"]);
+    await w.find(".section-add").trigger("click");
+    await flushPromises();
+    await fillNames("");
+    expect(body().find(".app-sheet .invalid-feedback").text()).toBe(
+      "Bitte einen Namen eingeben.",
+    );
+    await fillNames("Füllung");
+    expect(headers(w)).toEqual(["Ohne Überschrift", "Deko", "Füllung"]);
+    expect(rowNames(w, "Ohne Überschrift")).toEqual(["Mehl"]);
+    expect(rowNames(w, "Füllung")).toEqual([]);
+  });
+
+  it("Menü: Nach unten verschiebt den Abschnitt", async () => {
+    const w = await render(twoParts, false, "", true);
+    await sectionMenu(w, "Teig", "Nach unten");
+    expect(headers(w)).toEqual(["Füllung", "Teig"]);
+  });
+
+  it("Löschen mit Übernehmen: Wahl im Sheet, Rückgängig im Toast", async () => {
+    const w = await render(twoParts, false, "", true);
+    await sectionMenu(w, "Füllung", "Löschen");
+    expect(body().find(".app-sheet-title").text()).toBe("„Füllung“ löschen?");
+    expect(body().find(".app-action-text").text()).toContain(
+      "Danach bleibt nur „Teig“",
+    );
+    expect(action("Abschnitt mit 1 Zutat und 1 Schritt löschen")).toBeDefined();
+    await action("Inhalt in „Teig“ übernehmen")!.trigger("click");
+    await flushPromises();
+
+    // ein Abschnitt übrig: unbenannt, Gliederung weg
+    expect(headers(w)).toEqual([]);
+    expect(vmOf(w).current_recipe.ingredients.map((i) => i.section)).toEqual([
+      "",
+      "",
+    ]);
+    const [text, , options] = lastToast();
+    expect(text).toBe("Abschnitt „Füllung“ gelöscht, Inhalt in „Teig“.");
+    options!.action!.onClick();
+    await flushPromises();
+    expect(headers(w)).toEqual(["Teig", "Füllung"]);
+    expect(rowNames(w, "Füllung")).toEqual(["Quark"]);
+  });
+
+  it("Mitlöschen kann das Rezept leeren: Speichern läuft in die Sperre", async () => {
+    const w = await render(
+      {
+        sections: [{ section: "Teig" }, { section: "Füllung" }],
+        ingredients: [ing("Quark", "Füllung")],
+        steps: [],
+      },
+      false,
+      "",
+      true,
+    );
+    await sectionMenu(w, "Füllung", "Löschen");
+    await action("Abschnitt mit 1 Zutat löschen")!.trigger("click");
+    await flushPromises();
+    expect(lastToast()[0]).toBe("Abschnitt „Füllung“ gelöscht.");
+    expect(vmOf(w).current_recipe.ingredients).toEqual([]);
+
+    await saveButton(w).trigger("click");
+    await flushPromises();
+    expect(store.setRecipe).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith(
+      "Ein Rezept braucht mindestens eine Zutat oder einen Schritt. Zum Entfernen das Rezept löschen.",
+      "warning",
+    );
+  });
+
+  it("Speichern und Laden: Einträge bleiben in ihrem Abschnitt", async () => {
+    store.setRecipe.mockResolvedValue({ status: "saved" });
+    const w = await render(plain, false, "", true);
+    await w.find(".section-split").trigger("click");
+    await flushPromises();
+    await fillNames("Teig", "Füllung");
+    await sectionOf(w, "Füllung")
+      .find(".section-ingredients .row-add")
+      .trigger("click");
+    await flushPromises();
+    await sectionOf(w, "Füllung")
+      .find(".ingredient-row [data-field=name]")
+      .setValue("Quark");
+    await saveButton(w).trigger("click");
+    await flushPromises();
+
+    const sent = store.setRecipe.mock.calls[0]![0] as Recipe;
+    expect(sent.sections).toEqual([
+      { section: "Teig" },
+      { section: "Füllung" },
+    ]);
+    w.unmount();
+
+    const again = await render(
+      JSON.parse(JSON.stringify(sent)) as Recipe,
+      false,
+      "",
+      true,
+    );
+    expect(headers(again)).toEqual(["Teig", "Füllung"]);
+    expect(rowNames(again, "Teig")).toEqual(["Mehl", "Zucker"]);
+    expect(rowNames(again, "Füllung")).toEqual(["Quark"]);
+    expect(statusText(again)).toBe("Gespeichert");
   });
 });
