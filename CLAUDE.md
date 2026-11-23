@@ -47,4 +47,4 @@ Betrieb (Repo-Root, `docker-compose.yml` aus `.example` kopiert):
 - Aufträge: `docs/tasks/`
 - Pläne und Specs: `docs/plans/`
 - Ideen ohne Zuschnitt: [docs/IDEAS.md](docs/IDEAS.md)
-- Fließband: max 2 (Umsetzer bauen keinen Compose-Stack; DB-Tests und Shots nutzen freie Ports)
+- Fließband: max 2 (parallele Umsetzer prüfen den Container per `docker build`/`docker run` in eigenem Netz mit freiem Port statt über den Compose-Stack; DB-Tests und Shots nutzen ebenfalls freie Ports)
