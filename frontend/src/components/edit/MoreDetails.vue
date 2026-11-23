@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { Recipe } from "@/types/recipe";
+import { TIME_FIELDS, type TimeField } from "@/js/recipeTime";
+import { formatRecipeTime } from "@/js/formatRecipeTime";
 
 /**
  * „Weitere Angaben“ am Ende des Editors, zugeklappt (Konzept 5.6, D12,
@@ -23,12 +25,31 @@ const source = computed({
   },
 });
 
+// Zeiten als ganze Minuten (U.20); ab 60 Min. zeigt ein Hinweis die Umrechnung
 const TIMES = [
-  { key: "prep_time", label: "Vorbereitung", placeholder: "15 Min." },
-  { key: "cook_time", label: "Koch-/Bratzeit", placeholder: "30 Min." },
-  { key: "bake_time", label: "Backzeit", placeholder: "45 Min." },
-  { key: "total_time", label: "Gesamtzeit", placeholder: "1 Std. 30 Min." },
+  { key: "prep_time", label: TIME_FIELDS.prep_time, placeholder: "15" },
+  { key: "cook_time", label: TIME_FIELDS.cook_time, placeholder: "30" },
+  { key: "bake_time", label: TIME_FIELDS.bake_time, placeholder: "45" },
+  { key: "total_time", label: TIME_FIELDS.total_time, placeholder: "90" },
 ] as const;
+
+/** Leer → `null`; sonst ganze, nicht negative Minuten (Rest ignoriert). */
+function setTime(key: TimeField, event: Event) {
+  const input = event.target as HTMLInputElement;
+  const value = input.valueAsNumber;
+  props.recipe[key] =
+    input.value === "" || !Number.isFinite(value) || value < 0
+      ? null
+      : Math.round(value);
+}
+
+/** „= 1 Std. 30 Min.“ unter dem Feld, nur ab einer Stunde */
+function timeHint(key: TimeField): string {
+  const minutes = props.recipe[key];
+  return typeof minutes === "number" && minutes >= 60
+    ? `= ${formatRecipeTime(minutes)}`
+    : "";
+}
 </script>
 
 <template>
@@ -60,13 +81,24 @@ const TIMES = [
         />
       </div>
       <div v-for="t in TIMES" :key="t.key" class="col-6 col-lg-3">
-        <label :for="`v2-${t.key}`" class="form-label">{{ t.label }}</label>
+        <label :for="`v2-${t.key}`" class="form-label"
+          >{{ t.label }} (Min.)</label
+        >
         <input
           :id="`v2-${t.key}`"
-          v-model="recipe[t.key]"
+          :value="recipe[t.key] ?? ''"
+          type="number"
+          inputmode="numeric"
+          min="0"
+          step="1"
           class="form-control"
           :placeholder="t.placeholder"
+          :aria-describedby="timeHint(t.key) ? `v2-${t.key}-hint` : undefined"
+          @input="setTime(t.key, $event)"
         />
+        <div v-if="timeHint(t.key)" :id="`v2-${t.key}-hint`" class="form-text">
+          {{ timeHint(t.key) }}
+        </div>
       </div>
       <div class="col-sm-6 col-lg-3">
         <label for="v2-difficulty" class="form-label">Schwierigkeit</label>
