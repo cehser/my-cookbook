@@ -21,10 +21,10 @@ Erledigt (Archiv): U.1, U.3, U.12, U.13, U.15 → [roadmap-archiv.md](docs/roadm
 - [ ] U.5 Editor: Verlassen mit Rückfrage (E-01), Kopfleiste (E-02), Mengen (E-04), Abschnitt löschen (E-06), Begriffe (E-07), Tag-Feld (E-08), E-09–E-11 · M · Opus · nach U.13
 - [ ] U.6 Editor mobil: Zielgrößen und Zeilenhöhe (E-03), Zutatzeile (E-05), 16-px-Eingaben (X-07) · M · Opus · nach U.5
 - [ ] U.7 KI-Import glätten: Fortschritt (A-03), Seitenreihenfolge (A-04); A-02 nur abgestimmt mit 7.1 · S · Opus
-- [ ] U.8 Profil nach [Konzept](docs/plans/konzept-profil-verwaltung.md) 3.1: Name und E-Mail (`/me` um `email` erweitern, E7), Rolle deutsch/`pending` (P-03), Darstellung „dieses Gerät“, Zeile „Verwaltung“ mit Untertitel (P-05) und Zähler wartender Nutzer, auch am Profil-Tab (P-04, E8, ohne Mail); P-01 entfällt mit U.15 · S · Opus · nach U.15
+- [~] U.8 Profil nach [Konzept](docs/plans/konzept-profil-verwaltung.md) 3.1: Name, E-Mail (`/me`), Rolle deutsch, Zähler wartender Nutzer · S · Opus · 2026-11-23 · [Auftrag](docs/tasks/U.8-profil.md)
 - [ ] U.9 Verwaltung nach [Konzept](docs/plans/konzept-profil-verwaltung.md) 3.2/4, Zuschnitt in 6.3 (V-02–V-07, E4–E6, E9) · S–M · Opus · nach U.15
 - [ ] U.10 Design-Tokens und Begriffe: Kontraste (X-01), Bootstrap-Farben (X-02), Glossar (X-06), `theme_color` (X-10), Platzhalter dunkel (H-07) · S–M · Opus · nach W.15
-- [ ] U.11 Gemeinsame Dialog- und Sheet-Komponente mit Fokus/Escape (X-04), eigene Bestätigungsdialoge statt `confirm()` (X-08) · M · Opus · nach W.15
+- [~] U.11 Gemeinsame Dialog- und Sheet-Komponente (X-04), Bestätigung statt `confirm()` (X-08) · M · Opus · 2026-11-23 · [Auftrag](docs/tasks/U.11-dialog-und-sheet.md)
 - [ ] U.14 Karten, Tags und Semantik: Tag-Bedienung in der Übersicht touch-tauglich (Abgleich PO), Demo-Rezept (H-04), Kartenmenü/FAB (H-05), Karten barrierefrei (H-06), Seitenstruktur (X-09), Teilen-Sheet (R-12), Kopfmenü (R-15) · S–M · Opus · nach U.11
 - [ ] U.16 Wake Lock in geteilten Rezepten (`SharedRecipe.vue`, `useWakeLock` aus U.3); Entscheidung beim Zuschnitt: immer an oder eigener Schalter · XS–S · Opus · [Bericht U.3](docs/tasks/U.3.bericht.md)
 - [ ] U.17 Dunkelmodus: Bildfläche im Rezeptkopf ohne Bild bleibt hellgrau (sichtbar in `docs/plans/w40-screenshot-harness/iphone-dunkel-rezept-*.png`) · XS · Opus
