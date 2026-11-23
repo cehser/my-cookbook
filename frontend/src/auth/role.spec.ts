@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/api/client", () => ({ api: { get: vi.fn() } }));
 vi.mock("@/auth/session", () => ({
@@ -6,11 +6,16 @@ vi.mock("@/auth/session", () => ({
   RENEW_TIMEOUT_SECONDS: 10,
 }));
 
+import { api } from "@/api/client";
 import {
   canDeleteRecipe,
   canEdit,
   canFavorite,
+  clearStoredRole,
+  fetchRole,
   normalizeUserId,
+  readStoredProfile,
+  roleLabel,
   sameUser,
 } from "@/auth/role";
 
@@ -76,4 +81,71 @@ describe("canDeleteRecipe", () => {
       expect(canDeleteRecipe({ role, sub, createdBy, pending })).toBe(allowed);
     },
   );
+});
+
+describe("roleLabel", () => {
+  it.each([
+    ["pending", "Wartet auf Freigabe"],
+    ["readonly", "Lesen"],
+    ["editor", "Bearbeiten"],
+    ["admin", "Verwalten"],
+    ["superuser", "Unbekannte Rolle"],
+    ["toString", "Unbekannte Rolle"],
+    ["", "Unbekannte Rolle"],
+    [null, "Unbekannte Rolle"],
+    [undefined, "Unbekannte Rolle"],
+  ] as const)("%s → %s", (role, label) => {
+    expect(roleLabel(role)).toBe(label);
+  });
+});
+
+describe("readStoredProfile", () => {
+  const me = {
+    oidc_sub: SUB,
+    display_name: "Lena Neumann",
+    email: "lena@example.org",
+    role: "editor",
+  };
+
+  beforeEach(() => {
+    clearStoredRole();
+    vi.mocked(api.get).mockReset();
+  });
+
+  it("merkt Name und E-Mail aus /me je sub", async () => {
+    vi.mocked(api.get).mockResolvedValue(me);
+    await fetchRole();
+    const expected = {
+      sub: SUB,
+      displayName: "Lena Neumann",
+      email: "lena@example.org",
+    };
+    expect(readStoredProfile(SUB.toUpperCase())).toEqual(expected);
+    expect(readStoredProfile("11111111-2222-3333-4444-555555555555")).toBe(
+      null,
+    );
+    expect(readStoredProfile(null)).toBe(null);
+    // offline nach Kaltstart: aus localStorage, nicht im Settings-Cache
+    expect(JSON.parse(localStorage.getItem("my-cookbook-profile")!)).toEqual(
+      expected,
+    );
+  });
+
+  it("ohne E-Mail in der Antwort: null", async () => {
+    vi.mocked(api.get).mockResolvedValue({ ...me, email: undefined });
+    await fetchRole();
+    expect(readStoredProfile(SUB)?.email).toBe(null);
+  });
+
+  it("ohne Antwort kein Profil; Logout löscht es", async () => {
+    vi.mocked(api.get).mockRejectedValue(new Error("offline"));
+    await fetchRole();
+    expect(readStoredProfile(SUB)).toBe(null);
+
+    vi.mocked(api.get).mockResolvedValue(me);
+    await fetchRole();
+    clearStoredRole();
+    expect(readStoredProfile(SUB)).toBe(null);
+    expect(localStorage.getItem("my-cookbook-profile")).toBe(null);
+  });
 });

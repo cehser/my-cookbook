@@ -83,6 +83,7 @@ export function createMockApi(seed: Seed, overrides: MockResponses = {}) {
             body: {
               oidc_sub: seed.user.sub,
               display_name: seed.user.name,
+              email: seed.user.email ?? null,
               role: seed.user.role,
             },
           }

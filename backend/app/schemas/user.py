@@ -30,6 +30,8 @@ class UserRoleUpdate(BaseModel):
 class CurrentUserResponse(BaseModel):
     oidc_sub: uuid.UUID
     display_name: str
+    # Additiv (U.8): für den Profilkopf; ältere Clients ignorieren das Feld.
+    email: str | None = None
     role: str
 
     model_config = {"from_attributes": True}
