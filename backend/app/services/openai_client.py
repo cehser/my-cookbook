@@ -31,7 +31,7 @@ def require_openai_key() -> str:
     if not settings.openai_api_key:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="OpenAI API-Key nicht konfiguriert. Bitte Server-Admin kontaktieren.",
+            detail="OpenAI API-Key nicht konfiguriert. Bitte den Betreiber kontaktieren.",
         )
     return settings.openai_api_key
 
@@ -69,7 +69,7 @@ def translate_openai_error(exc: Exception, model: str | None = None) -> HTTPExce
         if _error_code(exc) == "insufficient_quota":
             return HTTPException(
                 status.HTTP_503_SERVICE_UNAVAILABLE,
-                "Das OpenAI-Guthaben ist aufgebraucht. Bitte Server-Admin kontaktieren.",
+                "Das OpenAI-Guthaben ist aufgebraucht. Bitte den Betreiber kontaktieren.",
             )
         return HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
@@ -79,7 +79,7 @@ def translate_openai_error(exc: Exception, model: str | None = None) -> HTTPExce
         return HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "Der OpenAI-Zugang wurde abgelehnt (API-Key ungültig oder ohne Berechtigung)."
-            " Bitte Server-Admin kontaktieren.",
+            " Bitte den Betreiber kontaktieren.",
         )
     if isinstance(exc, openai.NotFoundError) or (
         isinstance(exc, openai.APIStatusError) and _error_code(exc) == "model_not_found"
@@ -87,7 +87,7 @@ def translate_openai_error(exc: Exception, model: str | None = None) -> HTTPExce
         return HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             f"Das konfigurierte Modell{model_hint} ist nicht verfügbar."
-            " Bitte Server-Admin kontaktieren.",
+            " Bitte den Betreiber kontaktieren.",
         )
     if isinstance(exc, openai.BadRequestError):
         return HTTPException(
