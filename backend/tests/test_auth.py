@@ -22,12 +22,14 @@ pytestmark = pytest.mark.anyio
 
 SOME_ID = str(uuid.uuid4())
 
-# Je Stufe eine Route ohne Request-Body (dazu der Gesamtexport), mit niedrigster erlaubter Rolle.
+# Je Stufe eine Route ohne Request-Body (dazu Gesamtexport und -import; der Import prüft die
+# Rolle vor dem Body), mit niedrigster erlaubter Rolle.
 STAGE_ROUTES = [
     ("GET", "/api/v1/recipes", "readonly"),
     ("DELETE", f"/api/v1/shares/{SOME_ID}", "editor"),
     ("GET", "/api/v1/admin/users", "admin"),
     ("GET", "/api/v1/admin/export", "admin"),
+    ("POST", "/api/v1/admin/import", "admin"),
     ("GET", "/api/v1/admin/external-images", "admin"),
 ]
 
