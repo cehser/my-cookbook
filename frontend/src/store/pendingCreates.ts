@@ -51,6 +51,18 @@ export class LocalReadError extends Error {
   }
 }
 
+/**
+ * Neues Rezept (`onlyNew`, 7.1): Die ID gehört einem eigenen Rezept, das seit
+ * dem Anlegen bearbeitet wurde. Keine Wiederholung, nicht überschreiben;
+ * anders als ein fremdes 409 aber nie als `foreign` markieren.
+ */
+export class ExistingRecipeError extends Error {
+  constructor(public readonly conflict: unknown) {
+    super("ID gehört einem vorhandenen, inzwischen bearbeiteten Rezept");
+    this.name = "ExistingRecipeError";
+  }
+}
+
 /** Ohne angemeldeten Nutzer (`sub`) wird nichts vorgemerkt. */
 export class NotSignedInError extends Error {
   constructor() {
@@ -407,11 +419,14 @@ async function pushUpdate(recipe: Recipe): Promise<CreateOutcome> {
  * (`created` mit `updateError`). Ausfälle (offline, Timeout, 5xx, 401) wirft
  * die Funktion weiter.
  *
- * `onlyNew` (neues Rezept aus dem Editor, 7.1): Ein 409 wird nie als eigenes
- * Rezept überschrieben. Nur eine Wiederholung mit unverändertem Stand
- * (verlorene Antwort) gilt als angelegt, ohne zu schreiben; sonst `rejected`
- * mit dem 409. So überschreibt ein `?neu=1` mit der ID eines vorhandenen
- * Rezepts dieses nie.
+ * `onlyNew` (neues Rezept aus dem Editor, 7.1): Ein eigenes Rezept gilt nur
+ * als Wiederholung (verlorene Antwort), wenn es seit dem Anlegen nicht
+ * bearbeitet wurde (`created_at === updated_at`; beide setzt das Backend in
+ * derselben Transaktion, jeder PUT setzt `updated_at` neu). Dann wie sonst
+ * PUT des gesendeten Stands. Ein Vergleich der Nutzdaten taugt dafür nicht,
+ * weil das Backend sie normalisiert. Wurde es bearbeitet, `rejected` mit
+ * `ExistingRecipeError` (nie `foreign`): Ein `?neu=1` mit der ID eines
+ * bearbeiteten Rezepts überschreibt dieses nicht.
  */
 export async function createWithClientId(
   recipe: Recipe,
@@ -435,7 +450,9 @@ export async function createWithClientId(
       deepCopyJSON(recipeToPayload(recipe)),
     );
     if (unchanged) return { status: "created", detail: existing };
-    if (onlyNew) return { status: "rejected", error: e };
+    if (onlyNew && existing.created_at !== existing.updated_at) {
+      return { status: "rejected", error: new ExistingRecipeError(e) };
+    }
     const updated = await pushUpdate(recipe);
     return updated.status === "rejected"
       ? { status: "created", detail: existing, updateError: updated.error }

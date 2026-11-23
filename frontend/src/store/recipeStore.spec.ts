@@ -46,7 +46,7 @@ vi.mock("@/auth/session", () => ({
 }));
 
 import { api, ApiError, OfflineError } from "@/api/client";
-import { LocalReadError } from "@/store/pendingCreates";
+import { ExistingRecipeError, LocalReadError } from "@/store/pendingCreates";
 import { IncompleteRecipeError, listItemToRecipe } from "@/js/recipeMapping";
 import {
   recipeApi,
@@ -238,6 +238,45 @@ const detail = (
     first_image_id: null,
     updated_at: "2026-11-16T12:00:00Z",
   }) as unknown as RecipeDetail;
+/**
+ * Server-Detail, wie das Backend es nach `normalize_recipe_data` liefert:
+ * alle Felder gesetzt (`null`, `[]`, `{}`), Einträge ergänzt, Tags sortiert.
+ * Nutzdaten weichen deshalb immer vom gesendeten Stand ab (7.1, Nacharbeit 2).
+ */
+const normalizedDetail = (
+  id: string,
+  { edited = false, createdBy = "USER-A" } = {},
+): RecipeDetail =>
+  ({
+    id,
+    recipe_name: "Apfelkuchen",
+    data: {
+      subtitle: null,
+      author: null,
+      source_url: null,
+      source_book: null,
+      prep_time: null,
+      cook_time: null,
+      bake_time: null,
+      total_time: null,
+      notes: null,
+      yields: null,
+      imageurl: null,
+      recalc_exp: null,
+      difficulty: null,
+      sections: [{ section: "" }],
+      ingredients: [],
+      steps: [{ step: "", section: "", notes: [], haccp: {} }],
+    },
+    tags: ["Kuchen", "backen"],
+    first_image_id: null,
+    created_by: createdBy,
+    updated_by: createdBy,
+    created_at: "2026-11-24T00:00:00.123456Z",
+    updated_at: edited
+      ? "2026-11-24T01:00:00.000000Z"
+      : "2026-11-24T00:00:00.123456Z",
+  }) as unknown as RecipeDetail;
 const listItem = (id: string): RecipeListItem =>
   ({
     id,
@@ -324,11 +363,46 @@ describe("recipeStore.appendRecipe", () => {
     expect(pending()).toEqual([]);
   });
 
-  it("7.1 onlyNew: 409 eines eigenen Rezepts mit anderem Stand überschreibt nie (failed, kein PUT)", async () => {
+  it("7.1 onlyNew: verlorene Antwort, Server normalisiert: Wiederholung, PUT des gesendeten Stands", async () => {
+    vi.mocked(recipeApi.create).mockRejectedValue(new ApiError(409, "da"));
+    vi.mocked(recipeApi.get).mockResolvedValue(normalizedDetail("lokal-1"));
+    vi.mocked(recipeApi.update).mockResolvedValue(normalizedDetail("lokal-1"));
+    const store = useRecipeStore();
+
+    const result = await store.appendRecipe(newRecipe(), { onlyNew: true });
+
+    expect(result.status).toBe("created");
+    expect(recipeApi.update).toHaveBeenCalledOnce();
+    expect(recipeApi.update).toHaveBeenCalledWith(
+      "lokal-1",
+      expect.objectContaining({ recipe_name: "Apfelkuchen" }),
+    );
+  });
+
+  it("7.1 onlyNew: eigenes, inzwischen bearbeitetes Rezept: failed mit eigenem Grund, kein PUT", async () => {
+    vi.mocked(recipeApi.create).mockRejectedValue(new ApiError(409, "da"));
+    vi.mocked(recipeApi.get).mockResolvedValue(
+      normalizedDetail("lokal-1", { edited: true }),
+    );
+    const store = useRecipeStore();
+
+    const result = await store.appendRecipe(newRecipe(), { onlyNew: true });
+
+    expect(result.status).toBe("failed");
+    const error = (result as { error: unknown }).error;
+    expect(error).toBeInstanceOf(ExistingRecipeError);
+    expect(appendFailedMessage(error)).toBe(
+      "Rezept nicht angelegt: ein Rezept mit dieser ID gibt es schon, es wurde inzwischen bearbeitet.",
+    );
+    expect(recipeApi.update).not.toHaveBeenCalled();
+    expect(pending()).toEqual([]);
+  });
+
+  it("7.1 onlyNew: fremdes Rezept: failed mit dem 409, kein PUT", async () => {
     const conflict = new ApiError(409, "da");
     vi.mocked(recipeApi.create).mockRejectedValue(conflict);
     vi.mocked(recipeApi.get).mockResolvedValue(
-      detail("lokal-1", "Vorhandenes Rezept"),
+      normalizedDetail("lokal-1", { createdBy: "user-b" }),
     );
     const store = useRecipeStore();
 
@@ -336,21 +410,7 @@ describe("recipeStore.appendRecipe", () => {
 
     expect(result).toEqual({ status: "failed", error: conflict });
     expect(recipeApi.update).not.toHaveBeenCalled();
-    expect(store.recipes).toEqual([]);
-    expect(pending()).toEqual([]);
   });
-
-  it("7.1 onlyNew: Wiederholung mit gleichem Stand (verlorene Antwort) gilt als angelegt, ohne PUT", async () => {
-    vi.mocked(recipeApi.create).mockRejectedValue(new ApiError(409, "da"));
-    vi.mocked(recipeApi.get).mockResolvedValue(detail("lokal-1"));
-    const store = useRecipeStore();
-
-    const result = await store.appendRecipe(newRecipe(), { onlyNew: true });
-
-    expect(result).toEqual({ status: "created", detail: detail("lokal-1") });
-    expect(recipeApi.update).not.toHaveBeenCalled();
-  });
-
   it("angelegt während eines laufenden Listenabrufs: bleibt, kein Duplikat", async () => {
     const store = useRecipeStore();
     const oldList = deferred<RecipeListItem[]>();
@@ -847,24 +907,39 @@ describe("recipeStore: vorgemerkte Rezepte", () => {
     expect(store.transferReport?.transferred).toBe(1);
   });
 
-  it("7.1 onlyNew offline vorgemerkt: Übertragung mit 409 eines eigenen Rezepts überschreibt nicht, abgelehnt", async () => {
+  it("7.1 onlyNew offline vorgemerkt, verlorene Antwort: Übertragung erkennt die Wiederholung (PUT), übertragen", async () => {
     const store = await createOfflineAndRestart(true);
     expect((idb.pending as PendingCreate[])[0].onlyNew).toBe(true);
     session("valid");
     vi.mocked(recipeApi.create).mockRejectedValue(new ApiError(409, "da"));
+    vi.mocked(recipeApi.get).mockResolvedValue(normalizedDetail("lokal-1"));
+    vi.mocked(recipeApi.update).mockResolvedValue(normalizedDetail("lokal-1"));
+    store.dataSource = "none";
+    await store.loadAll();
+
+    expect(recipeApi.update).toHaveBeenCalledOnce();
+    expect(pending()).toEqual([]);
+    expect(store.transferReport?.transferred).toBe(1);
+  });
+
+  it("7.1 onlyNew offline vorgemerkt, eigenes Rezept inzwischen bearbeitet: abgelehnt, aber nie „fremd“", async () => {
+    const store = await createOfflineAndRestart(true);
+    session("valid");
+    vi.mocked(recipeApi.create).mockRejectedValue(new ApiError(409, "da"));
     vi.mocked(recipeApi.get).mockResolvedValue(
-      detail("lokal-1", "Vorhandenes Rezept"),
+      normalizedDetail("lokal-1", { edited: true }),
     );
     store.dataSource = "none";
     await store.loadAll();
 
     expect(recipeApi.update).not.toHaveBeenCalled();
-    expect(pending()).toEqual([
-      { uuid: "lokal-1", name: "Apfelkuchen", rejected: 409 },
-    ]);
-    expect(store.transferReport?.rejected).toHaveLength(1);
+    const entry = (idb.pending as PendingCreate[])[0];
+    expect(entry.rejected).toBe(400);
+    expect(entry.foreign).toBeUndefined();
+    expect(store.transferReport?.rejected[0].error).toBeInstanceOf(
+      ExistingRecipeError,
+    );
   });
-
   it("während der Übertragung bearbeitet: neuerer Stand per PUT", async () => {
     const store = await createOfflineAndRestart();
     session("valid");
