@@ -86,17 +86,31 @@ function confirmOptions(options: ConfirmOptions): ChoiceOptions<"confirm"> {
   };
 }
 
-function choose<K extends string>(
-  options: ChoiceOptions<K>,
-): Promise<K | null> {
-  return enqueue(options);
-}
-
-async function confirm(options: ConfirmOptions): Promise<boolean> {
-  return (await choose(confirmOptions(options))) === "confirm";
-}
-
+/**
+ * Je Aufrufer (Komponente) eine Instanz. Solange dessen Rückfrage offen ist,
+ * liefert ein weiterer Aufruf sofort `null`/`false` und reiht nichts ein:
+ * Ein Doppeltipp löst die Aktion nicht zweimal aus (`window.confirm`
+ * blockierte das von selbst).
+ */
 export function useConfirm() {
+  let open = false;
+
+  async function choose<K extends string>(
+    options: ChoiceOptions<K>,
+  ): Promise<K | null> {
+    if (open) return null;
+    open = true;
+    try {
+      return await enqueue(options);
+    } finally {
+      open = false;
+    }
+  }
+
+  async function confirm(options: ConfirmOptions): Promise<boolean> {
+    return (await choose(confirmOptions(options))) === "confirm";
+  }
+
   return { confirm, choose };
 }
 /** Nur für `AppConfirmHost`: aktuelle Rückfrage und Antwort darauf. */

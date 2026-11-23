@@ -62,6 +62,30 @@ describe("useConfirm", () => {
     expect(await result).toBe(false);
   });
 
+  it("Doppeltipp: dieselbe Stelle fragt nur einmal, Aktion läuft einmal", async () => {
+    mountHost();
+    // wie RecipeCard: je Tipp `if (await confirm(...)) emit("delete")`
+    const { confirm } = useConfirm();
+    const deleted = vi.fn();
+    const onTap = async () => {
+      if (await confirm(DELETE)) deleted();
+    };
+    const taps = [onTap(), onTap()];
+    await nextTick();
+    expect(document.querySelectorAll("[role=dialog]")).toHaveLength(1);
+    buttonByText("Löschen")!.click();
+    await Promise.all(taps);
+    await flushPromises();
+    expect(deleted).toHaveBeenCalledOnce();
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+
+    // danach fragt dieselbe Stelle wieder normal
+    const again = confirm(DELETE);
+    await nextTick();
+    buttonByText("Behalten")!.click();
+    expect(await again).toBe(false);
+  });
+
   it("zwei Stellen nacheinander: die zweite erscheint nach der ersten", async () => {
     mountHost();
     const first = useConfirm().confirm({ ...DELETE, title: "Erste?" });
