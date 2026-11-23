@@ -72,12 +72,12 @@ async function ownEntries(): Promise<PendingDelete[]> {
 }
 
 /**
- * Löschung vormerken, fällig nach `UNDO_MS`. Wirkt sofort im Tab
+ * Löschung vormerken, fällig ab `dueAt`. Wirkt sofort im Tab
  * (`heldDeletions`); dauerhaft nur mit `sub` und lesbarer IndexedDB.
  */
 export async function scheduleDeletion(
   uuid: string,
-  now = Date.now(),
+  dueAt: number,
 ): Promise<void> {
   held.add(uuid);
   try {
@@ -88,10 +88,7 @@ export async function scheduleDeletion(
       const rest = entries.filter(
         (e) => !(e.uuid === uuid && sameUser(e.sub, sub)),
       );
-      await set(KEY_PENDING_DELETES, [
-        ...rest,
-        { uuid, sub, dueAt: now + UNDO_MS },
-      ]);
+      await set(KEY_PENDING_DELETES, [...rest, { uuid, sub, dueAt }]);
     });
   } catch (e) {
     console.warn("Deletion not persisted, applies in this tab only", e);

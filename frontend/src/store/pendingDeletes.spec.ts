@@ -52,7 +52,8 @@ import {
 } from "@/api/recipes";
 import { currentUserSub, ensureAuth, isAuthenticated } from "@/auth/session";
 import { readRecipes, type PendingCreate } from "@/js/offlineCache";
-import { resetScheduledDeletes, useRecipeStore } from "@/store/recipeStore";
+import { useRecipeStore } from "@/store/recipeStore";
+import { resetScheduledDeletes } from "@/store/scheduledDeletes";
 import {
   resetPendingDeletes,
   UNDO_MS,
@@ -141,13 +142,16 @@ describe("Löschen mit Rückgängig (U.18)", () => {
   it("Löschen, dann Rückgängig: kein DELETE, Rezept an seiner Stelle zurück", async () => {
     const { store, commit } = storeWith([row("a"), row("b"), row("c")]);
 
-    expect(await store.scheduleDelete("b")).toEqual({ status: "deleted" });
+    expect(await store.scheduleDelete("b")).toEqual({
+      status: "scheduled",
+      dueAt: NOW + UNDO_MS,
+    });
     expect(ids(store)).toEqual(["a", "c"]);
     expect(scheduled()).toEqual([
       { uuid: "b", sub: "user-a", dueAt: NOW + UNDO_MS },
     ]);
 
-    expect(await store.undoDelete("b")).toBe(true);
+    expect(await store.undoDelete("b")).toBe("undone");
     expect(ids(store)).toEqual(["a", "b", "c"]);
     expect(scheduled()).toEqual([]);
 
@@ -169,7 +173,7 @@ describe("Löschen mit Rückgängig (U.18)", () => {
     expect(ids(store)).toEqual(["a"]);
     expect(scheduled()).toEqual([]);
     // Rückgängig nach Ablauf bewirkt nichts
-    expect(await store.undoDelete("b")).toBe(false);
+    expect(await store.undoDelete("b")).toBe("too-late");
     expect(ids(store)).toEqual(["a"]);
   });
 
@@ -412,5 +416,53 @@ describe("Löschen mit Rückgängig: Nutzerwechsel", () => {
     ]);
     await store.undoDelete("a");
     expect(scheduled()).toEqual([foreign]);
+  });
+});
+
+describe("Löschen mit Rückgängig: Frist (Nacharbeit 1)", () => {
+  it("Rückgängig nach Fristablauf, Timer gedrosselt: zu spät, nichts zurück, DELETE geht raus", async () => {
+    const { store, commit } = storeWith([row("a"), row("b")]);
+    await store.scheduleDelete("b");
+
+    // Uhr über die Frist, der Timer hat (Hintergrund) noch nicht gefeuert
+    vi.setSystemTime(NOW + UNDO_MS);
+    expect(await store.undoDelete("b")).toBe("too-late");
+    expect(ids(store)).toEqual(["a"]);
+    expect(scheduled()).toHaveLength(1);
+
+    await expire(commit);
+    expect(recipeApi.delete).toHaveBeenCalledOnce();
+    expect(ids(store)).toEqual(["a"]);
+  });
+
+  it("zwei Tabs: B sendet nach Ablauf, Rückgängig in A danach ist zu spät", async () => {
+    const { store: tabA } = storeWith([row("a"), row("b")]);
+    await tabA.scheduleDelete("b");
+
+    // Tab B: eigene Modulinstanzen (Timer und Merker von A unbekannt), nur
+    // die IndexedDB ist geteilt; A's Timer hat noch nicht gefeuert
+    vi.setSystemTime(NOW + UNDO_MS);
+    vi.resetModules();
+    const piniaB = await import("pinia");
+    piniaB.setActivePinia(piniaB.createPinia());
+    const { useRecipeStore: useStoreB } = await import("@/store/recipeStore");
+    const { recipeApi: apiB } = await import("@/api/recipes");
+    await useStoreB().transferPending();
+    expect(apiB.delete).toHaveBeenCalledOnce();
+    expect(scheduled()).toEqual([]);
+
+    expect(await tabA.undoDelete("b")).toBe("too-late");
+    expect(ids(tabA)).toEqual(["a"]);
+  });
+
+  it("Rückgängig, Vormerkung nicht entfernbar: failed, sofort gelöscht, nichts zurück", async () => {
+    const { store, commit } = storeWith([row("a"), row("b")]);
+    await store.scheduleDelete("b");
+    vi.mocked(currentUserSub).mockRejectedValueOnce(new Error("idb"));
+
+    expect(await store.undoDelete("b")).toBe("failed");
+    await commit.mock.results.at(-1)!.value;
+    expect(recipeApi.delete).toHaveBeenCalledOnce();
+    expect(ids(store)).toEqual(["a"]);
   });
 });
