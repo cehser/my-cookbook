@@ -17,6 +17,8 @@ interface RecipeHelperReturn {
   selected: ComputedRef<number>;
   recipes_list: ComputedRef<Array<{ value: string; text: string }>>;
   picture_src: ComputedRef<string>;
+  /** Bild des Rezepts ohne Platzhalter, leer ohne Bild (Rezeptansicht, R-14) */
+  own_picture_src: ComputedRef<string>;
   yields_unit: ComputedRef<string>;
   yields_value: ComputedRef<number>;
   section_names: ComputedRef<string[]>;
@@ -97,6 +99,11 @@ export function useRecipeHelper(
     return recipePictureSrc(current_recipe.value);
   });
 
+  const own_picture_src = computed(() => {
+    if (!current_recipe.value) return "";
+    return ownImageSrc(current_recipe.value, "full");
+  });
+
   // Computed: Yields unit (getter only, setter via setYieldsUnit)
   const yields_unit = computed(() => {
     if (
@@ -140,6 +147,14 @@ export function useRecipeHelper(
   }
 
   function recipeImageSrc(recipe: Recipe, size: "thumbnail" | "full"): string {
+    return (
+      ownImageSrc(recipe, size) ||
+      new URL("/placeholder-image.png", location.toString()).href
+    );
+  }
+
+  /** Bild-URL des Rezepts, leer ohne Bild */
+  function ownImageSrc(recipe: Recipe, size: "thumbnail" | "full"): string {
     const urlFn =
       size === "thumbnail" ? imageApi.thumbnailUrl : imageApi.imageUrl;
 
@@ -159,7 +174,7 @@ export function useRecipeHelper(
       return new URL(recipe.imageurl, location.toString()).href;
     }
 
-    return new URL("/placeholder-image.png", location.toString()).href;
+    return "";
   }
 
   /**
@@ -261,6 +276,7 @@ export function useRecipeHelper(
     selected,
     recipes_list,
     picture_src,
+    own_picture_src,
     yields_unit,
     yields_value,
     section_names,

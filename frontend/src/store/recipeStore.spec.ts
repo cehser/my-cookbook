@@ -453,9 +453,11 @@ describe("recipeStore: vorgemerkte Rezepte", () => {
     const store = await createOfflineAndRestart();
     session("valid");
     vi.mocked(recipeApi.create).mockResolvedValue(detail("lokal-1"));
+    expect(store.recipeListSource).toBeNull();
 
     await store.loadAll();
 
+    expect(store.recipeListSource).toBe("api");
     expect(recipeApi.create).toHaveBeenCalledTimes(1);
     expect(recipeApi.create).toHaveBeenCalledWith(
       "lokal-1",
@@ -1181,9 +1183,13 @@ describe("recipeStore.loadAll: dataSource", () => {
     vi.mocked(readFavorites).mockResolvedValue(undefined);
     const store = useRecipeStore();
 
+    expect(store.recipeListSource).toBeNull();
+
     await store.loadAll();
 
     expect(store.dataSource).toBe("none");
+    // Liste verbindlich, aber nicht vom Server: „nicht verfügbar“ (R-09)
+    expect(store.recipeListSource).toBe("none");
   });
 
   it("offline mit Cache-Daten → cache", async () => {
@@ -1195,6 +1201,7 @@ describe("recipeStore.loadAll: dataSource", () => {
     await store.loadAll();
 
     expect(store.dataSource).toBe("cache");
+    expect(store.recipeListSource).toBe("cache");
     expect(ids(store)).toEqual(["lokal-1"]);
   });
 });

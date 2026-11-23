@@ -24,6 +24,7 @@ import { canFavorite } from "@/auth/role";
 import { useRecipeDelete } from "@/composables/useRecipeDelete";
 import { useConfirm } from "@/composables/useConfirm";
 import AppMenu from "@/components/common/AppMenu.vue";
+import { recipeLookupState } from "@/js/recipeLookup";
 
 const props = defineProps<{ id: string }>();
 
@@ -31,16 +32,29 @@ const router = useRouter();
 const store = useRecipeStore();
 const uiStore = useUIStore();
 const { toast: showToast } = useToast();
-const { trackRecipe } = useRecentRecipes();
+const { trackRecipe, forgetRecipe } = useRecentRecipes();
 const { deleteRecipe: removeRecipe } = useRecipeDelete();
 const { confirm } = useConfirm();
 
 const idRef = computed(() => props.id);
-const { current_recipe, picture_src } = useRecipeHelper({
+const { current_recipe, own_picture_src } = useRecipeHelper({
   recipeId: idRef,
 });
 
 const showShareManager = ref(false);
+
+// Unbekanntes Rezept (R-09): erst nach verbindlich geladener Liste
+const lookup = computed(() =>
+  recipeLookupState({
+    id: props.id,
+    recipeIds: store.recipes.map((r) => r.recipe_uuid),
+    pendingIds: store.pendingIds,
+    listSource: store.recipeListSource,
+  }),
+);
+const missing = computed(
+  () => lookup.value === "not-found" || lookup.value === "unavailable",
+);
 
 // Computed
 const settings = computed(() => store.settings);
@@ -74,7 +88,14 @@ watch(
 // Lifecycle
 onMounted(() => {
   uiStore.restoreUIState();
-  if (props.id) trackRecipe(props.id);
+  if (!props.id) return;
+  if (lookup.value === "not-found") forgetRecipe(props.id);
+  else trackRecipe(props.id);
+});
+
+// Nicht (mehr) vorhanden: aus „Zuletzt“ entfernen
+watch(lookup, (state) => {
+  if (state === "not-found" && props.id) forgetRecipe(props.id);
 });
 
 // Bildschirm anlassen (R-02). Nach dem onMounted oben aufrufen: Die Hooks
@@ -244,6 +265,29 @@ function goBack() {
       </div>
     </BContainer>
 
+    <!-- Unbekanntes Rezept (R-09) -->
+    <div v-else-if="missing" class="recipe-missing" role="status">
+      <i
+        class="bi"
+        :class="lookup === 'not-found' ? 'bi-question-circle' : 'bi-wifi-off'"
+        aria-hidden="true"
+      ></i>
+      <template v-if="lookup === 'not-found'">
+        <h2>Rezept nicht gefunden</h2>
+        <p>Es wurde gelöscht, oder der Link ist veraltet.</p>
+      </template>
+      <template v-else>
+        <h2>Rezept nicht verfügbar</h2>
+        <p>
+          Es ist auf diesem Gerät nicht gespeichert und kann gerade nicht vom
+          Server geladen werden. Mit Verbindung erneut öffnen.
+        </p>
+      </template>
+      <button type="button" class="btn btn-primary" @click="router.push('/')">
+        Zur Übersicht
+      </button>
+    </div>
+
     <!-- Loading state -->
     <div v-else-if="!current_recipe" class="text-center mt-5">
       <div class="spinner-border" role="status">
@@ -254,7 +298,7 @@ function goBack() {
     <template v-else>
       <RecipeDisplay
         :recipe="current_recipe"
-        :image-src="picture_src"
+        :image-src="own_picture_src"
         :local-status="store.localStatus(current_recipe.recipe_uuid)"
       >
         <template #after-steps>
@@ -276,6 +320,27 @@ function goBack() {
 <style scoped>
 #recipe {
   padding-top: 0;
+}
+
+.recipe-missing {
+  max-width: 28rem;
+  margin: var(--space-7) auto 0;
+  padding: 0 var(--space-4);
+  text-align: center;
+}
+
+.recipe-missing > i {
+  font-size: 2.5rem;
+  color: var(--color-text-muted);
+}
+
+.recipe-missing h2 {
+  margin: var(--space-3) 0 var(--space-2);
+  font-size: var(--font-size-xl);
+}
+
+.recipe-missing p {
+  color: var(--color-text-muted);
 }
 
 /* Umschalter „Bildschirm anlassen“ im ⋮-Menü */

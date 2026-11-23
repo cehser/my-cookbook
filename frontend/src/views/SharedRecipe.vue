@@ -94,10 +94,7 @@ onMounted(async () => {
     </div>
 
     <template v-else-if="current_recipe">
-      <RecipeDisplay
-        :recipe="current_recipe"
-        :image-src="imageSrc || '/placeholder-image.png'"
-      />
+      <RecipeDisplay :recipe="current_recipe" :image-src="imageSrc || ''" />
     </template>
 
     <!-- Footer -->

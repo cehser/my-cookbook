@@ -15,6 +15,7 @@ interface RecentEntry {
 export function useRecentRecipes(): {
   recentUuids: Ref<string[]>;
   trackRecipe: (uuid: string) => void;
+  forgetRecipe: (uuid: string) => void;
 } {
   const recentUuids = ref<string[]>(load());
 
@@ -47,5 +48,20 @@ export function useRecentRecipes(): {
     }
   }
 
-  return { recentUuids, trackRecipe };
+  /** Eintrag entfernen, z. B. ein Rezept, das es nicht mehr gibt (R-09). */
+  function forgetRecipe(uuid: string) {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      const entries: RecentEntry[] = JSON.parse(raw);
+      const filtered = entries.filter((e) => e.uuid !== uuid);
+      if (filtered.length === entries.length) return;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(filtered));
+      recentUuids.value = load();
+    } catch {
+      // localStorage unavailable
+    }
+  }
+
+  return { recentUuids, trackRecipe, forgetRecipe };
 }

@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import type { Ingredient, Section } from "@/types/recipe";
 import { currentSectionOnly, effectiveSections } from "@/js/recipeSections";
+import ItemNotes from "./ItemNotes.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -28,6 +29,17 @@ function getSectionIngredients(sectionName: string) {
 
 function getUnit(ingredient: Ingredient) {
   return ingredient.amounts?.[0]?.unit || "";
+}
+
+/** Verarbeitung hinter dem Namen: „Zwiebel, fein gewürfelt“ (R-03) */
+function processingText(ingredient: Ingredient) {
+  const p: unknown = ingredient.processing;
+  const list = Array.isArray(p) ? p : [p];
+  return list
+    .filter((x): x is string => typeof x === "string")
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .join(", ");
 }
 
 function formatAmount(ingredient: Ingredient) {
@@ -69,7 +81,13 @@ function formatAmount(ingredient: Ingredient) {
           {{ getUnit(ingredient) }}
         </div>
         <div class="col-8 ingredient-name">
-          {{ ingredient.name }}
+          {{ ingredient.name
+          }}<span
+            v-if="processingText(ingredient)"
+            class="ingredient-processing"
+            >, {{ processingText(ingredient) }}</span
+          >
+          <ItemNotes :notes="ingredient.notes" />
         </div>
       </div>
     </div>
@@ -124,5 +142,9 @@ function formatAmount(ingredient: Ingredient) {
 
 .ingredient-name {
   color: var(--color-text);
+}
+
+.ingredient-processing {
+  color: var(--color-text-muted);
 }
 </style>
