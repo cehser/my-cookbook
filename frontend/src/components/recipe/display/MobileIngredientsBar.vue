@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
-import { useEventListener } from "@vueuse/core";
 import PortionControl from "./PortionControl.vue";
 import IngredientsSection from "./IngredientsSection.vue";
 import IngredientFilterToggle from "./IngredientFilterToggle.vue";
-import CloseButton from "@/components/common/CloseButton.vue";
+import AppSheet from "@/components/common/AppSheet.vue";
 import type { Ingredient, Section } from "@/types/recipe";
 import { effectiveSections } from "@/js/recipeSections";
 
@@ -19,7 +18,7 @@ const props = defineProps<{
   ingredients: Ingredient[];
 }>();
 
-const emit = defineEmits<{
+defineEmits<{
   open: [];
   close: [];
   "update:portions": [value: number];
@@ -59,31 +58,16 @@ watch(
     nextTick(() => scrollToSection(name, false));
   },
 );
-
-// Escape schließt das Sheet (vollständige Dialog-Semantik folgt mit U.11)
-useEventListener(document, "keydown", (ev: KeyboardEvent) => {
-  if (props.isExpanded && ev.key === "Escape") emit("close");
-});
 </script>
 
 <template>
-  <!-- Fläche hinter dem Sheet: Antippen schließt -->
-  <Transition name="sheet-backdrop">
-    <div
-      v-if="isExpanded"
-      class="sheet-backdrop"
-      aria-hidden="true"
-      @click="$emit('close')"
-    ></div>
-  </Transition>
-
-  <div class="ingredients-bottom-bar" :class="{ expanded: isExpanded }">
-    <!-- Collapsed: ein einziges Ziel (R-07) -->
+  <!-- Leiste unten: ein einziges Ziel (R-07), öffnet das Sheet -->
+  <div class="ingredients-bottom-bar">
     <button
-      v-if="!isExpanded"
       type="button"
       class="bottom-bar-collapsed"
-      aria-expanded="false"
+      aria-haspopup="dialog"
+      :aria-expanded="isExpanded"
       @click="$emit('open')"
     >
       <i class="bi bi-list-ul" aria-hidden="true"></i>
@@ -91,40 +75,42 @@ useEventListener(document, "keydown", (ev: KeyboardEvent) => {
       <span class="bar-portions">{{ portions }} {{ unit }}</span>
       <i class="bi bi-chevron-up" aria-hidden="true"></i>
     </button>
+  </div>
 
-    <!-- Expanded State -->
-    <div v-else class="bottom-bar-expanded">
-      <div class="bar-header">
-        <h6><i class="bi bi-list-ul me-2" aria-hidden="true"></i>Zutaten</h6>
-        <CloseButton class="sheet-close" @close="$emit('close')" />
-      </div>
+  <AppSheet
+    :open="isExpanded"
+    title="Zutaten"
+    icon="bi-list-ul"
+    @update:open="!$event && $emit('close')"
+  >
+    <PortionControl
+      :portions="portions"
+      :unit="unit"
+      variant="sheet"
+      class="sheet-portions"
+      @update:portions="$emit('update:portions', $event)"
+    />
 
-      <PortionControl
-        :portions="portions"
-        :unit="unit"
-        variant="sheet"
-        @update:portions="$emit('update:portions', $event)"
+    <IngredientFilterToggle
+      v-if="hasSeveralSections"
+      class="sheet-filter"
+      :only-current="onlyCurrent"
+      @update:only-current="$emit('update:onlyCurrent', $event)"
+    />
+
+    <div ref="contentEl" class="ingredients-content">
+      <IngredientsSection
+        :sections="sections"
+        :active-section="activeSection ?? null"
+        :ingredients="ingredients"
+        :only-current="filterActive"
+        :factor="factor"
       />
+    </div>
 
-      <IngredientFilterToggle
-        v-if="hasSeveralSections"
-        class="sheet-filter"
-        :only-current="onlyCurrent"
-        @update:only-current="$emit('update:onlyCurrent', $event)"
-      />
-
-      <div ref="contentEl" class="ingredients-content">
-        <IngredientsSection
-          :sections="sections"
-          :active-section="activeSection ?? null"
-          :ingredients="ingredients"
-          :only-current="filterActive"
-          :factor="factor"
-        />
-      </div>
-
-      <!-- Sprung zu Abschnitten -->
-      <div v-if="!filterActive && hasSeveralSections" class="section-chips">
+    <!-- Sprung zu Abschnitten -->
+    <template v-if="!filterActive && hasSeveralSections" #footer>
+      <div class="section-chips">
         <button
           v-for="section in ingredientSections"
           :key="'chip-' + section.section"
@@ -136,8 +122,8 @@ useEventListener(document, "keydown", (ev: KeyboardEvent) => {
           {{ section.section || "Ohne Abschnitt" }}
         </button>
       </div>
-    </div>
-  </div>
+    </template>
+  </AppSheet>
 </template>
 
 <style scoped>
@@ -153,25 +139,7 @@ useEventListener(document, "keydown", (ev: KeyboardEvent) => {
   background: var(--color-surface-raised);
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   box-shadow: 0 -2px 12px rgba(60, 50, 40, 0.15);
-  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   padding-bottom: env(safe-area-inset-bottom, 0);
-}
-
-.sheet-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: calc(var(--z-mobile-bar) - 1);
-  background: var(--color-surface-overlay);
-}
-
-.sheet-backdrop-enter-active,
-.sheet-backdrop-leave-active {
-  transition: opacity var(--transition-fast);
-}
-
-.sheet-backdrop-enter-from,
-.sheet-backdrop-leave-to {
-  opacity: 0;
 }
 
 /* Collapsed State */
@@ -205,42 +173,7 @@ useEventListener(document, "keydown", (ev: KeyboardEvent) => {
   min-width: 0;
 }
 
-/* Expanded State */
-.ingredients-bottom-bar.expanded {
-  max-height: 75vh;
-  height: auto;
-}
-
-.bottom-bar-expanded {
-  display: flex;
-  flex-direction: column;
-  max-height: 75vh;
-  padding: var(--space-3) var(--space-4) var(--space-2);
-}
-
-.bar-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-shrink: 0;
-}
-
-.bar-header h6 {
-  margin: 0;
-  font-weight: var(--font-weight-semibold);
-}
-
-.sheet-close {
-  width: var(--action-btn-size);
-  height: var(--action-btn-size);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-right: calc(-1 * var(--space-2));
-}
-
-.bottom-bar-expanded > :deep(.portion-control) {
-  margin-top: var(--space-2);
+.sheet-portions {
   flex-shrink: 0;
 }
 
@@ -265,9 +198,7 @@ useEventListener(document, "keydown", (ev: KeyboardEvent) => {
   display: flex;
   flex-shrink: 0;
   gap: var(--space-2);
-  padding: var(--space-2) 0;
   overflow-x: auto;
-  border-top: 1px solid var(--color-border);
   flex-wrap: nowrap;
   scrollbar-width: none;
 }
