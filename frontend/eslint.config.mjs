@@ -108,12 +108,6 @@ export default [
     },
   },
 
-  // ─── Ungenutzt, wird in U.5 ersetzt: darf window.confirm noch enthalten ───
-  {
-    files: ["src/composables/useUnsavedGuard.ts"],
-    rules: { "no-restricted-properties": "off" },
-  },
-
   // ─── Views can use single-word component names ───
   {
     files: ["**/views/**/*.vue"],
