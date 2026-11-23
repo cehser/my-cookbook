@@ -12,10 +12,17 @@
  * `listOnly` wird nie gespeichert; der Store leitet es beim Lesen der
  * Rezeptliste neu ab.
  *
+ * Settings (Rolle) und Favoriten gehören einem Nutzer: Sie tragen dessen
+ * `sub` und gelten beim Lesen nur für denselben angemeldeten Nutzer, sonst
+ * wie „kein Cache“; `logout()` verwirft sie (`clearUserData`). Rezeptliste
+ * und Details sind für alle Rollen gleich und bleiben.
+ *
  * Bilder (`recipe_pictures`) liegen weiterhin im Store (Altbestand).
  */
 
-import { get, set } from "idb-keyval";
+import { delMany, get, set } from "idb-keyval";
+import { sameUser } from "@/auth/userId";
+import { currentUserSub } from "@/auth/userManager";
 import { withoutListOnly } from "@/js/recipeMapping";
 import type { Recipe } from "@/types/recipe";
 import type { Settings } from "@/types/settings";
@@ -70,20 +77,90 @@ export function writeRecipeDetail(recipe: Recipe): Promise<void> {
   return write(recipeDetailKey(recipe.recipe_uuid), withoutListOnly(recipe));
 }
 
+// --- Je Nutzer: Settings (Rolle) und Favoriten ---
+
+/**
+ * Eintrag eines Nutzers unter dem bisherigen Schlüssel. Altbestand (die
+ * Settings bzw. die Favoritenliste ohne Hülle) hat kein `sub` und gilt als
+ * fremd; die erste Server-Antwort überschreibt ihn.
+ */
+interface UserEntry<T> {
+  sub: string;
+  data: T;
+}
+
+function isUserEntry(value: unknown): value is UserEntry<unknown> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    typeof (value as { sub?: unknown }).sub === "string" &&
+    "data" in value
+  );
+}
+
+/** `sub` der Sitzung; nicht lesbar zählt wie „nicht angemeldet“. */
+function sessionSub(): Promise<string | null> {
+  return currentUserSub().catch(() => null);
+}
+
+/** Nur für den angemeldeten Nutzer; sonst wie „kein Cache“. */
+async function readOwn<T>(key: string): Promise<T | undefined> {
+  const [sub, value] = await Promise.all([sessionSub(), read<unknown>(key)]);
+  if (!isUserEntry(value) || !sameUser(value.sub, sub)) return undefined;
+  return value.data as T;
+}
+
+/**
+ * Logout hat die Nutzerdaten verworfen: Bis zum Seitenwechsel (bzw.
+ * `unlockUserData`) schreibt nichts sie neu, auch kein noch laufendes Laden
+ * von Settings oder Favoriten.
+ */
+let userDataLocked = false;
+
+/** Ohne angemeldeten Nutzer und während des Logouts wird nichts gespeichert. */
+async function writeOwn(key: string, data: unknown): Promise<void> {
+  if (userDataLocked) return;
+  const sub = await sessionSub();
+  // Erneut prüfen: Der Logout kann während des Lesens begonnen haben
+  if (!sub || userDataLocked) return;
+  const entry: UserEntry<unknown> = { sub, data };
+  await write(key, entry);
+}
+
 export function readSettings(): Promise<Settings | undefined> {
-  return read<Settings>(KEY_SETTINGS);
+  return readOwn<Settings>(KEY_SETTINGS);
 }
 
 export function writeSettings(settings: Settings): Promise<void> {
-  return write(KEY_SETTINGS, settings);
+  return writeOwn(KEY_SETTINGS, settings);
 }
 
 export function readFavorites(): Promise<string[] | undefined> {
-  return read<string[]>(KEY_FAVORITES);
+  return readOwn<string[]>(KEY_FAVORITES);
 }
 
 export function writeFavorites(favorites: string[]): Promise<void> {
-  return write(KEY_FAVORITES, favorites);
+  return writeOwn(KEY_FAVORITES, favorites);
+}
+
+/**
+ * Beim Logout: Settings und Favoriten verwerfen und weitere Schreibvorgänge
+ * sperren (`unlockUserData` hebt das auf). Rezeptliste und Details bleiben
+ * (für alle Rollen gleich). Fehler werden nur protokolliert.
+ */
+export async function clearUserData(): Promise<void> {
+  userDataLocked = true;
+  try {
+    await delMany([KEY_SETTINGS, KEY_FAVORITES]);
+  } catch (e) {
+    console.warn("[OfflineCache] Löschen der Nutzerdaten fehlgeschlagen", e);
+  }
+}
+
+/** Logout gescheitert bzw. Rückkehr per Zurück (bfcache): wieder schreiben. */
+export function unlockUserData(): void {
+  userDataLocked = false;
 }
 
 /**

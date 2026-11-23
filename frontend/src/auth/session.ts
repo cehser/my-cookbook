@@ -20,7 +20,7 @@
 import { readonly, shallowRef } from "vue";
 import { ErrorResponse, type User } from "oidc-client-ts";
 import { userManager } from "@/auth/userManager";
-import { hasCachedRecipes } from "@/js/offlineCache";
+import { hasCachedRecipes, unlockUserData } from "@/js/offlineCache";
 
 /**
  * Ergebnis der Auth-Prüfung:
@@ -267,10 +267,7 @@ export async function isAuthenticated(): Promise<boolean> {
   return (await ensureAuth()) === "valid";
 }
 
-/** `sub` der gespeicherten Sitzung (auch abgelaufen) oder `null`. */
-export async function currentUserSub(): Promise<string | null> {
-  return (await userManager.getUser())?.profile.sub ?? null;
-}
+export { currentUserSub } from "@/auth/userManager";
 
 // --- Login-Redirect ---
 
@@ -296,6 +293,7 @@ window.addEventListener("pageshow", (event) => {
   if (event.persisted) {
     loginStarted = false;
     logoutInProgress = false;
+    unlockUserData();
   }
 });
 

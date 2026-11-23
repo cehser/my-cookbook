@@ -99,6 +99,32 @@ describe("AdminRecipes: Löschen", () => {
   });
 });
 
+describe("AdminRecipes: YAML nur für Admins", () => {
+  const yamlImport = (w: ReturnType<typeof render>) =>
+    w.findAll("button").find((b) => b.text().includes("YAML Import"));
+  const yamlExports = (w: ReturnType<typeof render>) =>
+    w.findAll("button[title='Als YAML exportieren']");
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    store.recipes = [recipe("r1", "Apfelkuchen"), recipe("r2", "Birnenkuchen")];
+    store.canEdit = true;
+  });
+
+  it("Bearbeiter (editor): kein YAML-Import, kein YAML-Export je Rezept", () => {
+    const w = render(false);
+    expect(yamlImport(w)).toBeUndefined();
+    expect(w.find("input[type='file']").exists()).toBe(true); // nur versteckt
+    expect(yamlExports(w)).toHaveLength(0);
+  });
+
+  it("Admin: YAML-Import und YAML-Export für jedes Rezept", () => {
+    const w = render(true);
+    expect(yamlImport(w)).toBeDefined();
+    expect(yamlExports(w)).toHaveLength(2);
+  });
+});
+
 describe("AdminRecipes: Gesamtexport", () => {
   beforeEach(() => {
     vi.clearAllMocks();

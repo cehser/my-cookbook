@@ -294,7 +294,7 @@ Jeder `git commit` durchläuft automatisch lint-staged via husky:
 - **Geänderte `.vue`, `.ts`, `.js` Dateien** werden mit `eslint --fix` geprüft
 - Commit wird blockiert, wenn ESLint-Errors bestehen
 - Warnings werden angezeigt, blockieren aber nicht
-- Danach läuft `vue-tsc --noEmit` über das ganze Frontend (ohne `scripts/shots`)
+- Danach läuft `npm run typecheck` (`vue-tsc --noEmit` über das ganze Frontend und `tsc -p scripts/shots`), derselbe Typecheck wie in CI
 
 ```bash
 # Hook wird bei `npm ci` automatisch eingerichtet (prepare-Script)

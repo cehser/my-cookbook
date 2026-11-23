@@ -12,8 +12,6 @@ const selectedTags = ref<string[]>([]);
 const selectedAuthor = ref<string | null>(null);
 const selectedDifficulty = ref<string | null>(null);
 
-// Computed
-
 const allTags = computed(() => {
   const tags = new Set<string>();
   store.recipes.forEach((recipe) => {
