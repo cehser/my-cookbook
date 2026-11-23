@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DOMWrapper, mount } from "@vue/test-utils";
+import { DOMWrapper, flushPromises, mount } from "@vue/test-utils";
 import { defineComponent, h, nextTick, ref } from "vue";
 import { canEdit } from "@/auth/role";
 import type { Recipe } from "@/types/recipe";
@@ -15,7 +15,12 @@ const store = vi.hoisted(() => ({
 }));
 const push = vi.hoisted(() => vi.fn());
 
-vi.mock("@/store/recipeStore", () => ({ useRecipeStore: () => store }));
+// Reaktiv, damit ein später gesetzter `userSub` Watcher auslöst (Kaltstart)
+vi.mock("@/store/recipeStore", async () => {
+  const { reactive } = await import("vue");
+  const live = reactive(store);
+  return { useRecipeStore: () => live };
+});
 vi.mock("@/store/uiStore", () => ({
   useUIStore: () => ({
     restoreUIState: vi.fn(),
@@ -224,6 +229,28 @@ describe("HomeView: Neues Rezept und Entwürfe (7.1)", () => {
       ]),
     );
     expect(w.text()).toContain("2 Entwürfe");
+    w.unmount();
+  });
+
+  it("Kaltstart: `userSub` erst nach dem Laden gesetzt, eigene Entwürfe erscheinen dann", async () => {
+    store.userSub = null;
+    localStorage.setItem(
+      "draft:user-a:n1",
+      JSON.stringify({
+        savedAt: null,
+        sub: "user-a",
+        isNew: true,
+        recipe: { recipe_uuid: "n1", recipe_name: "Zwetschgenkuchen" },
+      }),
+    );
+    const w = render("editor");
+    await flushPromises();
+    expect(chips(w)).toEqual([]);
+
+    const { useRecipeStore } = await import("@/store/recipeStore");
+    (useRecipeStore() as unknown as typeof store).userSub = "user-a";
+    await flushPromises();
+    expect(chips(w).map((c) => c.text)).toEqual(["Zwetschgenkuchen"]);
     w.unmount();
   });
 

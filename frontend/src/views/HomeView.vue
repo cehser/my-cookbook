@@ -11,6 +11,7 @@ import { useRouter } from "vue-router";
 import { useRecipeHelper } from "@/composables/useRecipeHelper";
 import { useRecentRecipes } from "@/composables/useRecentRecipes";
 import { useDraftIndex } from "@/composables/useDraftIndex";
+import { useSessionSub } from "@/composables/useSessionSub";
 import { useRecipeDelete } from "@/composables/useRecipeDelete";
 import { useRecipeStore } from "@/store/recipeStore";
 import { useUIStore } from "@/store/uiStore";
@@ -32,9 +33,7 @@ const { recipeThumbnailSrc } = useRecipeHelper({ recipeId });
 const picture_src = recipeThumbnailSrc;
 
 const { recentUuids } = useRecentRecipes();
-const { drafts, refresh: refreshDrafts } = useDraftIndex(
-  computed(() => store.userSub),
-);
+const { drafts, refresh: refreshDrafts } = useDraftIndex(useSessionSub());
 
 const sortBy = ref("name-asc");
 const showAIImport = ref(false);

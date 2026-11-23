@@ -1,4 +1,4 @@
-import { ref, type Ref } from "vue";
+import { ref, watch, type Ref } from "vue";
 import {
   DRAFT_PREFIX,
   draftUuidOf,
@@ -18,7 +18,8 @@ export interface DraftInfo {
 /**
  * Entwürfe in localStorage (`draft:…`), nur die des angemeldeten Nutzers
  * (`sub`) und Altbestand ohne Nutzer. Je Rezept ein Eintrag. `refresh()`
- * liest neu.
+ * liest neu; ein später bekannter Nutzer (Kaltstart: `store.userSub` erst nach
+ * `loadAllOnce`) liest ebenfalls neu.
  */
 export function useDraftIndex(sub: Ref<string | null | undefined>): {
   drafts: Ref<DraftInfo[]>;
@@ -51,6 +52,8 @@ export function useDraftIndex(sub: Ref<string | null | undefined>): {
     }
     return [...byUuid.values()];
   }
+
+  watch(sub, refresh);
 
   function hasDraft(uuid: string): boolean {
     return drafts.value.some((d) => d.uuid === uuid);
