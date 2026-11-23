@@ -114,7 +114,7 @@ function clickAction(label: string) {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   localStorage.clear();
 });
 afterEach(() => {

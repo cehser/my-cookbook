@@ -131,7 +131,7 @@ const draft = () => {
 };
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   localStorage.clear();
   leave.guard = null;
   store.localStatus = () => null;
