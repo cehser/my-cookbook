@@ -91,13 +91,8 @@ async function createLink() {
   try {
     const share = await sharesApi.create(props.recipeId, expiresInDays.value);
     shares.value.unshift(share);
+    // Hinweis am Link statt Toast: Der Toast läge über dem Knopf
     freshId.value = share.id;
-    toast(
-      canShare
-        ? "Link erstellt. Zum Senden auf „Teilen“ tippen."
-        : "Link erstellt. Zum Weitergeben auf „Kopieren“ tippen.",
-      "success",
-    );
     await nextTick();
     listEl.value
       ?.querySelector<HTMLButtonElement>("[data-fresh-action]")
@@ -227,6 +222,11 @@ watch(
             <i class="bi bi-clock" aria-hidden="true"></i> Läuft ab:
             {{ formatDateTime(share.expires_at) }}
           </div>
+          <p v-if="share.id === freshId" class="share-fresh" role="status">
+            Link erstellt. Zum Weitergeben auf „{{
+              canShare ? "Teilen" : "Kopieren"
+            }}“ tippen.
+          </p>
           <div class="share-actions">
             <button
               v-if="canShare"
@@ -296,6 +296,12 @@ watch(
   margin-top: var(--space-1);
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
+}
+
+.share-fresh {
+  margin: var(--space-2) 0 0;
+  font-weight: var(--font-weight-medium);
+  color: var(--color-primary);
 }
 
 .share-actions {

@@ -104,6 +104,10 @@ describe("ShareManager", () => {
     expect(fresh().text()).toBe("Teilen");
     expect(fresh().classes()).toContain("btn-primary");
     expect(document.activeElement).toBe(fresh().element);
+    expect(body().find(".share-fresh[role='status']").text()).toContain(
+      "„Teilen“ tippen",
+    );
+    expect(toast).not.toHaveBeenCalled();
     expect(body().findAll("[data-fresh-action]")).toHaveLength(1);
 
     // Eigener Tipp: System-Teilen mit dem neuen Link
