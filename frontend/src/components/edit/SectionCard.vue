@@ -1,19 +1,21 @@
 <script setup lang="ts">
-import { computed, ref, onMounted, onBeforeUnmount, nextTick } from "vue";
-import Sortable from "sortablejs";
+import { computed, ref } from "vue";
 import InlineEditField from "@/components/edit/InlineEditField.vue";
 import IngredientRow from "@/components/edit/IngredientRow.vue";
 import StepRow from "@/components/edit/StepRow.vue";
+import { useRowList } from "@/composables/useRowList";
+import { useRowSortable } from "@/composables/useRowSortable";
+import "@/components/edit/editRows.css";
 import type { Ingredient, Step, Section } from "@/types/recipe";
 
 const props = defineProps<{
   section: Section;
+  /** Alle Abschnitte (Ziele für „In Abschnitt …“) */
+  sections: Section[];
   ingredients: Ingredient[];
   steps: Step[];
   sectionIndex: number;
-  totalSections: number;
   showHeader: boolean;
-  ingredientUnits: string[];
 }>();
 
 const emit = defineEmits<{
@@ -42,6 +44,16 @@ const emit = defineEmits<{
 }>();
 
 const sectionName = computed(() => props.section.section);
+const totalSections = computed(() => props.sections.length);
+
+// Andere Abschnitte für „In Abschnitt …“ (nur bei mehreren)
+const targetSections = computed(() => [
+  ...new Set(
+    props.sections
+      .map((s) => s.section)
+      .filter((name) => name !== sectionName.value),
+  ),
+]);
 
 // Filtered items for this section (with original indices for mutation)
 const filteredIngredients = computed(() => {
@@ -56,85 +68,46 @@ const filteredSteps = computed(() => {
     .filter((item) => item.step.section === sectionName.value);
 });
 
-// --- Drag & Drop ---
+// --- Zeilen: Ziehen (Griffe nur ab 768 px), Fokusführung, neue Zeile,
+// Verschieben per ⋯ (Konzept 4.2) ---
 const ingredientListRef = ref<HTMLElement>();
 const stepListRef = ref<HTMLElement>();
-
-let ingredientSortable: Sortable | null = null;
-let stepSortable: Sortable | null = null;
-
-function revertDom(evt: Sortable.SortableEvent) {
-  const { item, from, oldIndex } = evt;
-  from.removeChild(item);
-  from.insertBefore(item, from.children[oldIndex!] || null);
-}
-
-function initSortables() {
-  destroySortables();
-  if (ingredientListRef.value) {
-    ingredientSortable = Sortable.create(ingredientListRef.value, {
-      group: "ingredients",
-      handle: ".drag-handle",
-      animation: 150,
-      ghostClass: "sortable-ghost",
-      dragClass: "sortable-drag",
-      onUpdate(evt) {
-        revertDom(evt);
-        emit("reorder-ingredient", evt.oldIndex!, evt.newIndex!);
-      },
-      onAdd(evt) {
-        const origIdx = parseInt(evt.item.dataset.originalIndex!);
-        // Revert: move item back to source list (let Vue re-render)
-        evt.from.insertBefore(
-          evt.item,
-          evt.from.children[evt.oldIndex!] || null,
-        );
-        emit(
-          "cross-move-ingredient",
-          origIdx,
-          evt.newIndex!,
-          sectionName.value,
-        );
-      },
-    });
-  }
-  if (stepListRef.value) {
-    stepSortable = Sortable.create(stepListRef.value, {
-      group: "steps",
-      handle: ".drag-handle",
-      animation: 150,
-      ghostClass: "sortable-ghost",
-      dragClass: "sortable-drag",
-      onUpdate(evt) {
-        revertDom(evt);
-        emit("reorder-step", evt.oldIndex!, evt.newIndex!);
-      },
-      onAdd(evt) {
-        const origIdx = parseInt(evt.item.dataset.originalIndex!);
-        evt.from.insertBefore(
-          evt.item,
-          evt.from.children[evt.oldIndex!] || null,
-        );
-        emit("cross-move-step", origIdx, evt.newIndex!, sectionName.value);
-      },
-    });
-  }
-}
-
-function destroySortables() {
-  ingredientSortable?.destroy();
-  ingredientSortable = null;
-  stepSortable?.destroy();
-  stepSortable = null;
-}
-
-onMounted(() => {
-  nextTick(() => initSortables());
+const ingredientList = useRowList(ingredientListRef);
+const stepList = useRowList(stepListRef);
+useRowSortable(ingredientListRef, {
+  group: "ingredients",
+  onReorder: (o, n) => emit("reorder-ingredient", o, n),
+  onAdd: (orig, n) => emit("cross-move-ingredient", orig, n, sectionName.value),
+});
+useRowSortable(stepListRef, {
+  group: "steps",
+  onReorder: (o, n) => emit("reorder-step", o, n),
+  onAdd: (orig, n) => emit("cross-move-step", orig, n, sectionName.value),
 });
 
-onBeforeUnmount(() => {
-  destroySortables();
-});
+function addIngredient() {
+  emit("add-ingredient", sectionName.value);
+  void ingredientList.focusField(-1, "amount");
+}
+
+function addStep() {
+  emit("add-step", sectionName.value);
+  void stepList.focusField(-1, "step");
+}
+
+/** „Weiter“ im Namen: nächste Zeile, am Listenende eine neue */
+function nextIngredient(localIdx: number) {
+  if (localIdx < filteredIngredients.value.length - 1) {
+    void ingredientList.focusField(localIdx + 1, "amount");
+  } else addIngredient();
+}
+
+const moveIngredient = (localIdx: number, dir: "up" | "down") =>
+  emit("reorder-ingredient", localIdx, localIdx + (dir === "up" ? -1 : 1));
+const moveStep = (localIdx: number, dir: "up" | "down") =>
+  emit("reorder-step", localIdx, localIdx + (dir === "up" ? -1 : 1));
+// „In Abschnitt …“: ans Ende des Zielabschnitts
+const END = Number.MAX_SAFE_INTEGER;
 </script>
 
 <template>
@@ -195,25 +168,26 @@ onBeforeUnmount(() => {
 
         <div ref="ingredientListRef" class="ingredient-list">
           <IngredientRow
-            v-for="item in filteredIngredients"
-            :key="'ing-' + item.originalIndex"
+            v-for="(item, localIdx) in filteredIngredients"
+            :key="ingredientList.rowKey(item.ingredient)"
             :data-original-index="item.originalIndex"
             :ingredient="item.ingredient"
-            :index="item.originalIndex"
-            :ingredient-units="ingredientUnits"
-            @delete="emit('delete-ingredient', item.originalIndex)"
+            :can-move-up="localIdx > 0"
+            :can-move-down="localIdx < filteredIngredients.length - 1"
+            :target-sections="targetSections"
             @update="emit('update-ingredient', item.originalIndex, $event)"
+            @delete="emit('delete-ingredient', item.originalIndex)"
+            @move="moveIngredient(localIdx, $event)"
+            @move-to="
+              emit('cross-move-ingredient', item.originalIndex, END, $event)
+            "
+            @next="nextIngredient(localIdx)"
           />
         </div>
 
-        <BButton
-          size="sm"
-          variant="outline-primary"
-          class="mt-2"
-          @click="emit('add-ingredient', sectionName)"
-        >
-          <i class="bi bi-plus"></i> Zutat
-        </BButton>
+        <button type="button" class="row-add" @click="addIngredient">
+          <i class="bi bi-plus-lg" aria-hidden="true"></i> Zutat
+        </button>
       </div>
 
       <!-- Steps Column -->
@@ -223,29 +197,29 @@ onBeforeUnmount(() => {
         </h6>
 
         <div ref="stepListRef" class="step-list">
+          <!-- Nummer je Abschnitt (R-13, E-11) -->
           <StepRow
             v-for="(item, localIdx) in filteredSteps"
-            :key="'step-' + item.originalIndex"
+            :key="stepList.rowKey(item.step)"
             :data-original-index="item.originalIndex"
             :step="item.step"
-            :index="item.originalIndex"
             :number="localIdx + 1"
-            @delete="emit('delete-step', item.originalIndex)"
+            :can-move-up="localIdx > 0"
+            :can-move-down="localIdx < filteredSteps.length - 1"
+            :target-sections="targetSections"
             @update:step="emit('update-step-text', item.originalIndex, $event)"
             @update:notes="
               emit('update-step-notes', item.originalIndex, $event)
             "
+            @delete="emit('delete-step', item.originalIndex)"
+            @move="moveStep(localIdx, $event)"
+            @move-to="emit('cross-move-step', item.originalIndex, END, $event)"
           />
         </div>
 
-        <BButton
-          size="sm"
-          variant="outline-primary"
-          class="mt-2"
-          @click="emit('add-step', sectionName)"
-        >
-          <i class="bi bi-plus"></i> Schritt
-        </BButton>
+        <button type="button" class="row-add" @click="addStep">
+          <i class="bi bi-plus-lg" aria-hidden="true"></i> Schritt
+        </button>
       </div>
     </div>
   </div>
@@ -278,6 +252,8 @@ onBeforeUnmount(() => {
 @media (max-width: 768px) {
   .section-body {
     grid-template-columns: 1fr;
+    padding-left: var(--space-3);
+    padding-right: var(--space-2);
   }
 }
 
@@ -307,7 +283,6 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 768px) {
-  .drag-handle,
   .section-drag-handle {
     min-width: 44px;
     min-height: 44px;
@@ -322,19 +297,24 @@ onBeforeUnmount(() => {
 .step-list {
   min-height: 20px;
 }
-</style>
 
-<!-- Sortable ghost/drag classes must be unscoped -->
-<style>
-.sortable-ghost {
-  opacity: 0.4;
-  background-color: #e3f2fd;
-  border-radius: 4px;
+/* „+ Zutat“ / „+ Schritt“: 44 pt, Farbe über Tokens (E-14) */
+.row-add {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--action-btn-size);
+  padding: 0 var(--space-3);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-primary);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
 }
 
-.sortable-drag {
-  opacity: 0.9;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-  border-radius: 4px;
+.row-add:hover {
+  background: var(--color-primary-subtle);
+  border-color: var(--color-primary);
 }
 </style>

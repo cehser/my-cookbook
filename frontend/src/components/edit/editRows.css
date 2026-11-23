@@ -1,0 +1,75 @@
+/* Ungescopt: Sortable-Klassen und gemeinsame Teile der Editor-Zeilen
+   (IngredientRow, StepRow), eingebunden von SectionCard */
+
+.sortable-ghost {
+  opacity: 0.4;
+  background-color: #e3f2fd;
+  border-radius: 4px;
+}
+
+.sortable-drag {
+  opacity: 0.9;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  border-radius: 4px;
+}
+
+/* Zusatzzeile (Notiz, Verarbeitung) mit ✕ */
+.row-extra {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+
+.row-extra-mark {
+  color: var(--color-text-muted);
+  line-height: var(--action-btn-size);
+  padding-left: var(--space-2);
+}
+
+.row-extra .form-control {
+  flex: 1;
+  min-width: 0;
+  resize: none;
+  color: var(--color-text-muted);
+}
+
+.row-extra-remove {
+  width: var(--action-btn-size);
+  height: var(--action-btn-size);
+  flex-shrink: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-muted);
+}
+
+.row-extra-remove:hover {
+  color: var(--color-danger);
+  background: var(--color-divider);
+}
+
+/* Griffe nur im breiten Layout (D6); am iPhone ⋯ → Nach oben/unten */
+.ingredient-row .drag-handle,
+.step-row .drag-handle {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .ingredient-row .drag-handle,
+  .step-row .drag-handle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    min-height: var(--action-btn-size);
+    flex-shrink: 0;
+    color: var(--color-text-muted);
+    cursor: grab;
+  }
+
+  .ingredient-row .drag-handle:active,
+  .step-row .drag-handle:active {
+    cursor: grabbing;
+  }
+}

@@ -6,10 +6,6 @@ export function useStepEditor(recipe: Ref<Recipe | null>) {
     recipe.value?.steps.push({ step: "", section });
   }
 
-  function deleteStep(index: number) {
-    recipe.value?.steps.splice(index, 1);
-  }
-
   function updateStepText(index: number, text: string) {
     if (!recipe.value) return;
     recipe.value.steps[index].step = text;
@@ -68,7 +64,6 @@ export function useStepEditor(recipe: Ref<Recipe | null>) {
 
   return {
     addStep,
-    deleteStep,
     updateStepText,
     updateStepNotes,
     reorderStepInSection,
