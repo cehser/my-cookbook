@@ -547,7 +547,17 @@ Falls U.6 als zu groß gilt, geht ein Schnitt sauber: **U.6a** Zeilen (Zutaten, 
 - **Verwerfen im Banner** leert den Verlauf nicht; ↶ holt den Entwurfsstand ebenfalls zurück.
 - **Exponent** steht mit Erklärung unter „Weitere Angaben“, nicht nur für Admins (der Experten-Modus ist mit U.15 entfallen).
 
-**Neue Befunde:** E-12, E-13, E-14, E-15 (Abschnitt 2.2), alle in U.6.
+**U.6 umgesetzt** (2026-11-23, Zeilen; Abschnitte folgen mit U.19; Screenshots `docs/plans/u6-editor/`). Abweichungen und Festlegungen:
+- **Namensfeld** als einzeilige `textarea` mit Autosize (die in 4.2 offene Wahl); Zeilenumbrüche beim Einfügen werden zu Leerzeichen.
+- **⋯-Menü** als Popover über `AppMenu`, nicht als Sheet. „In Abschnitt …“ zeigt je Ziel einen Eintrag (In Abschnitt „Füllung“) statt eines Untermenüs mit ›; das Ziel bekommt den Eintrag ans Ende.
+- **Rückgängig nach Löschen** setzt denselben Eintrag an dieselbe Stelle zurück, statt `undo()` zu rufen: Der Verlauf ist 500 ms entprellt und enthielte sonst auch Eingaben nach dem Löschen. ↶ macht das Löschen weiterhin als normalen Schritt rückgängig.
+- **Verarbeitung** ist ein Feld; mehrere vorhandene Einträge stehen darin mit „, “ verbunden und werden nach einer Änderung als ein Eintrag gespeichert (Anzeige gleich).
+- **Leere Zeile** heißt: Menge, Einheit und Name leer **und** keine Notiz, keine Verarbeitung, keine weitere Menge. Eine Zeile nur mit Notiz bleibt (kein stiller Verlust). Leere Notiz- und Verarbeitungseinträge fallen beim Speichern ebenfalls weg (E-15).
+- **Hinweis bei leerem Rezept** als Toast beim Speichern; die geleerten Zeilen bleiben stehen. Die Sperre greift nur, wenn der gespeicherte Stand Zeilen hatte, wie W.40 („schon leer darf leer bleiben“).
+- **Menge 0** ist bei Zutaten erlaubt (bei „Ergibt“ weiter rot).
+- **Griffe** nur ab 768 px; der Abschnittskopf (Griff, Pfeile, 🗑) bleibt bis U.19 unverändert.
+
+**Neue Befunde:** E-12, E-13, E-14, E-15 (Abschnitt 2.2); E-14, E-15 mit U.6 erledigt, E-12, E-13 mit U.19.
 **Entfallende Befunde:** keine ganz. E-02 „🗑 Entwurf löschen“ entfällt als Element. A-01 ist erledigt (`326bd75`).
 **Aufwand gesamt:** vorher M + M, nachher M + M–L. Das Mehr kommt aus Abschnitte B, dem `TagPicker` und den neuen Befunden.
 
