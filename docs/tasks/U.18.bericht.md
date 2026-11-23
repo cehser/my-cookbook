@@ -66,8 +66,9 @@ Ein Rezept löscht man jetzt mit einem Tipp, ohne Rückfrage. Es verschwindet so
   - Build erfolgreich.
   - Prüfzeit: lint 17 s, typecheck 14 s, test 12 s, build 41 s.
   - Tests in Runde 1: +6 (Store 3, Recipe.spec 2, useToast 1).
+
 ## Abweichungen vom Auftrag
-- **`useUndoToast` nicht genutzt** (siehe auch Nacharbeit, Punkt 5): Bei der ersten Umsetzung gab es ihn nur auf dem nicht gemergten Branch `U.19-editor-abschnitte`, nicht auf der Basis. Außerdem ist er an ein ersetzbares Editor-Rezept (`Ref<Recipe>`) gebunden. `useRecipeDelete` nutzt deshalb `useToast` mit `action` direkt. Der Bezug ist die ID: Der Toast schließt nicht vorzeitig, und ein Rückgängig nach Ablauf bewirkt nichts (`undoDelete` → `false`). Es gibt keine Abhängigkeit von U.19 und keinen Merge-Konflikt.
+- **`useUndoToast` nicht genutzt** (siehe Nacharbeit, Punkt 5): `useRecipeDelete` nutzt `useToast` mit `action`, `durationMs` und `noHoverPause` direkt. Der Bezug ist die ID mit ihrer Frist `dueAt`; ein Rückgängig nach Ablauf meldet „Zu spät“.
 - **Vorgemerkte Rezepte (`pendingCreates`):** Die `deleted`-Markierung wird nicht sofort gesetzt und beim Rückgängig aufgehoben, sondern erst nach Ablauf über das unveränderte `deleteRecipe`. Das Ergebnis ist dasselbe. Grund: Eine sofort gesetzte Markierung hätte die Übertragung noch in der Frist senden lassen („Erst vorgemerkte Löschungen“), und abgelehnte Einträge entfallen beim Markieren sofort, Rückgängig wäre also unmöglich. In der Frist überspringt die Übertragung das Rezept (`held`).
 - **Rezeptansicht:** Sie navigiert zuerst zur Übersicht und plant erst dann die Löschung. Andersherum meldete die Ansicht kurz „Rezept nicht gefunden“ und strich das Rezept aus „Zuletzt“. Bricht die Navigation ab, wird nichts gelöscht.
 - **Ohne IndexedDB bzw. ohne `sub`:** Die Löschung gilt nur im Tab (Timer, Wiederholung nach Ausfall über `retryDeletes`). Schließt man die App in der Frist, geht sie verloren, und das Rezept bleibt auf dem Server. Bisher wäre das Löschen offline ohnehin gescheitert.
