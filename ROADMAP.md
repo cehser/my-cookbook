@@ -6,11 +6,11 @@ Aufwand: XS ≲ 30 min · S ≲ 1 h · M ≈ 2–4 h · L ≈ 1 Tag+
 Erledigt (Archiv): Sprints 0–3, UX-1 bis UX-7, Sprint 9 (Design-System) → [ui-roadmap-2025-26.md](docs/plans/ui-roadmap-2025-26.md)
 
 ## W — Wartung 🔜
-Projektstandard, Altlasten, Qualitätssicherung und Zuverlässigkeit. Reihenfolge der offenen Punkte: W.47 frei; W.21 nach Release von PostgreSQL 19.1 (vor dem Umzug Gesamtexport ziehen).
-Erledigt (Archiv): W.1, W.2, W.3, W.4, W.5, W.6, W.7, W.8, W.9, W.10, W.11, W.12, W.13, W.14, W.15, W.16, W.17, W.18, W.19, W.20, W.22, W.23, W.25, W.26, W.27, W.28, W.29, W.30, W.31, W.32, W.33, W.34, W.35, W.36, W.37, W.38, W.40, W.41, W.42, W.43, W.45, W.46 · verworfen: W.39 → [roadmap-archiv.md](docs/roadmap-archiv.md)
+Projektstandard, Altlasten, Qualitätssicherung und Zuverlässigkeit. Reihenfolge der offenen Punkte: W.48 frei; W.21 nach Release von PostgreSQL 19.1 (vor dem Umzug Gesamtexport ziehen).
+Erledigt (Archiv): W.1, W.2, W.3, W.4, W.5, W.6, W.7, W.8, W.9, W.10, W.11, W.12, W.13, W.14, W.15, W.16, W.17, W.18, W.19, W.20, W.22, W.23, W.25, W.26, W.27, W.28, W.29, W.30, W.31, W.32, W.33, W.34, W.35, W.36, W.37, W.38, W.40, W.41, W.42, W.43, W.45, W.46, W.47 · verworfen: W.39 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
 - [ ] W.21 PostgreSQL 16 → 19: Dump/Restore als Skript mit Zielversion als Parameter (`scripts/pg-major-upgrade.sh`: Backup, Stopp, neues Volume an `/var/lib/postgresql` – ab 18 liegt PGDATA unter `/<major>/docker`, Restore, Gegenprüfung; altes Volume als Rückweg), CI, DB-Tests, Compose-Beispiel und Doku auf 19, Probelauf mit Kopie der Produktivdaten, Checkpoint vor dem Live-Schritt · M · Opus · nach Release von 19.1 (voraussichtlich 2027-02; PG 16 hat Support bis 2028-11) · Server ohne Git-Checkout (Skript per `scp`), vorher Backup laut README
-- [~] W.47 Kleinkram nach U.8/W.46: Rollen-Cache mit `sameUser`, Tests reihenfolgeunabhängig, Rolle erst nach dem Laden zeigen, uv anheben, Doku `uv audit` · S · Opus · 2026-11-23 · [Auftrag](docs/tasks/W.47-kleinkram-nach-u8.md)
+- [ ] W.48 Vitest dauerhaft in zufälliger Reihenfolge (`sequence.shuffle`, Seed im Log, reproduzierbar per `--sequence.seed`), übrige Specs mit nur `vi.clearAllMocks` prüfen; Test für Rolle aus dem Cache beim Start (`roleKnown` über Hydration) · XS–S · Opus · [Bericht W.47](docs/tasks/W.47.bericht.md)
 
 ## U — UX-2
 Bewertung und Verbesserung der Bedienung in Rezeptansicht, Bearbeitung, Profil und Verwaltung. Grundlage: [Audit](docs/plans/ux-audit.md) (61 Befunde, IDs in Klammern), Editor nach [Konzept](docs/plans/konzept-editor.md) (D1–D15 entschieden 2026-11-23). Reihenfolge: Editor U.5 → U.6 → U.19, danach 7.1; U.4 frei (nicht parallel zu U.16, beide Rezeptansicht; U.17 bündelbar), danach U.20 (vor 10.1); U.9 frei (nach 11.1, vor 11.2); U.10 frei; danach U.14, U.7. Touch-Ziele (X-03) je Ansicht im jeweiligen Punkt. Offene Entscheidung beim Zuschnitt: Glossar (X-06, bei U.10).
