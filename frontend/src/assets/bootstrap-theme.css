@@ -14,60 +14,66 @@
    hier je Theme als Zahl und müssen zu den Tokens in App.vue passen.
    ============================================ */
 
-:root {
-  --color-primary-rgb: 90, 108, 50; /* = --color-primary hell */
-  --color-danger-rgb: 192, 57, 43; /* = --color-danger hell */
-
+/* Beide Themes: Variablen, die direkt auf ein Token zeigen. Die Tokens
+   wechseln selbst mit dem Theme (App.vue). */
+:root,
+html[data-bs-theme="dark"] {
   --bs-font-sans-serif: var(--font-family);
   --bs-body-font-size: var(--font-size-base);
-  --bs-body-color: #2c2520;
-  --bs-body-color-rgb: 44, 37, 32;
-  --bs-border-color: #e0dbd5;
-  --bs-tertiary-bg: #ede9e3;
-  --bs-secondary-color: #675e57;
+  --bs-body-color: var(--color-text);
+  --bs-emphasis-color: var(--color-text);
+  --bs-secondary-color: var(--color-text-muted);
+  --bs-tertiary-bg: var(--color-divider);
+  --bs-border-color: var(--color-border);
   --bs-primary: var(--color-primary);
   --bs-primary-rgb: var(--color-primary-rgb);
   --bs-danger: var(--color-danger);
   --bs-danger-rgb: var(--color-danger-rgb);
+  /* „Warnung“ als Text (text-warning, --bs-warning) = Hinweis-Schrift */
+  --bs-warning: var(--color-warning-text);
+  --bs-warning-rgb: var(--color-warning-text-rgb);
   --bs-link-color: var(--color-primary);
   --bs-link-color-rgb: var(--color-primary-rgb);
   --bs-link-hover-color: var(--color-primary-hover);
-  --bs-link-hover-color-rgb: 75, 90, 41;
+  --bs-link-hover-color-rgb: var(--color-primary-hover-rgb);
   --bs-focus-ring-color: var(--color-focus-ring);
+}
+
+/* Nur Zahlentripel (für rgba(var(--…-rgb), α)) und Werte ohne Token;
+   sie müssen zu den Tokens in App.vue passen. */
+:root {
+  --color-primary-rgb: 90, 108, 50; /* = --color-primary hell */
+  --color-primary-hover-rgb: 75, 90, 41;
+  --color-danger-rgb: 192, 57, 43;
+  --color-warning-text-rgb: 102, 77, 3;
+  --bs-body-color-rgb: 44, 37, 32;
 }
 
 html[data-bs-theme="dark"] {
   --color-primary-rgb: 143, 168, 92; /* = --color-primary dunkel */
-  --color-danger-rgb: 232, 119, 107; /* = --color-danger dunkel */
+  --color-primary-hover-rgb: 163, 188, 112;
+  --color-danger-rgb: 232, 119, 107;
+  --color-warning-text-rgb: 240, 198, 116;
 
   /* warm statt blaugrau */
-  --bs-body-color: #ece6df;
+  --bs-secondary-bg: var(--color-surface-raised);
   --bs-body-color-rgb: 236, 230, 223;
-  --bs-emphasis-color: #ece6df;
   --bs-emphasis-color-rgb: 236, 230, 223;
-  --bs-secondary-color: rgba(236, 230, 223, 0.75);
-  --bs-secondary-color-rgb: 236, 230, 223;
-  --bs-secondary-bg: #2a2622;
+  --bs-secondary-color-rgb: 166, 156, 149;
   --bs-secondary-bg-rgb: 42, 38, 34;
   --bs-tertiary-color: rgba(236, 230, 223, 0.5);
   --bs-tertiary-color-rgb: 236, 230, 223;
-  --bs-tertiary-bg: #322d29;
   --bs-tertiary-bg-rgb: 50, 45, 41;
-  --bs-border-color: #3d3733;
   --bs-border-color-translucent: rgba(255, 248, 240, 0.15);
-  --bs-primary: var(--color-primary);
-  --bs-primary-rgb: var(--color-primary-rgb);
-  --bs-danger: var(--color-danger);
-  --bs-danger-rgb: var(--color-danger-rgb);
-  --bs-link-color: var(--color-primary);
-  --bs-link-color-rgb: var(--color-primary-rgb);
-  --bs-link-hover-color: var(--color-primary-hover);
-  --bs-link-hover-color-rgb: 163, 188, 112;
   --bs-heading-color: inherit;
-  --bs-focus-ring-color: var(--color-focus-ring);
 }
 
 /* --- Knöpfe ------------------------------ */
+/* Fokusring für alle Knöpfe deckend aus dem Token (≥ 3:1 gegen die Fläche) */
+.btn {
+  --bs-btn-focus-box-shadow: 0 0 0 0.25rem var(--color-focus-ring);
+}
+
 .btn-primary {
   --bs-btn-color: var(--color-text-on-primary);
   --bs-btn-bg: var(--color-primary);
@@ -224,6 +230,25 @@ html[data-bs-theme="dark"]
   --bs-alert-bg: var(--color-warning-bg);
   --bs-alert-border-color: var(--color-warning-bg);
   --bs-alert-link-color: var(--color-warning-text);
+}
+
+.alert-success {
+  --bs-alert-color: var(--color-success);
+  --bs-alert-bg: var(--color-success-bg);
+  --bs-alert-border-color: var(--color-success-bg);
+  --bs-alert-link-color: var(--color-success);
+}
+
+/* .text-warning folgt --bs-warning-rgb (oben) = Hinweis-Schrift */
+
+/* Favoriten-Stern: auf Flächen kräftiges Bernstein, auf Chrome und Bildern
+   das helle Gelb (Klasse favorite-on-dark) */
+.favorite-icon {
+  color: var(--color-favorite);
+}
+
+.favorite-icon.favorite-on-dark {
+  color: var(--color-favorite-bright);
 }
 
 .progress,

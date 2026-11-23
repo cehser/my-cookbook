@@ -150,7 +150,8 @@ onMounted(() => {
   --color-primary: #5a6c32; /* Olivgrün — Haupt-Akzent, Text und Fläche */
   --color-primary-hover: #4b5a29;
   --color-primary-subtle: #e8eddb;
-  --color-focus-ring: rgba(90, 108, 50, 0.35);
+  /* Fokusring deckend genug für 3:1 gegen die Fläche (WCAG 1.4.11) */
+  --color-focus-ring: rgba(90, 108, 50, 0.8);
 
   /* Surfaces */
   --color-surface: #f5f1eb; /* App-Content – einen Tick wärmer/dunkler */
@@ -197,8 +198,12 @@ onMounted(() => {
   --color-warning: #e67e22;
   --color-warning-bg: #fdf3e6;
   --color-warning-text: #664d03;
-  --color-success: #27ae60;
-  --color-info: #2980b9;
+  --color-success: #3d6b2a; /* auch als Text, z. B. „verfügbar“ */
+  --color-success-bg: #e6efdc;
+
+  /* Favoriten-Stern: auf Flächen bzw. auf Chrome und Bildern */
+  --color-favorite: #a86b12;
+  --color-favorite-bright: #ffc107;
 
   /* --- Typography Scale ------------------ */
   --font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -268,7 +273,7 @@ html[data-bs-theme="dark"] {
   --color-primary: #8fa85c;
   --color-primary-hover: #a3bc70;
   --color-primary-subtle: #2e3425;
-  --color-focus-ring: rgba(143, 168, 92, 0.45);
+  --color-focus-ring: rgba(143, 168, 92, 0.8);
 
   --color-surface: #1e1b18;
   --color-surface-dim: #2a2622; /* Body außerhalb – heller als Content */
@@ -300,6 +305,9 @@ html[data-bs-theme="dark"] {
   --color-danger-hover: #ee8f85;
   --color-warning-bg: #3a2e1a;
   --color-warning-text: #f0c674;
+  --color-success: #a3cf8a;
+  --color-success-bg: #26311f;
+  --color-favorite: #f0c674;
 
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.2);
   --shadow-sm: 0 1px 4px rgba(0, 0, 0, 0.25);
