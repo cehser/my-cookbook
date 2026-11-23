@@ -164,6 +164,9 @@ async function saveRecipe(): Promise<boolean> {
   const invalid = findInvalidQuantity(editRoot.value);
   if (invalid) {
     toast(invalid.message, "warning");
+    // Zugeklappte „Weitere Angaben“ (Zeiten) öffnen, sonst kein Fokus möglich
+    const details = invalid.field.closest("details");
+    if (details) details.open = true;
     // nach dem Schließen eines Sheets (Verlassen), das den Fokus zurückgibt
     void nextTick(() => invalid.field.focus());
     return false;
@@ -338,6 +341,7 @@ function close() {
       @preview="showPreview = true"
       @revert="revertRecipe"
     />
+    <h1 class="visually-hidden">Rezept bearbeiten</h1>
     <DraftBanner
       v-if="showBanner"
       :saved-at="restoredFrom"
@@ -405,7 +409,7 @@ function close() {
       </BRow>
 
       <!-- Rezept-Inhalt: Listen bzw. Abschnitte (U.19) -->
-      <h3 class="mt-4 mb-3">Rezept-Inhalt</h3>
+      <h2 class="h3 mt-4 mb-3">Rezept-Inhalt</h2>
 
       <SectionList :recipe="current_recipe" />
 
@@ -424,6 +428,7 @@ function close() {
         v-if="current_recipe"
         :recipe="current_recipe"
         :image-src="own_picture_src"
+        title-tag="h2"
       />
     </BModal>
   </div>

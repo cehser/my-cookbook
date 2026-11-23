@@ -306,13 +306,16 @@ describe("Recipe: unbekanntes Rezept (R-09)", () => {
     expect(w.find(".spinner-border").exists()).toBe(true);
     expect(w.find(".recipe-missing").exists()).toBe(false);
     expect(recent.forgetRecipe).not.toHaveBeenCalled();
+    // Seitenstruktur (X-09): auch beim Laden genau ein h1
+    expect(w.findAll("h1").map((h) => h.text())).toEqual(["Rezept"]);
   });
 
   it("online ohne Treffer: „Rezept nicht gefunden“, Zur Übersicht, raus aus „Zuletzt“", async () => {
     store.recipeListSource = "api";
     const w = mountView();
     expect(w.find(".spinner-border").exists()).toBe(false);
-    expect(w.find(".recipe-missing h2").text()).toBe("Rezept nicht gefunden");
+    expect(w.find(".recipe-missing h1").text()).toBe("Rezept nicht gefunden");
+    expect(w.findAll("h1")).toHaveLength(1);
     expect(recent.forgetRecipe).toHaveBeenCalledWith("r1");
     expect(recent.trackRecipe).not.toHaveBeenCalled();
 
@@ -330,7 +333,7 @@ describe("Recipe: unbekanntes Rezept (R-09)", () => {
     liveStore().recipeListSource = "api";
     await flushPromises();
     expect(w.find(".spinner-border").exists()).toBe(false);
-    expect(w.find(".recipe-missing h2").text()).toBe("Rezept nicht gefunden");
+    expect(w.find(".recipe-missing h1").text()).toBe("Rezept nicht gefunden");
     expect(recent.forgetRecipe).toHaveBeenCalledTimes(1);
     expect(recent.forgetRecipe).toHaveBeenCalledWith("r1");
 
@@ -348,7 +351,7 @@ describe("Recipe: unbekanntes Rezept (R-09)", () => {
 
     liveStore().recipeListSource = "cache";
     await flushPromises();
-    expect(w.find(".recipe-missing h2").text()).toBe("Rezept nicht verfügbar");
+    expect(w.find(".recipe-missing h1").text()).toBe("Rezept nicht verfügbar");
     expect(recent.forgetRecipe).not.toHaveBeenCalled();
     w.unmount();
   });
@@ -358,7 +361,7 @@ describe("Recipe: unbekanntes Rezept (R-09)", () => {
     (source) => {
       store.recipeListSource = source;
       const w = mountView();
-      expect(w.find(".recipe-missing h2").text()).toBe(
+      expect(w.find(".recipe-missing h1").text()).toBe(
         "Rezept nicht verfügbar",
       );
       expect(w.text()).toContain("nicht vom Server geladen");

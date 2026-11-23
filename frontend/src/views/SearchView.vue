@@ -3,6 +3,7 @@ import { ref, computed, onMounted, nextTick } from "vue";
 import { useRecipeDelete } from "@/composables/useRecipeDelete";
 import { useRecipeStore } from "@/store/recipeStore";
 import RecipeGrid from "@/components/recipe/ui/RecipeGrid.vue";
+import { collectTags } from "@/js/tags";
 
 const store = useRecipeStore();
 
@@ -12,15 +13,7 @@ const selectedTags = ref<string[]>([]);
 const selectedAuthor = ref<string | null>(null);
 const selectedDifficulty = ref<string | null>(null);
 
-const allTags = computed(() => {
-  const tags = new Set<string>();
-  store.recipes.forEach((recipe) => {
-    if (recipe.tags) {
-      recipe.tags.forEach((tag: string) => tags.add(tag));
-    }
-  });
-  return Array.from(tags).sort();
-});
+const allTags = computed(() => collectTags(store.recipes));
 
 const allAuthors = computed(() => {
   const authors = new Set<string>();
@@ -102,6 +95,7 @@ onMounted(() => {
 
 <template>
   <div id="search-view">
+    <h1 class="visually-hidden">Suche</h1>
     <BContainer fluid>
       <!-- Search input -->
       <div class="search-bar mt-3 mb-2">
@@ -111,6 +105,7 @@ onMounted(() => {
             ref="searchInput"
             v-model="filter"
             type="text"
+            aria-label="Rezepte suchen"
             class="form-control form-control-lg search-input"
             placeholder="Rezepte, Zutaten, Schritte..."
           />
@@ -165,30 +160,32 @@ onMounted(() => {
 
       <!-- Tags -->
       <div v-if="allTags.length" class="mb-3">
-        <div class="d-flex flex-wrap gap-1">
-          <span
+        <div class="d-flex flex-wrap gap-1" role="group" aria-label="Tags">
+          <button
             v-for="tag in allTags"
             :key="tag"
-            @click="toggleTag(tag)"
+            type="button"
             class="badge tag-chip"
             :class="
               selectedTags.includes(tag)
                 ? 'bg-primary text-white'
                 : 'bg-light text-dark border'
             "
+            :aria-pressed="selectedTags.includes(tag)"
+            @click="toggleTag(tag)"
           >
             {{ tag }}
-          </span>
+          </button>
         </div>
       </div>
 
       <!-- Results -->
       <template v-if="hasActiveFilters">
-        <p class="text-muted small mb-2">
+        <h2 class="section-label mb-2">
           {{ filteredRecipes.length }} Ergebnis{{
             filteredRecipes.length !== 1 ? "se" : ""
           }}
-        </p>
+        </h2>
         <RecipeGrid
           :recipes="filteredRecipes"
           :highlight="filter"
@@ -249,9 +246,13 @@ onMounted(() => {
   font-size: var(--font-size-base);
 }
 
+/* Tag-Filter als Knöpfe mit 44 pt Höhe (H-06) */
 .tag-chip {
-  font-size: var(--font-size-xs);
-  padding: var(--space-1) var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--action-btn-size);
+  font-size: var(--font-size-sm);
+  padding: var(--space-1) var(--space-3);
   cursor: pointer;
   transition: all var(--transition-fast);
   font-weight: var(--font-weight-normal);

@@ -15,8 +15,8 @@ const lasagne = {
   data: {
     subtitle: "klassisch mit Ragù und Béchamel",
     author: "Oma",
-    prep_time: "45 Minuten",
-    total_time: "3 Stunden 30 Minuten",
+    prep_time: 45,
+    total_time: 210,
     difficulty: "medium",
     notes:
       "Ragù am Vortag kochen, dann schmeckt es besser.\nLasagne vor dem Anschneiden 10 Minuten ruhen lassen.",
@@ -73,7 +73,7 @@ const linsen = {
   recipe_name: "Linsensuppe",
   tags: ["Suppe"],
   data: {
-    total_time: "40 Min.",
+    total_time: 40,
     yields: [{ unit: "Portionen", value: 4 }],
     ingredients: [
       { name: "Linsen", amounts: [{ amount: 250, unit: "g" }], section: "" },
@@ -171,6 +171,36 @@ export const scenarios: Scenario[] = [
     clicks: [
       "button[title='Menü']",
       "[role=menu] [role=menuitem]:has-text('Teilen')",
+    ],
+  },
+  // U.14: Teilen nach „Erstellen“ (R-12)
+  {
+    name: "rezept-teilen-erstellt",
+    description:
+      "Teilen-Sheet (U.14, R-12): nach „Erstellen“ neuer Link oben, Teilen/Kopieren/Widerrufen mit 44 pt",
+    route: `/recipe/${SERVER_ID}`,
+    seed: { user, serverRecipes: [apfelkuchen] },
+    responses: {
+      "GET /shares/config": { status: 200, body: { max_share_days: 30 } },
+      "GET /recipes/:id/shares": { status: 200, body: [] },
+      "POST /recipes/:id/share": {
+        status: 201,
+        body: {
+          id: "s2",
+          token: "f6e5d4c3b2a1",
+          recipe_id: SERVER_ID,
+          created_by: user.sub,
+          created_at: "2026-11-23T18:00:00Z",
+          expires_at: "2026-11-30T18:00:00Z",
+          is_active: true,
+        },
+      },
+    },
+    waitForText: "Äpfel schälen.",
+    clicks: [
+      "button[title='Menü']",
+      "[role=menu] [role=menuitem]:has-text('Teilen')",
+      "[role=dialog] button:has-text('Erstellen')",
     ],
   },
   // U.15: ⋮-Menü

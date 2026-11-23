@@ -8,6 +8,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.recipe_time import normalize_times
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -100,10 +102,11 @@ class RecipeData(BaseModel):
     author: str | None = None
     source_url: str | None = None
     source_book: str | None = None
-    prep_time: str | None = None
-    cook_time: str | None = None
-    total_time: str | None = None
-    bake_time: str | None = None
+    # Minuten (U.20); Text alter Clients und Dateien rechnet ``coerce_times`` um
+    prep_time: int | None = Field(default=None, ge=0)
+    cook_time: int | None = Field(default=None, ge=0)
+    total_time: int | None = Field(default=None, ge=0)
+    bake_time: int | None = Field(default=None, ge=0)
     servings: str | None = None
     difficulty: str | None = None
     notes: str | None = None
@@ -123,6 +126,17 @@ class RecipeData(BaseModel):
             return data
         if not data.get("sections"):
             data["sections"] = [{"section": ""}]
+        return data
+
+    @model_validator(mode="before")
+    @classmethod
+    def coerce_times(cls, data: Any) -> Any:
+        """Zeiten als Text (alte PWA-Stände, YAML, ZIP) in Minuten statt 422.
+
+        Nicht Umrechenbares landet in ``notes`` (``normalize_times``).
+        """
+        if isinstance(data, dict):
+            normalize_times(data)
         return data
 
 
@@ -168,6 +182,9 @@ def normalize_recipe_data(data: dict) -> dict:
     # --- sections ---
     if not data.get("sections"):
         data["sections"] = [{"section": ""}]
+
+    # --- Zeiten in Minuten (idempotent; RecipeData hat sie schon umgerechnet) ---
+    normalize_times(data)
 
     return data
 

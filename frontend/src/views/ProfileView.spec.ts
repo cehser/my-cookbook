@@ -47,6 +47,12 @@ describe("ProfileView", () => {
     });
   });
 
+  it("Seitenstruktur (X-09): ein verborgenes h1, Abschnitte als h2", () => {
+    const w = render("editor");
+    expect(w.findAll("h1").map((h) => h.text())).toEqual(["Profil"]);
+    expect(w.find("h2").text()).toBe("Darstellung");
+  });
+
   it("zeigt Initialen, Name, E-Mail und Rolle", () => {
     const w = render("editor");
     expect(readStoredProfile).toHaveBeenCalledWith("sub-1");

@@ -2,7 +2,9 @@
 import { ref, computed, onMounted } from "vue";
 import { useClipboard } from "@vueuse/core";
 import { adminApi, type AdminShare } from "@/api/admin";
+import { shareUrl } from "@/api/shares";
 import { formatDate } from "@/js/formatDate";
+import { revokeShareConfirmOptions } from "@/js/appendFeedback";
 import { useConfirm } from "@/composables/useConfirm";
 import { useToast } from "@/composables/useToast";
 import { apiDetail } from "@/components/admin/apiDetail";
@@ -102,10 +104,6 @@ async function saveMaxDays() {
   }
 }
 
-function shareUrl(token: string) {
-  return `${window.location.origin}/s/${token}`;
-}
-
 async function copyShareLink(s: AdminShare) {
   try {
     await copy(shareUrl(s.token));
@@ -116,13 +114,7 @@ async function copyShareLink(s: AdminShare) {
 }
 
 async function revokeShare(share: AdminShare) {
-  const ok = await confirm({
-    title: `Link für „${share.recipe_name}“ widerrufen?`,
-    text: "Wer den Link hat, kann das Rezept danach nicht mehr öffnen.",
-    confirmLabel: "Widerrufen",
-    cancelLabel: "Behalten",
-    danger: true,
-  });
+  const ok = await confirm(revokeShareConfirmOptions(share.recipe_name));
   if (!ok) return;
   try {
     await adminApi.revokeShare(share.id);

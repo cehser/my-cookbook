@@ -1,6 +1,7 @@
 import { ref, watch, onBeforeUnmount, type Ref, type ComputedRef } from "vue";
 import { watchDebounced, useEventListener } from "@vueuse/core";
 import type { Recipe } from "@/types/recipe";
+import { normalizeRecipeTimes } from "@/js/recipeTime";
 
 /**
  * Stand des Entwurfs für den Speicherstand im Editor (Konzept 4.4):
@@ -48,13 +49,17 @@ export function parseDraft(stored: string): DraftEntry | null {
     const parsed = JSON.parse(stored) as unknown;
     if (!parsed || typeof parsed !== "object") return null;
     const obj = parsed as Record<string, unknown>;
+    // Zeiten älterer Entwürfe als Text (vor U.20) in Minuten
     if (obj.recipe && typeof obj.recipe === "object") {
       return {
         savedAt: typeof obj.savedAt === "string" ? obj.savedAt : null,
-        recipe: obj.recipe as Recipe,
+        recipe: normalizeRecipeTimes(obj.recipe as Recipe),
       };
     }
-    return { savedAt: null, recipe: obj as unknown as Recipe };
+    return {
+      savedAt: null,
+      recipe: normalizeRecipeTimes(obj as unknown as Recipe),
+    };
   } catch {
     return null;
   }

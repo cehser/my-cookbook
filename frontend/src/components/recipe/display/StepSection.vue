@@ -38,7 +38,9 @@ function getFilteredSteps(sectionName: string) {
     :data-step-section="section.section"
     class="step-section"
   >
-    <h4 v-if="!editMode && section.section">{{ section.section }}</h4>
+    <h3 v-if="!editMode && section.section" class="h4">
+      {{ section.section }}
+    </h3>
     <BFormInput
       v-else-if="editMode"
       v-model="section.section"
@@ -83,7 +85,7 @@ function getFilteredSteps(sectionName: string) {
   margin-bottom: var(--space-6);
 }
 
-.step-section h4 {
+.step-section h3 {
   font-size: 1.25rem;
   font-weight: var(--font-weight-semibold);
   margin-bottom: var(--space-4);

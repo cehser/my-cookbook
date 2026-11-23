@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { flushPromises, mount } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DOMWrapper, flushPromises, mount } from "@vue/test-utils";
+import { nextTick } from "vue";
 import { LocalReadError } from "@/store/pendingCreates";
 import { canEdit } from "@/auth/role";
 import type { Settings } from "@/types/settings";
@@ -18,9 +19,17 @@ const store = vi.hoisted(() => ({
 }));
 
 vi.mock("@/store/recipeStore", () => ({ useRecipeStore: () => store }));
-vi.mock("vue-router", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+const push = vi.hoisted(() => vi.fn());
+vi.mock("vue-router", () => ({ useRouter: () => ({ push }) }));
 const toast = vi.hoisted(() => vi.fn());
 vi.mock("@/composables/useToast", () => ({ useToast: () => ({ toast }) }));
+const confirm = vi.hoisted(() => vi.fn());
+vi.mock("@/composables/useConfirm", () => ({
+  useConfirm: () => ({ confirm }),
+}));
+vi.mock("@/composables/useDraftIndex", () => ({
+  useDraftIndex: () => ({ hasDraft: () => false }),
+}));
 
 import RecipeCard from "./RecipeCard.vue";
 
@@ -32,6 +41,13 @@ const recipe = {
   sections: [],
   tags: ["Herbst"],
 } as unknown as Recipe;
+
+const other = {
+  recipe_uuid: "r2",
+  tags: ["Kuchen", "Pasta"],
+} as unknown as Recipe;
+
+let mounted: ReturnType<typeof mount> | null = null;
 
 function render(
   settings: Settings,
@@ -45,32 +61,64 @@ function render(
   store.canEdit = canEdit(settings.role);
   store.canDelete = () => canDelete;
   store.localStatus = () => local;
-  return mount(RecipeCard, {
+  store.recipes = [recipe, other];
+  store.favorites = [];
+  mounted = mount(RecipeCard, {
+    attachTo: document.body,
     props: {
       recipe: structuredClone(recipe),
-      picture_src: "",
+      picture_src: "/bild.jpg",
       index: 0,
       compact,
     },
-    global: { stubs: { RouterLink: { template: "<a><slot /></a>" } } },
+    global: {
+      stubs: { RouterLink: { template: "<a href='#'><slot /></a>" } },
+    },
   });
+  return mounted;
 }
 
+const body = () => new DOMWrapper(document.body);
 const star = (w: ReturnType<typeof render>) => w.find(".favorite-star");
-const deleteButton = (w: ReturnType<typeof render>) =>
-  w.findAll("button").find((b) => b.text().includes("Löschen"));
+const toggle = (w: ReturnType<typeof render>) =>
+  w.find("button[aria-haspopup='menu']");
+const menuItems = () =>
+  body()
+    .findAll("[role='menuitem']")
+    .map((b) => b.text());
 
 async function openMenu(w: ReturnType<typeof render>) {
-  await w.find("button[aria-label='Aktionen']").trigger("click");
+  await toggle(w).trigger("click");
 }
 
+async function openTags(w: ReturnType<typeof render>) {
+  await openMenu(w);
+  const item = body()
+    .findAll("[role='menuitem']")
+    .find((b) => b.text() === "Tags");
+  await item!.trigger("click");
+  await nextTick();
+}
+
+const option = (name: string) =>
+  body()
+    .findAll("[role='dialog'] [role='checkbox']")
+    .find((b) => b.text() === name)!;
+const shownChips = (w: ReturnType<typeof render>) =>
+  w.findAll(".recipe-tags-floating .badge").map((c) => c.text());
+
 describe("RecipeCard", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => vi.resetAllMocks());
+  afterEach(() => {
+    mounted?.unmount();
+    mounted = null;
+    document.body.innerHTML = "";
+  });
 
   it("Stern für readonly, ohne Aktionsmenü", () => {
     const w = render({ role: "readonly" });
     expect(star(w).exists()).toBe(true);
-    expect(w.find("button[aria-label='Aktionen']").exists()).toBe(false);
+    expect(toggle(w).exists()).toBe(false);
   });
 
   it("kein Stern für pending", () => {
@@ -84,34 +132,77 @@ describe("RecipeCard", () => {
     expect(store.addFavorite).toHaveBeenCalledWith("r1");
   });
 
-  it("Löschen nur mit Recht", async () => {
-    const editor: Settings = {
-      role: "editor",
-    };
-    const without = render(editor, { canDelete: false });
-    await openMenu(without);
-    expect(without.text()).toContain("Bearbeiten");
-    expect(deleteButton(without)).toBeUndefined();
-
-    const allowed = render(editor, { canDelete: true });
-    await openMenu(allowed);
-    expect(deleteButton(allowed)).toBeDefined();
+  it("Semantik: Bild ohne Alt-Text, Stern und ⋮ als Knöpfe außerhalb des Links", () => {
+    const w = render({ role: "editor" });
+    const link = w.find("a");
+    expect(link.find("img").attributes("alt")).toBe("");
+    expect(star(w).element.tagName).toBe("BUTTON");
+    expect(toggle(w).element.tagName).toBe("BUTTON");
+    expect(star(w).element.closest("a")).toBeNull();
+    expect(toggle(w).element.closest("a")).toBeNull();
+    expect(link.find("button").exists()).toBe(false);
+    expect(toggle(w).attributes("aria-label")).toBe("Aktionen für Apfelkuchen");
   });
 
-  it("Tag nicht gespeichert: Toast mit Grund, Tag in der Anzeige zurück", async () => {
-    const answer = deferredResult();
-    store.setRecipeTags.mockReturnValueOnce(answer.promise);
-    const w = render({ role: "editor" });
-    await openTagEditor(w);
-    await w.find("input").setValue("Kuchen");
-    await w.find("input").trigger("keyup.enter");
+  it("Menü nach Recht: Editor ohne Löschen, mit Recht mit Löschen", async () => {
+    const without = render({ role: "editor" }, { canDelete: false });
+    await openMenu(without);
+    expect(menuItems()).toEqual(["Tags", "Bearbeiten"]);
+    without.unmount();
 
-    // Sofort angezeigt, gesendet werden alle Tags
+    const allowed = render({ role: "admin" }, { canDelete: true });
+    await openMenu(allowed);
+    expect(menuItems()).toEqual(["Tags", "Bearbeiten", "Löschen"]);
+  });
+
+  it("kompakt: kein Menü und kein Stern", () => {
+    const w = render({ role: "admin" }, { compact: true });
+    expect(toggle(w).exists()).toBe(false);
+    expect(star(w).exists()).toBe(false);
+  });
+
+  it("Löschen fragt nach und meldet erst nach Bestätigung", async () => {
+    confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const w = render({ role: "admin" }, { canDelete: true });
+    for (let i = 0; i < 2; i++) {
+      await openMenu(w);
+      const item = body()
+        .findAll("[role='menuitem']")
+        .find((b) => b.text() === "Löschen");
+      await item!.trigger("click");
+      await flushPromises();
+    }
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(w.emitted("delete")).toHaveLength(1);
+  });
+
+  it("Tags: Menü öffnet den TagPicker, Änderung sofort gespeichert", async () => {
+    store.setRecipeTags.mockResolvedValue({ status: "saved" });
+    const w = render({ role: "editor" });
+    await openTags(w);
+
+    const dialog = body().find("[role='dialog']");
+    expect(dialog.text()).toContain("Tags");
+    expect(option("Herbst").attributes("aria-checked")).toBe("true");
+
+    await option("Kuchen").trigger("click");
     expect(store.setRecipeTags).toHaveBeenCalledWith("r1", [
       "Herbst",
       "Kuchen",
     ]);
-    expect(chips(w)).toEqual(["Herbst", "Kuchen"]);
+    await flushPromises();
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("Tags nicht gespeichert: Meldung, alte Tags gelten wieder", async () => {
+    const answer = deferredResult();
+    store.setRecipeTags.mockReturnValueOnce(answer.promise);
+    const w = render({ role: "editor" });
+    await openTags(w);
+    await option("Kuchen").trigger("click");
+    // Sofort an der Karte und im Sheet sichtbar
+    expect(shownChips(w)).toEqual(["Herbst", "Kuchen"]);
+    expect(option("Kuchen").attributes("aria-checked")).toBe("true");
 
     answer.resolve({
       status: "failed",
@@ -122,16 +213,59 @@ describe("RecipeCard", () => {
       "Rezept nicht gespeichert: auf diesem Gerät nicht lesbar.",
       "danger",
     );
-    expect(chips(w)).toEqual(["Herbst"]);
+    expect(shownChips(w)).toEqual(["Herbst"]);
+    expect(option("Kuchen").attributes("aria-checked")).toBe("false");
   });
 
-  it("Tag entfernen gelingt: kein Toast", async () => {
-    store.setRecipeTags.mockResolvedValueOnce({ status: "saved" });
+  it("Tags schnell nacheinander: ein PUT zur Zeit, danach der letzte Stand", async () => {
+    const first = deferredResult();
+    store.setRecipeTags
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValue({ status: "saved" });
     const w = render({ role: "editor" });
-    await openTagEditor(w);
-    await w.find(".tag-editor .badge.bg-primary").trigger("click");
+    await openTags(w);
+
+    await option("Kuchen").trigger("click"); // PUT 1 läuft
+    await option("Herbst").trigger("click"); // wartet
+    expect(store.setRecipeTags).toHaveBeenCalledTimes(1);
+    expect(shownChips(w)).toEqual(["Kuchen"]);
+
+    first.resolve({ status: "saved" });
     await flushPromises();
-    expect(store.setRecipeTags).toHaveBeenCalledWith("r1", []);
+    expect(store.setRecipeTags).toHaveBeenCalledTimes(2);
+    expect(store.setRecipeTags).toHaveBeenLastCalledWith("r1", ["Kuchen"]);
+  });
+
+  it("setRecipeTags wirft: Meldung, alte Tags, nächste Änderung speichert wieder", async () => {
+    store.setRecipeTags
+      .mockRejectedValueOnce(new Error("kaputt"))
+      .mockResolvedValue({ status: "saved" });
+    const w = render({ role: "editor" });
+    await openTags(w);
+
+    await option("Kuchen").trigger("click");
+    await flushPromises();
+    expect(toast).toHaveBeenCalledWith(expect.any(String), "danger");
+    expect(shownChips(w)).toEqual(["Herbst"]);
+
+    await option("Pasta").trigger("click");
+    expect(store.setRecipeTags).toHaveBeenCalledTimes(2);
+    expect(store.setRecipeTags).toHaveBeenLastCalledWith("r1", [
+      "Herbst",
+      "Pasta",
+    ]);
+  });
+
+  it("Tags eines vorgemerkten Rezepts: lokal gespeichert, keine Fehlermeldung", async () => {
+    store.setRecipeTags.mockResolvedValue({ status: "local" });
+    const w = render({ role: "editor" }, { local: "pending" });
+    await openTags(w);
+    await option("Kuchen").trigger("click");
+    await flushPromises();
+    expect(store.setRecipeTags).toHaveBeenCalledWith("r1", [
+      "Herbst",
+      "Kuchen",
+    ]);
     expect(toast).not.toHaveBeenCalled();
   });
 
@@ -144,12 +278,12 @@ describe("RecipeCard", () => {
       const settings: Settings = {
         role: "editor",
       };
-      expect(render(settings, { local }).find(".local-badge").text()).toBe(
-        text,
-      );
-      expect(
-        render(settings, { local, compact: true }).find(".local-badge").text(),
-      ).toBe(text);
+      const full = render(settings, { local });
+      expect(full.find(".local-badge").text()).toBe(text);
+      full.unmount();
+      const compact = render(settings, { local, compact: true });
+      expect(compact.find(".local-badge").text()).toBe(text);
+      compact.unmount();
       expect(render(settings).find(".local-badge").exists()).toBe(false);
     },
   );
@@ -160,12 +294,3 @@ function deferredResult() {
   const promise = new Promise((res) => (resolve = res));
   return { promise, resolve };
 }
-
-async function openTagEditor(w: ReturnType<typeof render>) {
-  await openMenu(w);
-  const tagsButton = w.findAll("button").find((b) => b.text() === "Tags");
-  await tagsButton!.trigger("click");
-}
-
-const chips = (w: ReturnType<typeof render>) =>
-  w.findAll(".tag-editor .badge.bg-primary").map((c) => c.text());

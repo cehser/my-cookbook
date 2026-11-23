@@ -126,3 +126,17 @@ describe("SharedRecipe: Bildschirm anlassen", () => {
     expect(wrapper.text()).not.toContain("nicht unterstützt");
   });
 });
+
+describe("SharedRecipe: Seitenstruktur (X-09)", () => {
+  it("Laden und Fehler: verborgenes h1, geladen: keins (Rezeptname aus RecipeDisplay)", async () => {
+    respond(404);
+    const failed = await mountShared();
+    expect(failed.findAll("h1").map((h) => h.text())).toEqual([
+      "Geteiltes Rezept",
+    ]);
+
+    respond(200, sharedBody);
+    const loaded = await mountShared();
+    expect(loaded.findAll("h1")).toHaveLength(0);
+  });
+});

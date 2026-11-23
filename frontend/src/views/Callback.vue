@@ -32,6 +32,7 @@ async function retryLogin() {
     style="min-height: 60vh"
   >
     <div v-if="!failed" class="text-center">
+      <h1 class="visually-hidden">Anmeldung</h1>
       <div class="spinner-border text-primary mb-3" role="status">
         <span class="visually-hidden">Anmeldung wird verarbeitet...</span>
       </div>
@@ -39,7 +40,7 @@ async function retryLogin() {
     </div>
     <div v-else class="text-center px-4" role="alert">
       <i class="bi bi-exclamation-triangle fs-1 d-block mb-2"></i>
-      <h5>Anmeldung fehlgeschlagen</h5>
+      <h1 class="h5">Anmeldung fehlgeschlagen</h1>
       <p class="text-muted">
         Die Antwort des Anmeldedienstes konnte nicht verarbeitet werden.
       </p>

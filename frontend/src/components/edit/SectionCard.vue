@@ -47,6 +47,8 @@ const emit = defineEmits<{
 
 const sectionName = computed(() => props.section.section);
 const totalSections = computed(() => props.sections.length);
+// Überschriften: h2 „Rezept-Inhalt“ > h3 Abschnitt > h4 Zutaten/Schritte
+const colTag = computed(() => (props.showHeader ? "h4" : "h3"));
 const canMoveUp = computed(() => props.sectionIndex > 0);
 const canMoveDown = computed(
   () => props.sectionIndex < totalSections.value - 1,
@@ -130,12 +132,12 @@ const END = Number.MAX_SAFE_INTEGER;
   >
     <!-- Überschrift mit ⋯-Menü (Konzept 4.1 B, Skizze 5.2) -->
     <div v-if="showHeader" class="card-header section-header">
-      <h4
+      <h3
         class="section-title"
         :class="{ 'section-title-unnamed': !section.section }"
       >
         {{ sectionLabel(section.section) }}
-      </h4>
+      </h3>
       <AppMenu
         :label="`Aktionen für Abschnitt „${sectionLabel(section.section)}“`"
         icon="bi-three-dots"
@@ -179,7 +181,9 @@ const END = Number.MAX_SAFE_INTEGER;
     <div class="section-body" :class="{ 'card-body': showHeader }">
       <!-- Ingredients Column -->
       <div class="section-col section-ingredients">
-        <h6 class="section-col-title"><i class="bi bi-basket"></i> Zutaten</h6>
+        <component :is="colTag" class="section-col-title">
+          <i class="bi bi-basket"></i> Zutaten
+        </component>
 
         <div ref="ingredientListRef" class="ingredient-list">
           <IngredientRow
@@ -207,9 +211,9 @@ const END = Number.MAX_SAFE_INTEGER;
 
       <!-- Steps Column -->
       <div class="section-col section-steps">
-        <h6 class="section-col-title">
+        <component :is="colTag" class="section-col-title">
           <i class="bi bi-list-ol"></i> Schritte
-        </h6>
+        </component>
 
         <div ref="stepListRef" class="step-list">
           <!-- Nummer je Abschnitt (R-13, E-11) -->

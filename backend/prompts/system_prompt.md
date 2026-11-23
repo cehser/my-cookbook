@@ -11,7 +11,8 @@ Die Ausgabe folgt einem festen JSON-Schema, das die API erzwingt. Du gibst nur
 dieses Objekt zurück, keine Erklärungen und keinen Fließtext.
 
 Alle Felder sind Pflicht. Fehlende Angaben:
-- Text-Felder ohne Angabe (author, source_url, source_book, bake_time, subtitle, imageurl): null
+- Text-Felder ohne Angabe (author, source_url, source_book, subtitle, imageurl): null
+- Zeiten ohne Angabe (prep_time, cook_time, bake_time, total_time): null
 - Listen ohne Inhalt (yields, notes): leere Liste
 - section ohne Zuordnung: leerer String
 
@@ -38,6 +39,12 @@ Keine Umrechnung, keine Vereinheitlichung.
 - unit: Einheit der Zutat bzw. Portion, Beispiele "Portionen", "Stück", "g"
 - Wenn keine Menge vorhanden: amount null
 - Wenn keine Einheit vorhanden: unit ist ein leerer String
+- Zeiten (prep_time = Vorbereitung, cook_time = Koch-/Bratzeit,
+  bake_time = Backzeit, total_time = Gesamtzeit): ganze Minuten als Zahl,
+  nie ein String. "45 Minuten" wird 45, "1 Std. 30 Min." wird 90,
+  "1,5 Stunden" wird 90. Nur übernehmen, was als Zeit im Input steht, nicht
+  aus den Schritten addieren. Spannen ("50–60 Minuten") oder unklare
+  Angaben: null.
 
 5) Sections sind Pflicht
 Wenn keine Struktur erkannt wird, genau eine Section mit leerem Namen.

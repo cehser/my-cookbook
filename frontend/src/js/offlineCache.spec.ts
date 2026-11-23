@@ -33,6 +33,8 @@ import { currentUserSub } from "@/auth/userManager";
 import {
   clearUserData,
   readFavorites,
+  readPendingCreates,
+  readRecipeDetail,
   readRecipes,
   readSettings,
   unlockUserData,
@@ -158,5 +160,32 @@ describe("offlineCache: Settings und Favoriten je Nutzer", () => {
     expect(idb.data.has("settings")).toBe(false);
     expect(idb.data.has("favorites")).toBe(false);
     expect(await readRecipes()).toHaveLength(1);
+  });
+});
+
+describe("offlineCache: Zeiten alter Stände (U.20)", () => {
+  it("Liste, Detail und Vormerkung liefern Text als Minuten, nicht Umrechenbares in den Notizen", async () => {
+    const old = {
+      recipe_uuid: "r1",
+      recipe_name: "Alt",
+      lastUpdated: "",
+      ingredients: [],
+      steps: [],
+      sections: [],
+      prep_time: "15 Minuten",
+      bake_time: "130°–150° ca. 25 Min Umluft",
+    };
+    idb.data.set("recipes", [old]);
+    idb.data.set("recipe:r1", old);
+    idb.data.set("pendingCreates", [{ recipe: old, sub: SUB_A }]);
+
+    const [listed] = (await readRecipes())!;
+    const detail = (await readRecipeDetail("r1"))!;
+    const [pending] = await readPendingCreates();
+    for (const r of [listed, detail, pending.recipe]) {
+      expect(r.prep_time).toBe(15);
+      expect(r.bake_time).toBeNull();
+      expect(r.notes).toBe("Backzeit: 130°–150° ca. 25 Min Umluft");
+    }
   });
 });

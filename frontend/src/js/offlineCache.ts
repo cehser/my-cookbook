@@ -24,6 +24,7 @@ import { delMany, get, set } from "idb-keyval";
 import { sameUser } from "@/auth/userId";
 import { currentUserSub } from "@/auth/userManager";
 import { withoutListOnly } from "@/js/recipeMapping";
+import { normalizeRecipeTimes } from "@/js/recipeTime";
 import type { Recipe } from "@/types/recipe";
 import type { Settings } from "@/types/settings";
 
@@ -53,8 +54,11 @@ async function write(key: string, value: unknown): Promise<void> {
 let knownRecipes = false;
 
 /** Rezeptliste (Kopfdaten, Details separat). */
-export function readRecipes(): Promise<Recipe[] | undefined> {
-  return read<Recipe[]>(KEY_RECIPES);
+export async function readRecipes(): Promise<Recipe[] | undefined> {
+  const recipes = await read<Recipe[]>(KEY_RECIPES);
+  // Zeiten alter Stände als Text (vor U.20) in Minuten
+  recipes?.forEach(normalizeRecipeTimes);
+  return recipes;
 }
 
 export function writeRecipes(recipes: Recipe[]): Promise<void> {
@@ -69,8 +73,11 @@ export async function hasCachedRecipes(): Promise<boolean> {
 }
 
 /** Vollständiges Rezept (Zutaten, Schritte) für die Offline-Anzeige. */
-export function readRecipeDetail(uuid: string): Promise<Recipe | undefined> {
-  return read<Recipe>(recipeDetailKey(uuid));
+export async function readRecipeDetail(
+  uuid: string,
+): Promise<Recipe | undefined> {
+  const recipe = await read<Recipe>(recipeDetailKey(uuid));
+  return recipe ? normalizeRecipeTimes(recipe) : recipe;
 }
 
 export function writeRecipeDetail(recipe: Recipe): Promise<void> {
@@ -191,7 +198,11 @@ export interface PendingCreate {
  */
 export async function readPendingCreates(): Promise<PendingCreate[]> {
   try {
-    return ((await get(KEY_PENDING_CREATES)) as PendingCreate[]) ?? [];
+    const entries = ((await get(KEY_PENDING_CREATES)) as PendingCreate[]) ?? [];
+    for (const entry of entries) {
+      if (entry?.recipe) normalizeRecipeTimes(entry.recipe);
+    }
+    return entries;
   } catch (e) {
     console.warn(`[OfflineCache] Lesen der Vormerkung fehlgeschlagen`, e);
     throw e;

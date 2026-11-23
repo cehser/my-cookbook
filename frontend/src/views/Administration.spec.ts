@@ -75,6 +75,8 @@ describe("Administration", () => {
       "KI-Import",
       "Wartung",
     ]);
+    // Seitenstruktur (X-09): genau ein h1
+    expect(w.findAll("h1").map((h) => h.text())).toEqual(["Verwaltung"]);
     for (const c of ["users", "shares", "export-import", "ai", "maintenance"])
       expect(w.find(`.${c}`).exists(), c).toBe(true);
     // Sprungleiste verlinkt jeden Abschnitt
