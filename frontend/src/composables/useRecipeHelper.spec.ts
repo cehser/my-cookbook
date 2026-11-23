@@ -158,12 +158,33 @@ describe("useRecipeHelper: Skalierung", () => {
     expect(amountOf(h, 0)).toBe(200);
   });
 
-  it("tut ohne yields nichts und liefert Standardwerte", async () => {
+  it("ohne yields: Einheit allein tut nichts, Standardwerte", async () => {
     const h = await setup(recipe({ yields: undefined }));
-    h.setYieldsValue(8);
     h.setYieldsUnit("Stück");
     expect(h.yields_value.value).toBe(1);
     expect(h.yields_unit.value).toBe("Units");
+    expect(h.current_recipe.value!.yields).toBeUndefined();
+  });
+
+  it("ohne yields: eine Anzahl legt die Angabe an, ohne umzurechnen", async () => {
+    const h = await setup(recipe({ yields: undefined }));
+    h.setYieldsValue(8, "Stück");
+    expect(h.current_recipe.value!.yields).toEqual([
+      { unit: "Stück", value: 8 },
+    ]);
+    expect(amountOf(h, 0)).toBe(200);
+
+    const g = await setup(recipe({ yields: undefined }));
+    g.setYieldsValue(2);
+    expect(g.current_recipe.value!.yields).toEqual([
+      { unit: "Portionen", value: 2 },
+    ]);
+  });
+
+  it("null entfernt die Angabe (leeres Feld), ohne umzurechnen", async () => {
+    const h = await setup(recipe());
+    h.setYieldsValue(null);
+    expect(h.current_recipe.value!.yields).toBeUndefined();
     expect(amountOf(h, 0)).toBe(200);
   });
 
