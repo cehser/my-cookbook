@@ -1,4 +1,4 @@
-/** Editor (U.5, U.6 Zeilen) und Ladefehler im Editor. */
+/** Editor (U.5, U.6 Zeilen, U.19 Abschnitte) und Ladefehler im Editor. */
 
 import type { Scenario } from "../types.ts";
 import { SERVER_ID, apfelkuchen, user } from "./common.ts";
@@ -123,7 +123,94 @@ export const scenarios: Scenario[] = [
   },
   // U.6: Editor-Zeilen (Zutaten, ⋯-Menü, Löschen, Schritte, leeres Rezept)
   ...editRowScenarios(),
+  // U.19: Abschnitte nur bei Bedarf (Aufteilen, Menü, Löschen)
+  ...editSectionScenarios(),
 ];
+
+function editSectionScenarios(): Scenario[] {
+  const ID = "8b2f4e61-3c7d-4a90-b5e8-6d1f2a7c9e34";
+  const zutat = (name: string, amount: number, unit: string, section = "") => ({
+    name,
+    amounts: [{ amount, unit }],
+    section,
+  });
+  const ohne = {
+    id: ID,
+    recipe_name: "Käsekuchen",
+    data: {
+      ingredients: [
+        zutat("Mehl", 200, "g"),
+        zutat("Butter", 100, "g"),
+        zutat("Quark", 500, "g"),
+        zutat("Eier", 3, "Stück"),
+      ],
+      steps: [
+        { step: "Mürbeteig kneten und kalt stellen.", section: "" },
+        { step: "Quark mit Eiern glatt rühren.", section: "" },
+      ],
+    },
+  };
+  const mit = {
+    id: ID,
+    recipe_name: "Käsekuchen",
+    data: {
+      sections: [{ section: "Teig" }, { section: "Füllung" }],
+      ingredients: [
+        zutat("Mehl", 200, "g", "Teig"),
+        zutat("Butter", 100, "g", "Teig"),
+        zutat("Quark", 500, "g", "Füllung"),
+        zutat("Eier", 3, "Stück", "Füllung"),
+      ],
+      steps: [
+        { step: "Mürbeteig kneten und kalt stellen.", section: "Teig" },
+        { step: "Quark mit Eiern glatt rühren.", section: "Füllung" },
+      ],
+    },
+  };
+  const route = `/edit/${ID}`;
+  const menu = '[data-section-name="Füllung"] .section-menu-toggle';
+  return [
+    {
+      name: "edit-abschnitte-ohne",
+      description:
+        "Editor (U.19): Rezept ohne Abschnitte, schlichte Listen, „In Abschnitte aufteilen …“",
+      route,
+      seed: { user, serverRecipes: [ohne] },
+      waitForText: "Zutaten",
+      clicks: [{ scrollTo: ".section-steps .section-col-title" }],
+    },
+    {
+      name: "edit-abschnitte-aufteilen",
+      description: "Editor (U.19): Sheet „In Abschnitte aufteilen“",
+      route,
+      seed: { user, serverRecipes: [ohne] },
+      waitForText: "Zutaten",
+      clicks: [{ scrollTo: ".section-split" }, ".section-split"],
+    },
+    {
+      name: "edit-abschnitte-menue",
+      description:
+        "Editor (U.19): zwei Abschnitte, Abschnittsmenü offen (Umbenennen, Nach oben/unten, Löschen)",
+      route,
+      seed: { user, serverRecipes: [mit] },
+      waitForText: "Füllung",
+      clicks: [{ scrollTo: '[data-section-name="Füllung"]' }, menu],
+    },
+    {
+      name: "edit-abschnitte-loeschen",
+      description:
+        "Editor (U.19): Abschnitt löschen, Wahl Inhalt übernehmen oder mitlöschen",
+      route,
+      seed: { user, serverRecipes: [mit] },
+      waitForText: "Füllung",
+      clicks: [
+        { scrollTo: '[data-section-name="Füllung"]' },
+        menu,
+        "[role=menuitem]:has-text('Löschen')",
+      ],
+    },
+  ];
+}
 
 function editRowScenarios(): Scenario[] {
   const ZEILEN_ID = "c5e1d7a2-94b3-4f08-a6e2-1b7d3c9f0e47";
