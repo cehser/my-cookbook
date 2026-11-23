@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 
 const store = vi.hoisted(() => ({
@@ -54,6 +54,42 @@ async function importTwoPages() {
 }
 
 const created = (id: string) => ({ status: "created", detail: { id } });
+
+describe("AIRecipeImport: Rohantwort (JSON)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useImportPages().clearPages();
+  });
+
+  /** Text erkennen lassen; liefert den Dialog mit Ergebnis. */
+  async function recognizeAs(role: string) {
+    store.settings.role = role;
+    vi.mocked(aiApi.importText).mockResolvedValue(aiRecipe);
+    const w = mount(AIRecipeImport);
+    await w.find("textarea").setValue("Apfelkuchen: 3 Äpfel …");
+    await button(w, "Rezept extrahieren").trigger("click");
+    await flushPromises();
+    expect(w.text()).toContain("Rezept importieren"); // Ergebnis liegt vor
+    return w;
+  }
+
+  it("nur für admin", async () => {
+    const w = await recognizeAs("admin");
+    expect(w.text()).toContain("Rohantwort (JSON) anzeigen");
+    expect(w.find("pre").text()).toContain("Apfelkuchen");
+    w.unmount();
+  });
+
+  it("nicht für editor", async () => {
+    const w = await recognizeAs("editor");
+    expect(w.text()).not.toContain("Rohantwort");
+    w.unmount();
+  });
+
+  afterAll(() => {
+    store.settings.role = "editor";
+  });
+});
 
 // Ablauf im Detail: composables/useRecipeImport.spec.ts. Hier die Verdrahtung.
 describe("AIRecipeImport: Rezept importieren", () => {
