@@ -312,7 +312,7 @@ npm run build         # Build-Verifizierung
 
 ### 10.3 CI-Pipeline
 
-GitHub Actions (`.github/workflows/ci.yml`): Frontend (`lint:check`, `typecheck`, `npm test`, `build`, `npm audit --audit-level=high`), Backend, DB-Tests und Image-Build. Details: [CLAUDE.md](../CLAUDE.md), Abschnitt „Verifikation“.
+GitHub Actions (`.github/workflows/ci.yml`): Frontend (`lint:check`, `typecheck`, `npm test`, `build`, `npm audit --audit-level=high`), Backend (`uv audit`, ruff, pytest), DB-Tests und Image-Build. Details: [CLAUDE.md](../CLAUDE.md), Abschnitt „Verifikation“.
 
 ---
 

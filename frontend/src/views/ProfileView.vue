@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { useColorMode } from "@vueuse/core";
 import { useRecipeStore } from "@/store/recipeStore";
 import { logout } from "@/auth/oidc";
+import { readStoredProfile, refreshRoleOnce, roleLabel } from "@/auth/role";
+import { usePendingUsers } from "@/composables/usePendingUsers";
 import { useConfirm } from "@/composables/useConfirm";
 
 declare const __COMMIT_HASH__: string;
@@ -18,20 +20,25 @@ const { store: colorMode } = useColorMode({
 });
 
 const role = computed(() => recipeStore.settings.role);
-
-const roleBadgeClass = computed(() => {
-  if (role.value === "admin") return "bg-danger";
-  if (role.value === "editor") return "bg-success";
-  return "bg-secondary";
-});
-
-const roleLabel = computed(() => {
-  if (role.value === "admin") return "Administrator";
-  if (role.value === "editor") return "Bearbeiter";
-  return "Nur Lesen";
-});
-
+const roleText = computed(() => roleLabel(role.value));
 const isAdmin = computed(() => role.value === "admin");
+
+// Name und E-Mail aus `/me` (offline: letzte Antwort für diesen `sub`).
+// /settings hat keinen Rollen-Guard, deshalb hier auffrischen.
+const profile = computed(() => readStoredProfile(recipeStore.userSub));
+onMounted(refreshRoleOnce);
+
+/** Initialen aus den ersten beiden Wörtern des Namens. */
+const initials = computed(() =>
+  (profile.value?.displayName ?? "")
+    .split(/[\s._@-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join(""),
+);
+
+const { pendingCount } = usePendingUsers();
 
 async function handleLogout() {
   const ok = await confirm({
@@ -51,18 +58,26 @@ async function handleLogout() {
       <div class="d-flex align-items-center gap-3 mb-4">
         <div
           class="profile-avatar d-flex align-items-center justify-content-center"
+          aria-hidden="true"
         >
-          <i class="bi bi-person-fill"></i>
+          <span v-if="initials" class="profile-initials">{{ initials }}</span>
+          <i v-else class="bi bi-person-fill"></i>
         </div>
-        <div>
-          <span class="badge" :class="roleBadgeClass">{{ roleLabel }}</span>
+        <div class="profile-identity">
+          <div v-if="profile" class="profile-name">
+            {{ profile.displayName }}
+          </div>
+          <div v-if="profile?.email" class="profile-email">
+            {{ profile.email }}
+          </div>
+          <div class="profile-role">{{ roleText }}</div>
         </div>
       </div>
 
       <!-- Appearance -->
-      <h6 class="section-label">Erscheinungsbild</h6>
+      <h6 class="section-label">Darstellung</h6>
 
-      <div class="settings-card mb-3">
+      <div class="settings-card mb-1">
         <div class="theme-toggle">
           <button
             :class="['theme-btn', { active: colorMode === 'light' }]"
@@ -87,21 +102,31 @@ async function handleLogout() {
           </button>
         </div>
       </div>
+      <p class="profile-hint mb-4">Gilt nur auf diesem Gerät.</p>
 
-      <!-- Admin -->
-      <template v-if="isAdmin">
-        <h6 class="section-label">Administration</h6>
-        <div class="settings-card mb-4">
-          <button
-            class="profile-link-item"
-            @click="router.push('/administration')"
-          >
-            <i class="bi bi-shield-lock"></i>
-            <span>Benutzerverwaltung & Share-Links</span>
-            <i class="bi bi-chevron-right ms-auto"></i>
-          </button>
-        </div>
-      </template>
+      <!-- Verwaltung (nur admin); die Verwaltung hat noch keinen Anker
+           „Nutzer“ (kommt mit U.9), der Abschnitt steht dort oben. -->
+      <button
+        v-if="isAdmin"
+        class="profile-link-item admin-link mb-4"
+        @click="router.push('/administration')"
+      >
+        <i class="bi bi-shield-lock"></i>
+        <span class="admin-link-text">
+          <span>Verwaltung</span>
+          <small>Nutzer, KI, Freigaben, Wartung</small>
+        </span>
+        <span
+          v-if="pendingCount"
+          class="pending-badge ms-auto"
+          :aria-label="`${pendingCount} warten auf Freigabe`"
+          >{{ pendingCount }}</span
+        >
+        <i
+          class="bi bi-chevron-right"
+          :class="{ 'ms-auto': !pendingCount }"
+        ></i>
+      </button>
 
       <!-- Logout -->
       <div class="mt-3 mb-4">
@@ -127,6 +152,62 @@ async function handleLogout() {
   background: var(--color-divider);
   font-size: var(--font-size-xl);
   color: var(--color-text-muted);
+  flex-shrink: 0;
+}
+
+.profile-initials {
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.profile-identity {
+  min-width: 0;
+}
+
+.profile-name {
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.profile-email,
+.profile-role {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.profile-name,
+.profile-email {
+  overflow-wrap: anywhere;
+}
+
+.profile-hint {
+  padding: 0 var(--space-1);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.admin-link-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.admin-link-text small {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.pending-badge {
+  min-width: 1.5rem;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-danger);
+  color: #fff;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  line-height: 1.5rem;
+  text-align: center;
 }
 
 .settings-card {

@@ -57,6 +57,9 @@ jobs:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
       - run: uv sync --frozen
+      # Lock gegen OSV; Fund: Exit 1, Netzfehler: Exit 2. Ausnahmen in pyproject.toml
+      # unter [tool.uv.audit] (Rule backend-tooling.md). Preview: Flag ausdrücklich.
+      - run: uv audit --frozen --preview-features audit-command
       - run: uv run ruff check
       - run: uv run ruff format --check
       # DB-Tests laufen im Job backend-db
