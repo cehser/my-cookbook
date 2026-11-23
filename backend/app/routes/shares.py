@@ -156,7 +156,7 @@ async def revoke_share_link(
     result = await db.execute(select(RecipeShare).where(RecipeShare.id == share_id))
     share = result.scalar_one_or_none()
     if share is None:
-        raise HTTPException(status_code=404, detail="Share-Link nicht gefunden")
+        raise HTTPException(status_code=404, detail="Link nicht gefunden")
 
     share.is_active = False
     await db.commit()
@@ -181,7 +181,7 @@ async def _get_active_share(token: str, db: AsyncSession) -> RecipeShare:
         raise HTTPException(status_code=404, detail="Link ungültig oder abgelaufen")
     # Check expiry
     if share.expires_at and share.expires_at < datetime.now(UTC):
-        raise HTTPException(status_code=410, detail="Dieser Share-Link ist abgelaufen")
+        raise HTTPException(status_code=410, detail="Dieser Link ist abgelaufen")
     return share
 
 

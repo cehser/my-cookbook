@@ -111,7 +111,7 @@ async def require_readonly(
     if user.role not in ("readonly", "editor", "admin"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Dein Account wurde registriert. Ein Admin muss dir noch Zugriff gewähren.",
+            detail="Dein Account wartet auf Freigabe.",
         )
     return user
 
@@ -123,7 +123,7 @@ async def require_editor(
     if user.role not in ("editor", "admin"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Editor- oder Admin-Rolle erforderlich",
+            detail="Rolle Bearbeiten oder Verwalten erforderlich",
         )
     return user
 
@@ -142,6 +142,6 @@ async def require_admin(
     if user.role != "admin":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Admin-Rolle erforderlich",
+            detail="Rolle Verwalten erforderlich",
         )
     return user

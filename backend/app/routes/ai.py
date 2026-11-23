@@ -58,7 +58,7 @@ SYSTEM_PROMPT = _load_system_prompt()
 def _unusable_answer() -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_502_BAD_GATEWAY,
-        detail="Die AI-Antwort war unvollständig oder ungültig. Bitte erneut versuchen.",
+        detail="Die KI-Antwort war unvollständig oder ungültig. Bitte erneut versuchen.",
     )
 
 

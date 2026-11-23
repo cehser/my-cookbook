@@ -345,7 +345,9 @@ async def delete_recipe(
 ):
     recipe = await _get_recipe_or_404(recipe_id, db)
     if not can_delete_recipe(user, recipe.created_by):
-        raise HTTPException(status_code=403, detail="Nur eigene Rezepte löschen (Admins: alle)")
+        raise HTTPException(
+            status_code=403, detail="Nur eigene Rezepte löschen (Rolle Verwalten: alle)"
+        )
     await db.delete(recipe)
     await db.commit()
     # Bildzeilen löscht die DB per CASCADE, die Dateien erst nach erfolgreichem Commit
