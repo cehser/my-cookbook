@@ -1,10 +1,11 @@
-/** Rezeptansicht (U.4, U.11, U.15). */
+/** Rezeptansicht (U.4, U.11, U.15, U.21). */
 
 import type { Scenario } from "../types.ts";
 import { SERVER_ID, apfelkuchen, user } from "./common.ts";
 
 const LASAGNE_ID = "3f9a6c2e-81d4-4b7a-9e05-7c1d2b8a4f36";
 const LINSEN_ID = "a47e2b19-5c83-4d6f-8b20-e93f1c7d5a68";
+const KEKSE_ID = "5c1e9d47-2a63-4f8b-b071-d84e3a6f2c19";
 const UNKNOWN_ID = "00000000-dead-4bee-8f00-000000000404";
 
 // U.4: Rezeptinhalt (Notizen, HACCP, Infozeile, ohne Bild, nicht gefunden)
@@ -82,6 +83,30 @@ const linsen = {
     steps: [
       { step: "Gemüse würfeln und anschwitzen.", section: "" },
       { step: "Linsen zugeben und 30 Minuten köcheln.", section: "" },
+    ],
+  },
+};
+
+// U.21: nur Backzeit, keine Gesamtzeit
+const kekse = {
+  id: KEKSE_ID,
+  recipe_name: "Haferkekse",
+  tags: ["Gebäck"],
+  data: {
+    bake_time: 45,
+    difficulty: "easy",
+    yields: [{ unit: "Stück", value: 12 }],
+    ingredients: [
+      {
+        name: "Haferflocken",
+        amounts: [{ amount: 200, unit: "g" }],
+        section: "",
+      },
+      { name: "Butter", amounts: [{ amount: 100, unit: "g" }], section: "" },
+    ],
+    steps: [
+      { step: "Alles verkneten und Kekse formen.", section: "" },
+      { step: "Bei 180 °C backen.", section: "" },
     ],
   },
 };
@@ -253,14 +278,50 @@ export const scenarios: Scenario[] = [
     waitForText: "Kerntemperatur mindestens 75 °C",
     clicks: [".step-btn >> nth=0", ".bottom-bar-collapsed"],
   },
+  // U.21: Infozeile und Fußzeile statt Info-Sheet
   {
-    name: "rezept-info-zeiten",
+    name: "rezept-nur-backzeit",
     description:
-      "Info-Sheet (U.4): Autor und Einzelzeiten, ohne angehängtes „Min“",
+      "Rezept nur mit Backzeit (U.21): Infozeile „Backen 45 Min.“, Stück, Schwierigkeit; kein ⓘ",
+    route: `/recipe/${KEKSE_ID}`,
+    seed: { user, serverRecipes: [kekse] },
+    waitForText: "Bei 180 °C backen",
+  },
+  {
+    name: "rezept-fusszeile",
+    description:
+      "Rezept mit Gesamtzeit (U.21), ans Ende gescrollt: Quelle und Autor als Fußzeile unter der Zubereitung, frei über der Zutatenleiste (Infozeile mit Gesamtzeit: `rezept-notizen-auf`)",
     route: `/recipe/${LASAGNE_ID}`,
-    seed: { user, serverRecipes: [lasagne] },
+    seed: {
+      user,
+      serverRecipes: [
+        {
+          ...lasagne,
+          data: {
+            ...lasagne.data,
+            author: "Oma Erna",
+            source_url: "https://www.chefkoch.de/rezepte/lasagne",
+            // länger als der Viewport, damit `scrollTo` wirklich scrollt
+            sections: [...lasagne.data.sections, { section: "Schichten" }],
+            steps: [
+              ...lasagne.data.steps,
+              {
+                step: "Ragù, Platten und Béchamel abwechselnd schichten.",
+                section: "Schichten",
+              },
+              {
+                step: "Mit Parmesan bestreuen und 45 Minuten bei 180 °C backen.",
+                section: "Schichten",
+              },
+            ],
+          },
+        },
+      ],
+    },
     waitForText: "Kerntemperatur mindestens 75 °C",
-    clicks: ["button[aria-label='Informationen']"],
+    // Vollseite ginge nicht: Die feste Zutatenleiste bliebe an der
+    // Viewport-Kante und deckte das Rezeptende ab.
+    clicks: [{ scrollTo: ".recipe-source" }],
   },
   {
     name: "rezept-ohne-bild",
