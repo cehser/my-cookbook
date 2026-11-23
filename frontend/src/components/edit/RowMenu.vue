@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import AppMenu from "@/components/common/AppMenu.vue";
+import { sectionLabel } from "@/js/recipeSections";
 
 /**
  * ⋯-Menü einer Zutat- oder Schrittzeile (Konzept Editor 4.2, D6):
@@ -78,7 +79,7 @@ function move(direction: "up" | "down") {
       @click="emit('move-to', target)"
     >
       <i class="bi bi-box-arrow-in-right" aria-hidden="true"></i>
-      In Abschnitt „{{ target || "Ohne Überschrift" }}“
+      In Abschnitt „{{ sectionLabel(target) }}“
     </button>
     <hr role="separator" />
     <button

@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import InlineEditField from "@/components/edit/InlineEditField.vue";
+import AppMenu from "@/components/common/AppMenu.vue";
 import IngredientRow from "@/components/edit/IngredientRow.vue";
 import StepRow from "@/components/edit/StepRow.vue";
 import { useRowList } from "@/composables/useRowList";
 import { useRowSortable } from "@/composables/useRowSortable";
 import "@/components/edit/editRows.css";
+import { sectionLabel } from "@/js/recipeSections";
 import type { Ingredient, Step, Section } from "@/types/recipe";
 
 const props = defineProps<{
@@ -15,11 +16,12 @@ const props = defineProps<{
   ingredients: Ingredient[];
   steps: Step[];
   sectionIndex: number;
+  /** Gegliedert: Überschrift mit ⋯-Menü; sonst schlichte Listen ohne Rahmen */
   showHeader: boolean;
 }>();
 
 const emit = defineEmits<{
-  "update:sectionName": [name: string];
+  rename: [];
   "delete-section": [];
   "move-section": [direction: "up" | "down"];
   "add-ingredient": [section: string];
@@ -45,6 +47,18 @@ const emit = defineEmits<{
 
 const sectionName = computed(() => props.section.section);
 const totalSections = computed(() => props.sections.length);
+// Überschriften: h2 „Rezept-Inhalt“ > h3 Abschnitt > h4 Zutaten/Schritte
+const colTag = computed(() => (props.showHeader ? "h4" : "h3"));
+const canMoveUp = computed(() => props.sectionIndex > 0);
+const canMoveDown = computed(
+  () => props.sectionIndex < totalSections.value - 1,
+);
+
+function moveSection(direction: "up" | "down") {
+  if (direction === "up" ? canMoveUp.value : canMoveDown.value) {
+    emit("move-section", direction);
+  }
+}
 
 // Andere Abschnitte für „In Abschnitt …“ (nur bei mehreren)
 const targetSections = computed(() => [
@@ -112,64 +126,64 @@ const END = Number.MAX_SAFE_INTEGER;
 
 <template>
   <div
-    class="section-card card mb-3"
-    :data-section-name="
-      showHeader ? section.section || 'Ohne Überschrift' : undefined
-    "
+    class="section-card mb-3"
+    :class="showHeader ? 'card' : 'section-plain'"
+    :data-section-name="showHeader ? sectionLabel(section.section) : undefined"
   >
-    <!-- Section Header -->
+    <!-- Überschrift mit ⋯-Menü (Konzept 4.1 B, Skizze 5.2) -->
     <div v-if="showHeader" class="card-header section-header">
-      <span
-        class="section-drag-handle drag-handle"
-        title="Abschnitt verschieben"
+      <h3
+        class="section-title"
+        :class="{ 'section-title-unnamed': !section.section.trim() }"
       >
-        <i class="bi bi-grip-vertical"></i>
-      </span>
-
-      <InlineEditField
-        :model-value="section.section"
-        placeholder="Abschnittsname"
-        @update:model-value="emit('update:sectionName', $event)"
-      />
-
-      <div class="section-actions ms-auto">
-        <BButton
-          size="sm"
-          variant="outline-secondary"
-          title="Nach oben"
-          aria-label="Nach oben"
-          :disabled="sectionIndex === 0"
-          @click="emit('move-section', 'up')"
+        {{ sectionLabel(section.section) }}
+      </h3>
+      <AppMenu
+        :label="`Aktionen für Abschnitt „${sectionLabel(section.section)}“`"
+        icon="bi-three-dots"
+        toggle-class="section-menu-toggle"
+        class="section-menu"
+      >
+        <button type="button" role="menuitem" @click="emit('rename')">
+          <i class="bi bi-pencil" aria-hidden="true"></i> Umbenennen …
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          :aria-disabled="!canMoveUp"
+          @click="moveSection('up')"
         >
-          <i class="bi bi-chevron-up"></i>
-        </BButton>
-        <BButton
-          size="sm"
-          variant="outline-secondary"
-          title="Nach unten"
-          aria-label="Nach unten"
-          :disabled="sectionIndex >= totalSections - 1"
-          @click="emit('move-section', 'down')"
+          <i class="bi bi-arrow-up" aria-hidden="true"></i> Nach oben
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          :aria-disabled="!canMoveDown"
+          @click="moveSection('down')"
         >
-          <i class="bi bi-chevron-down"></i>
-        </BButton>
-        <BButton
-          size="sm"
-          variant="outline-danger"
-          title="Abschnitt löschen"
-          aria-label="Abschnitt löschen"
-          @click="emit('delete-section')"
-        >
-          <i class="bi bi-trash"></i>
-        </BButton>
-      </div>
+          <i class="bi bi-arrow-down" aria-hidden="true"></i> Nach unten
+        </button>
+        <template v-if="totalSections > 1">
+          <hr role="separator" />
+          <button
+            type="button"
+            role="menuitem"
+            class="text-danger"
+            @click="emit('delete-section')"
+          >
+            <i class="bi bi-trash" aria-hidden="true"></i> Löschen …
+          </button>
+        </template>
+      </AppMenu>
     </div>
 
     <!-- Card Body: 2-Column Layout -->
-    <div class="card-body section-body">
+    <div class="section-body" :class="{ 'card-body': showHeader }">
       <!-- Ingredients Column -->
       <div class="section-col section-ingredients">
-        <h3 class="section-col-title"><i class="bi bi-basket"></i> Zutaten</h3>
+        <component :is="colTag" class="section-col-title">
+          <i class="bi bi-basket"></i> Zutaten
+        </component>
 
         <div ref="ingredientListRef" class="ingredient-list">
           <IngredientRow
@@ -197,9 +211,9 @@ const END = Number.MAX_SAFE_INTEGER;
 
       <!-- Steps Column -->
       <div class="section-col section-steps">
-        <h3 class="section-col-title">
+        <component :is="colTag" class="section-col-title">
           <i class="bi bi-list-ol"></i> Schritte
-        </h3>
+        </component>
 
         <div ref="stepListRef" class="step-list">
           <!-- Nummer je Abschnitt (R-13, E-11) -->
@@ -235,17 +249,66 @@ const END = Number.MAX_SAFE_INTEGER;
   border: 1px solid var(--color-border);
 }
 
+/* Ohne Abschnitte: schlichte Listen ohne Rahmen (D2 B) */
+.section-plain {
+  border: none;
+}
+
 .section-header {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
+  gap: var(--space-2);
+  padding: 0 var(--space-1) 0 var(--space-3);
   background-color: var(--color-divider);
 }
 
-.section-actions {
-  display: flex;
-  gap: 2px;
+.section-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+/* Regel 3: der unbenannte Abschnitt neben benannten */
+.section-title-unnamed {
+  font-style: italic;
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-muted);
+}
+
+.section-menu {
+  flex-shrink: 0;
+}
+
+.section-menu :deep(.section-menu-toggle) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--action-btn-size);
+  height: var(--action-btn-size);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 1.25rem;
+}
+
+.section-menu :deep(.section-menu-toggle:hover),
+.section-menu :deep(.section-menu-toggle[aria-expanded="true"]) {
+  background: var(--color-border);
+  color: var(--color-text);
+}
+
+.section-menu :deep(.app-menu-list) {
+  min-width: 220px;
+}
+
+.section-menu :deep([role="menuitem"][aria-disabled="true"]) {
+  opacity: 0.45;
+  align-items: center;
+  font-size: var(--font-size-base);
 }
 
 .section-body {
@@ -257,6 +320,9 @@ const END = Number.MAX_SAFE_INTEGER;
 @media (max-width: 768px) {
   .section-body {
     grid-template-columns: 1fr;
+  }
+
+  .section-body.card-body {
     padding-left: var(--space-3);
     padding-right: var(--space-2);
   }
@@ -274,28 +340,6 @@ const END = Number.MAX_SAFE_INTEGER;
   margin-bottom: 8px;
   padding-bottom: 4px;
   border-bottom: 1px solid var(--color-border);
-}
-
-.drag-handle {
-  cursor: grab;
-  padding: 4px;
-  color: var(--color-text-muted);
-  font-size: 1.1em;
-}
-
-.drag-handle:active {
-  cursor: grabbing;
-}
-
-@media (max-width: 768px) {
-  .section-drag-handle {
-    min-width: 44px;
-    min-height: 44px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 1.3em;
-  }
 }
 
 .ingredient-list,
