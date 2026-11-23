@@ -164,7 +164,7 @@ const menu = ref<InstanceType<typeof AppMenu> | null>(null);
 </script>
 
 <template>
-  <div class="card recipe_card_container">
+  <div class="card recipe_card_container" :class="{ 'no-image': !picture_src }">
     <router-link :to="recipeLink" class="recipe-card-link">
       <img v-if="picture_src" :src="picture_src" alt="" />
       <!-- Ohne Bild: gedämpfter Platzhalter aus Tokens (H-07) -->
@@ -233,7 +233,15 @@ const menu = ref<InstanceType<typeof AppMenu> | null>(null);
     >
       <i
         class="bi"
-        :class="isFavorite ? 'bi-star-fill text-warning' : 'bi-star'"
+        :class="
+          isFavorite
+            ? [
+                'bi-star-fill',
+                'favorite-icon',
+                { 'favorite-on-dark': picture_src },
+              ]
+            : 'bi-star'
+        "
         aria-hidden="true"
       ></i>
     </button>
@@ -408,6 +416,20 @@ const menu = ref<InstanceType<typeof AppMenu> | null>(null);
   background: var(--color-image-hover);
 }
 
+/* Ohne Bild: Symbole auf dem hellen bzw. dunklen Platzhalter in Textfarbe
+   statt Weiß mit Schatten (Weiß auf dem Platzhalter hell: 1,27:1) */
+.no-image .favorite-star,
+.no-image .card-menu :deep(.card-menu-toggle) {
+  color: var(--color-text);
+  filter: none;
+}
+
+.no-image .favorite-star:hover,
+.no-image .card-menu :deep(.card-menu-toggle:hover),
+.no-image .card-menu :deep(.card-menu-toggle[aria-expanded="true"]) {
+  background: var(--color-neutral-hover);
+}
+
 .recipe_title p {
   -webkit-line-clamp: 1;
   line-clamp: 1;
@@ -428,7 +450,7 @@ const menu = ref<InstanceType<typeof AppMenu> | null>(null);
 .draft-icon {
   flex-shrink: 0;
   font-size: var(--font-size-sm);
-  color: var(--bs-warning);
+  color: var(--color-warning-text);
   margin-left: var(--space-1);
 }
 

@@ -23,7 +23,7 @@ const { deleteRecipe: handleDeleteRecipe } = useRecipeDelete();
     <BContainer fluid>
       <template v-if="favoriteRecipes.length">
         <h2 class="section-label mt-3 mb-2">
-          <i class="bi bi-star-fill text-warning"></i>
+          <i class="bi bi-star-fill favorite-icon" aria-hidden="true"></i>
           {{ favoriteRecipes.length }} Favorit{{
             favoriteRecipes.length !== 1 ? "en" : ""
           }}
