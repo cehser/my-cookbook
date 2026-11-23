@@ -32,7 +32,7 @@ export function effectiveSections(
 export const UNNAMED_SECTION = "Ohne Überschrift";
 
 /** Name für Anzeige und Meldungen im Editor */
-export const sectionLabel = (name: string) => name || UNNAMED_SECTION;
+export const sectionLabel = (name: string) => name.trim() || UNNAMED_SECTION;
 
 /**
  * Regeln 1 und 2 beim Laden in den Editor (Konzept Editor 3, D15):
@@ -111,7 +111,7 @@ export function normalizeForEditor(recipe: {
 
 /** Gegliedert: mehrere Abschnitte oder ein einzelner mit Namen (Altbestand) */
 export function isStructured(sections: Section[]): boolean {
-  return sections.length > 1 || !!sections[0]?.section;
+  return sections.length > 1 || !!sections[0]?.section.trim();
 }
 
 const sameName = (a: string, b: string) =>

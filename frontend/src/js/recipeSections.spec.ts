@@ -5,6 +5,7 @@ import {
   isStructured,
   normalizeForEditor,
   normalizeSections,
+  sectionLabel,
   sectionNameError,
 } from "./recipeSections";
 import type { Section } from "@/types/recipe";
@@ -84,8 +85,15 @@ describe("sectionNameError, isStructured", () => {
     expect(sectionNameError("Füllung", ["", "Teig"])).toBeNull();
   });
 
+  it("sectionLabel: leer oder nur Leerzeichen → „Ohne Überschrift“", () => {
+    expect(sectionLabel("")).toBe("Ohne Überschrift");
+    expect(sectionLabel("  ")).toBe("Ohne Überschrift");
+    expect(sectionLabel("Teig")).toBe("Teig");
+  });
+
   it("gegliedert: mehrere oder einer mit Namen", () => {
     expect(isStructured([{ section: "" }])).toBe(false);
+    expect(isStructured([{ section: " " }])).toBe(false);
     expect(isStructured([{ section: "Teig" }])).toBe(true);
     expect(isStructured([{ section: "" }, { section: "Teig" }])).toBe(true);
   });

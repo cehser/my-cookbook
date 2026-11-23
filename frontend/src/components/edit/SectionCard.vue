@@ -134,7 +134,7 @@ const END = Number.MAX_SAFE_INTEGER;
     <div v-if="showHeader" class="card-header section-header">
       <h3
         class="section-title"
-        :class="{ 'section-title-unnamed': !section.section }"
+        :class="{ 'section-title-unnamed': !section.section.trim() }"
       >
         {{ sectionLabel(section.section) }}
       </h3>
