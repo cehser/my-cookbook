@@ -1,15 +1,7 @@
 <script setup lang="ts">
-import {
-  ref,
-  computed,
-  watch,
-  onMounted,
-  onBeforeUnmount,
-  nextTick,
-} from "vue";
+import { ref, computed, nextTick } from "vue";
 import { useRouter, useRoute, onBeforeRouteLeave } from "vue-router";
 import { onKeyStroke } from "@vueuse/core";
-import Sortable from "sortablejs";
 import SectionCard from "@/components/edit/SectionCard.vue";
 import EditHeader from "@/components/edit/EditHeader.vue";
 import DraftBanner from "@/components/edit/DraftBanner.vue";
@@ -27,8 +19,17 @@ import { useEditHistory } from "@/composables/useEditHistory";
 import { useSectionEditor } from "@/composables/useSectionEditor";
 import { useIngredientEditor } from "@/composables/useIngredientEditor";
 import { useStepEditor } from "@/composables/useStepEditor";
+import { useRowDelete } from "@/composables/useRowDelete";
+import { useRowSortable } from "@/composables/useRowSortable";
 import { useRecipeStore } from "@/store/recipeStore";
 import { editStatus } from "@/js/editStatus";
+import { findInvalidQuantity } from "@/js/invalidQuantity";
+import {
+  EMPTY_RECIPE_TEXT,
+  dropEmptyRows,
+  hasRows,
+  keepsRows,
+} from "@/js/recipeRows";
 import {
   LOCAL_PENDING_TEXT,
   LOCAL_REJECTED_TEXT,
@@ -63,19 +64,18 @@ const { addSection, updateSectionName, deleteSection, moveSection } =
 const {
   ingredient_units,
   addIngredient,
-  deleteIngredient,
   updateIngredient,
   reorderIngredientInSection,
   crossMoveIngredient,
 } = useIngredientEditor(current_recipe);
 const {
   addStep,
-  deleteStep,
   updateStepText,
   updateStepNotes,
   reorderStepInSection,
   crossMoveStep,
 } = useStepEditor(current_recipe);
+const { deleteRow } = useRowDelete(current_recipe);
 
 // Override do_recalc default
 do_recalc.value = false;
@@ -95,6 +95,7 @@ const hasChanges = computed(
   () => isDirty.value || !!file.value || delete_image.value,
 );
 const saving = ref(false);
+const editRoot = ref<HTMLElement>();
 const showPreview = ref(false);
 
 // --- Entwurf ---
@@ -175,6 +176,22 @@ async function saveRecipe(): Promise<boolean> {
     toast(NOT_LOADABLE_TEXT, "danger");
     return false;
   }
+  // Rotes Mengenfeld: Das Rezept hält noch den alten Wert, nicht speichern
+  const invalid = findInvalidQuantity(editRoot.value);
+  if (invalid) {
+    toast(invalid.message, "warning");
+    // nach dem Schließen eines Sheets (Verlassen), das den Fokus zurückgibt
+    void nextTick(() => invalid.field.focus());
+    return false;
+  }
+  // Leere Zeilen fallen vorher weg (Konzept 4.2); bliebe nichts übrig, wo
+  // vorher Inhalt war, lehnte das Backend ab (W.40): gar nicht erst senden
+  const saved = JSON.parse(loadedSnapshot.value || "null") as Recipe | null;
+  if (!keepsRows(recipe) && saved && hasRows(saved)) {
+    toast(EMPTY_RECIPE_TEXT, "warning");
+    return false;
+  }
+  dropEmptyRows(recipe);
   if (!hasChanges.value) {
     toast("Unverändert.", "success");
     return true;
@@ -193,7 +210,7 @@ async function saveRecipe(): Promise<boolean> {
       .then(() => (delete_image.value = false))
       .catch(() => toast("Bild konnte nicht entfernt werden.", "danger"));
   }
-  const saved = JSON.stringify(recipe);
+  const json = JSON.stringify(recipe);
   saving.value = true;
   try {
     const result = await store.setRecipe(recipe);
@@ -202,8 +219,8 @@ async function saveRecipe(): Promise<boolean> {
       return false;
     }
     // Nur verwerfen, was gespeichert wurde (nicht spätere Eingaben)
-    if (currentJson.value === saved) discardDraft();
-    loadedSnapshot.value = saved;
+    if (currentJson.value === json) discardDraft();
+    loadedSnapshot.value = json;
     if (result.status === "local") {
       // Fremd abgelehnt: bleibt nur hier, wird nicht übertragen
       toast(
@@ -315,42 +332,17 @@ async function askLeave(): Promise<boolean> {
       return false;
   }
 }
-// --- DnD: Section reorder ---
+// --- Abschnitte ziehen (Ziel erscheint erst mit dem Rezept) ---
 const sectionContainerRef = ref<HTMLElement>();
-let sectionSortable: Sortable | null = null;
-
-function initSectionSortable() {
-  sectionSortable?.destroy();
-  sectionSortable = null;
-  if (sectionContainerRef.value) {
-    sectionSortable = Sortable.create(sectionContainerRef.value, {
-      handle: ".section-drag-handle",
-      animation: 150,
-      ghostClass: "sortable-ghost",
-      dragClass: "sortable-drag",
-      onUpdate(evt) {
-        if (!current_recipe.value) return;
-        const { item, from, oldIndex, newIndex } = evt;
-        // Revert DOM — let Vue re-render
-        from.removeChild(item);
-        from.insertBefore(item, from.children[oldIndex!] || null);
-        const [moved] = current_recipe.value.sections.splice(oldIndex!, 1);
-        current_recipe.value.sections.splice(newIndex!, 0, moved);
-      },
-    });
-  }
-}
-
-// Re-init when recipe becomes available (ref is inside v-if)
-watch(current_recipe, (val) => {
-  if (val) nextTick(() => initSectionSortable());
+useRowSortable(sectionContainerRef, {
+  handle: ".section-drag-handle",
+  onReorder(oldIndex, newIndex) {
+    const sections = current_recipe.value?.sections;
+    if (!sections) return;
+    const [moved] = sections.splice(oldIndex, 1);
+    sections.splice(newIndex, 0, moved!);
+  },
 });
-onMounted(() => nextTick(() => initSectionSortable()));
-onBeforeUnmount(() => {
-  sectionSortable?.destroy();
-  sectionSortable = null;
-});
-
 // Schließen: zurück bzw. Home; die Rückfrage kommt aus dem Route-Guard
 function close() {
   if (!window.history.state?.back) router.push("/");
@@ -359,7 +351,7 @@ function close() {
 </script>
 
 <template>
-  <div id="edit-v2">
+  <div id="edit-v2" ref="editRoot">
     <EditHeader
       :status="status"
       :can-undo="canUndo"
@@ -455,20 +447,19 @@ function close() {
           v-for="(section, idx) in current_recipe.sections"
           :key="'sec-' + idx"
           :section="section"
+          :sections="current_recipe.sections"
           :ingredients="current_recipe.ingredients"
           :steps="current_recipe.steps"
           :section-index="idx"
-          :total-sections="current_recipe.sections.length"
           :show-header="current_recipe.sections.length > 1"
-          :ingredient-units="ingredient_units"
           @update:section-name="updateSectionName(idx, $event)"
           @delete-section="deleteSection(idx)"
           @move-section="moveSection(idx, $event)"
           @add-ingredient="addIngredient($event)"
           @add-step="addStep($event)"
-          @delete-ingredient="deleteIngredient"
+          @delete-ingredient="deleteRow('ingredients', $event)"
           @update-ingredient="(i, ing) => updateIngredient(i, ing)"
-          @delete-step="deleteStep"
+          @delete-step="deleteRow('steps', $event)"
           @update-step-text="(i, txt) => updateStepText(i, txt)"
           @update-step-notes="(i, notes) => updateStepNotes(i, notes)"
           @reorder-ingredient="(o, n) => reorderIngredientInSection(idx, o, n)"

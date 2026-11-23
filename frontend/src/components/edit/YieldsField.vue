@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch } from "vue";
-import { QUANTITY_HINT, formatQuantity, parseQuantity } from "@/js/quantity";
+import { ref, useId, watch } from "vue";
+import { useQuantityInput } from "@/composables/useQuantityInput";
 import type { Recipe } from "@/types/recipe";
 
 /**
@@ -21,19 +21,14 @@ const emit = defineEmits<{
 const id = useId();
 const hintId = `${id}-hint`;
 
-const current = computed(() => props.recipe.yields?.[0]?.value ?? null);
-const text = ref(formatQuantity(current.value));
 const unitText = ref(props.recipe.yields?.[0]?.unit ?? "");
-const error = ref("");
-
-// Änderung von außen (Rückgängig, Verwerfen): Feld nachziehen, sofern es
-// nicht schon denselben Wert zeigt
-watch(current, (value) => {
-  const parsed = parseQuantity(text.value);
-  if (!parsed.ok || parsed.value !== value) {
-    text.value = formatQuantity(value);
-    error.value = "";
-  }
+const {
+  text,
+  error,
+  onInput: onValueInput,
+} = useQuantityInput(() => props.recipe.yields?.[0]?.value ?? null, {
+  validate: (v) => (v !== null && v <= 0 ? "Mehr als 0, oder leer lassen" : ""),
+  onValue: (v) => emit("value", v, unitText.value),
 });
 watch(
   () => props.recipe.yields?.[0]?.unit,
@@ -41,22 +36,6 @@ watch(
     if (unit !== undefined) unitText.value = unit;
   },
 );
-
-function onValueInput(ev: Event) {
-  text.value = (ev.target as HTMLInputElement).value;
-  const parsed = parseQuantity(text.value);
-  if (!parsed.ok) {
-    error.value = QUANTITY_HINT;
-    return;
-  }
-  if (parsed.value !== null && parsed.value <= 0) {
-    error.value = "Mehr als 0, oder leer lassen";
-    return;
-  }
-  error.value = "";
-  if (parsed.value !== current.value)
-    emit("value", parsed.value, unitText.value);
-}
 
 function onUnitInput(ev: Event) {
   unitText.value = (ev.target as HTMLInputElement).value;
