@@ -7,6 +7,7 @@ import { useRecipeStore } from "@/store/recipeStore";
 import { useUIStore } from "@/store/uiStore";
 import RecipeDisplay from "@/components/recipe/display/RecipeDisplay.vue";
 import ShareManager from "@/components/recipe/ui/ShareManager.vue";
+import RecipePdfSheet from "@/components/recipe/ui/RecipePdfSheet.vue";
 import SourceImages from "@/components/recipe/display/SourceImages.vue";
 import * as jsyaml from "js-yaml";
 import { useToast } from "@/composables/useToast";
@@ -42,6 +43,12 @@ const { current_recipe, own_picture_src } = useRecipeHelper({
 });
 
 const showShareManager = ref(false);
+const showPdf = ref(false);
+const display = ref<InstanceType<typeof RecipeDisplay> | null>(null);
+// Ohne Ansicht (noch nicht gemountet): Grundmenge
+const pdfScaling = computed(
+  () => display.value?.scaling ?? { portions: null, unit: null, factor: 1 },
+);
 
 // Unbekanntes Rezept (R-09): erst nach verbindlich geladener Liste
 const lookup = computed(() =>
@@ -159,6 +166,16 @@ function shareRecipe() {
   showShareManager.value = true;
 }
 
+function openPdf() {
+  if (!current_recipe.value) return;
+  // Listenzeile: PDF wäre ohne Zutaten und Schritte
+  if (current_recipe.value.listOnly) {
+    showToast("Kein PDF: Rezept nicht vollständig geladen.", "danger");
+    return;
+  }
+  showPdf.value = true;
+}
+
 function exportRecipe() {
   if (!current_recipe.value) return;
   // Listenzeile (Detail nicht geladen): Export wäre ohne Zutaten und Schritte
@@ -223,6 +240,11 @@ function goBack() {
             </button>
             <hr role="separator" class="dropdown-divider" />
           </template>
+          <!-- Lesen genügt (10.1) -->
+          <button type="button" role="menuitem" @click="openPdf">
+            <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Als PDF
+            teilen
+          </button>
           <button
             v-if="wakeLockSupported"
             type="button"
@@ -299,6 +321,7 @@ function goBack() {
 
     <template v-else>
       <RecipeDisplay
+        ref="display"
         :recipe="current_recipe"
         :image-src="own_picture_src"
         :local-status="store.localStatus(current_recipe.recipe_uuid)"
@@ -313,6 +336,13 @@ function goBack() {
             :recipe-id="current_recipe.recipe_uuid"
             :recipe-name="current_recipe.recipe_name"
             @close="showShareManager = false"
+          />
+          <RecipePdfSheet
+            :show="showPdf"
+            :recipe="current_recipe"
+            :scaling="pdfScaling"
+            :image-src="own_picture_src"
+            @close="showPdf = false"
           />
         </template>
       </RecipeDisplay>

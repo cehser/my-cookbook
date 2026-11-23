@@ -83,9 +83,15 @@ function render(settings: Settings, canDelete = false, attach = false) {
     attachTo: attach ? document.body : undefined,
     global: {
       stubs: {
-        RecipeDisplay: { template: "<div />" },
+        // Sheets hängen im Slot `after-content`
+        RecipeDisplay: { template: '<div><slot name="after-content" /></div>' },
         ShareManager: true,
         SourceImages: true,
+        RecipePdfSheet: {
+          name: "RecipePdfSheet",
+          props: ["show", "recipe", "scaling", "imageSrc"],
+          template: "<div />",
+        },
       },
     },
   });
@@ -219,7 +225,7 @@ describe("Recipe: ⋮-Menü mit Tastatur", () => {
     key(document.activeElement!, "ArrowUp");
     key(document.activeElement!, "ArrowUp");
     // vom ersten Eintrag ans Ende; der Hinweis ohne Wake-Lock zählt nicht
-    expect(document.activeElement?.textContent).toContain("exportieren");
+    expect(document.activeElement?.textContent).toContain("Als PDF teilen");
 
     key(document.activeElement!, "Escape");
     await flushPromises();
@@ -237,6 +243,45 @@ describe("Recipe: ⋮-Menü mit Tastatur", () => {
     w.unmount();
   });
 });
+describe("Recipe: Als PDF teilen (10.1)", () => {
+  beforeEach(() => vi.clearAllMocks());
+  afterEach(() => {
+    delete current.listOnly;
+  });
+
+  const sheet = (w: ReturnType<typeof render>) =>
+    w.findComponent({ name: "RecipePdfSheet" });
+
+  it("readonly: Eintrag im Menü öffnet das PDF-Sheet mit Grundmenge", async () => {
+    const w = render({ role: "readonly" });
+    expect(sheet(w).props("show")).toBe(false);
+    await openMenu(w);
+    await button(w, "Als PDF teilen")!.trigger("click");
+
+    expect(sheet(w).props("show")).toBe(true);
+    expect(sheet(w).props("recipe")).toMatchObject({ recipe_uuid: "r1" });
+    // Stub ohne `scaling`: Grundmenge
+    expect(sheet(w).props("scaling")).toEqual({
+      portions: null,
+      unit: null,
+      factor: 1,
+    });
+  });
+
+  it("Listenzeile: Meldung, kein Sheet", async () => {
+    current.listOnly = true;
+    const w = render({ role: "readonly" });
+    await openMenu(w);
+    await button(w, "Als PDF teilen")!.trigger("click");
+
+    expect(toast).toHaveBeenCalledWith(
+      "Kein PDF: Rezept nicht vollständig geladen.",
+      "danger",
+    );
+    expect(sheet(w).props("show")).toBe(false);
+  });
+});
+
 describe("Recipe: Kennzeichnung und Listenzeile", () => {
   beforeEach(() => vi.clearAllMocks());
   afterEach(() => {

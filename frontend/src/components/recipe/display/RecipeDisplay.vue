@@ -173,7 +173,14 @@ watch(
   },
 );
 
-defineExpose({ reinitObserver });
+// Eingestellte Portionen für das PDF (10.1): `null` ohne `yields`
+const scaling = computed(() => ({
+  portions: hasYields.value ? portions.value : null,
+  unit: hasYields.value ? unit.value : null,
+  factor: factor.value,
+}));
+
+defineExpose({ reinitObserver, scaling });
 </script>
 
 <template>
