@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
-import { mount } from "@vue/test-utils";
-import { ref } from "vue";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { DOMWrapper, mount } from "@vue/test-utils";
+import { defineComponent, h, nextTick, ref } from "vue";
 import { canEdit } from "@/auth/role";
 import type { Recipe } from "@/types/recipe";
 import type { Settings } from "@/types/settings";
@@ -51,7 +51,7 @@ function render(role: string) {
         RecipeGrid: true,
         RecipeCard: true,
         AIRecipeImport: true,
-        BModal: true,
+        AppSheet: true,
       },
     },
   });
@@ -72,7 +72,76 @@ describe("HomeView: FAB nach Rolle", () => {
     const w = render("admin");
     await w.find(".fab-button").trigger("click");
     const items = w.findAll(".fab-menu-item").map((b) => b.text());
-    expect(items).toEqual(["Neues Rezept", "AI-Import", "Beispiel"]);
+    expect(items).toEqual(["Neues Rezept", "KI-Import", "Beispiel"]);
+    w.unmount();
+  });
+});
+
+describe("HomeView: KI-Import als AppSheet", () => {
+  const body = () => new DOMWrapper(document.body);
+
+  async function openImport() {
+    store.settings = { role: "editor" };
+    store.canEdit = true;
+    const w = mount(HomeView, {
+      attachTo: document.body,
+      global: {
+        stubs: {
+          RecipeGrid: true,
+          RecipeCard: true,
+          AIRecipeImport: ImportStub,
+        },
+      },
+    });
+    await w.find(".fab-button").trigger("click");
+    const item = w
+      .findAll(".fab-menu-item")
+      .find((b) => b.text() === "KI-Import");
+    await item!.trigger("click");
+    await nextTick();
+    return w;
+  }
+
+  const ImportStub = defineComponent({
+    emits: ["imported"],
+    setup:
+      (_, { emit }) =>
+      () =>
+        h(
+          "button",
+          {
+            id: "stub-import",
+            onClick: () => emit("imported", { recipe_name: "Apfelkuchen" }, []),
+          },
+          "Import",
+        ),
+  });
+
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  it("öffnet den Dialog „KI-Import“, Schließen baut den Inhalt ab", async () => {
+    const w = await openImport();
+    const dialog = body().find("[role=dialog]");
+    expect(dialog.text()).toContain("KI-Import");
+    expect(body().find("#stub-import").exists()).toBe(true);
+
+    await body().find("[data-testid=sheet-backdrop]").trigger("click");
+    await nextTick();
+    expect(body().find("#stub-import").exists()).toBe(false);
+    w.unmount();
+  });
+
+  it("nach dem Import: Dialog zu, Scroll-Sperre aufgehoben", async () => {
+    const w = await openImport();
+    expect(document.body.style.overflow).toBe("hidden");
+
+    await body().find("#stub-import").trigger("click");
+    await nextTick();
+
+    expect(body().find("[role=dialog]").exists()).toBe(false);
+    expect(document.body.style.overflow).toBe("");
     w.unmount();
   });
 });
