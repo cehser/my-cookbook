@@ -168,8 +168,13 @@ function stepBlock(step: Step, number: number): PdfContent {
   };
 }
 
+/** Rezeptname, leer → „Rezept“ (Titel, Fußzeile, Metadaten) */
+function recipeTitle(recipe: Recipe): string {
+  return recipe.recipe_name?.trim() || "Rezept";
+}
+
 function header(recipe: Recipe, scaling: PdfScaling): PdfContent[] {
-  const out: PdfContent[] = [{ text: recipe.recipe_name, style: "title" }];
+  const out: PdfContent[] = [{ text: recipeTitle(recipe), style: "title" }];
   const subtitle = recipe.subtitle?.trim();
   if (subtitle) out.push({ text: subtitle, style: "subtitle" });
   const info = infoLine(recipe, scaling);
@@ -324,7 +329,7 @@ export function recipePdfDefinition(
   recipe: Recipe,
   options: PdfOptions,
 ): PdfDocDefinition {
-  const name = recipe.recipe_name || "Rezept";
+  const name = recipeTitle(recipe);
   const content: PdfContent[] = [...header(recipe, options)];
   if (options.image) {
     content.push({

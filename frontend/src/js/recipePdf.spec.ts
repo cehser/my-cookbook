@@ -173,6 +173,13 @@ describe("recipePdfDefinition", () => {
     expect(all).toContain("1.");
   });
 
+  it("leerer Rezeptname: „Rezept“ als Titel und in der Fußzeile", () => {
+    const def = recipePdfDefinition(recipe({ recipe_name: "  " }), options());
+    expect(texts(def.content)[0]).toBe("Rezept");
+    expect(texts(def.footer(1, 1))[0]).toBe("Rezept");
+    expect(def.info.title).toBe("Rezept");
+  });
+
   it("Fußzeile: Rezeptname und Seitenzahl", () => {
     const def = recipePdfDefinition(recipe(), options());
     expect(texts(def.footer(2, 3))).toEqual(["Apfelkuchen", "Seite 2 von 3"]);
