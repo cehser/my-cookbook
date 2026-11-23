@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from "vue";
+import { ref, computed, watch } from "vue";
 import { useRecipeStore } from "@/store/recipeStore";
 import { MAX_PAGES } from "@/api/ai";
 import { useImportPages } from "@/composables/useImportPages";
@@ -9,11 +9,13 @@ import ImportStatus from "@/components/features/ImportStatus.vue";
 
 /**
  * Inhalt des KI-Import-Dialogs (Hülle: `AppSheet` in `HomeView`). Der Zustand
- * liegt in `useImportPages` bzw. `useRecipeImport` und überdauert Schließen
- * und Wiederöffnen.
+ * liegt in `useImportPages` und überdauert Schließen und Wiederöffnen.
+ * Nach dem Erkennen geht es bei offenem Dialog direkt in den Editor (7.1,
+ * A-02); stand das Ergebnis schon beim Öffnen da (Erkennung lief bei
+ * geschlossenem Dialog), führt „In den Editor“ dorthin.
  */
 const emit = defineEmits<{
-  /** Rezept angelegt, gleich folgt die Navigation (Dialog schließen). */
+  /** Rezept geht in den Editor, gleich folgt die Navigation (Dialog schließen). */
   imported: [];
 }>();
 
@@ -43,25 +45,22 @@ const {
   recognize,
   cancelRecognition,
 } = useImportPages();
-// Meldungen und Zurücksetzen im Composable: die Komponente kann abgebaut sein
-const { importing, uploadProgress, importRecipe } = useRecipeImport({
-  onImported: () => emit("imported"),
+const { openInEditor } = useRecipeImport({
+  onOpened: () => emit("imported"),
 });
-const downloadImage = ref(true);
-const downloadingImage = ref(false);
+
+// Erkennung bei offenem Dialog fertig: direkt in den Editor
+watch(result, (now, before) => {
+  if (now && !before) void openInEditor();
+});
 
 // Computed
 // Rohantwort nur für Admins (Fehlersuche im KI-Import)
 const isAdmin = computed(() => store.settings.role === "admin");
-const busy = computed(
-  () => recognizing.value || preparing.value || importing.value,
-);
+const busy = computed(() => recognizing.value || preparing.value);
 /** Laufende Seite („k von N“), nicht die Zahl der fertigen. */
 const preparingCurrent = computed(() =>
   Math.min(preparingProgress.value.done + 1, preparingProgress.value.total),
-);
-const uploadCurrent = computed(() =>
-  Math.min(uploadProgress.value.done + 1, uploadProgress.value.total),
 );
 
 // Methods
@@ -190,58 +189,19 @@ const discard = () => {
 
     <ImportStatus v-if="recognizing" class="mt-4" @cancel="cancelRecognition" />
 
-    <!-- Result -->
+    <!-- Ergebnis von früher (Dialog war während der Erkennung zu) -->
     <div v-if="result" class="mt-4">
       <div class="alert alert-success">
-        <i class="bi bi-check-circle"></i> Rezept erkannt
+        <i class="bi bi-check-circle"></i> Rezept erkannt:
+        {{ result.recipe_name }}
       </div>
-      <div class="recipe-preview">
-        <h6>{{ result.recipe_name }}</h6>
-        <p class="text-muted">{{ result.subtitle }}</p>
-
-        <!-- Image Download Option -->
-        <div v-if="result.imageurl && !downloadingImage" class="mb-3">
-          <BFormCheckbox v-model="downloadImage" :unchecked-value="false">
-            Bild herunterladen und lokal speichern (empfohlen)
-          </BFormCheckbox>
-          <small class="text-muted d-block">
-            URL-Bilder können nach einiger Zeit ungültig werden. Lokale
-            Speicherung wird empfohlen.
-          </small>
-        </div>
-
-        <div v-if="downloadingImage" class="mb-3">
-          <div class="spinner-border spinner-border-sm me-2"></div>
-          Bild wird heruntergeladen...
-        </div>
-
-        <div v-if="importing" class="text-muted mb-3" role="status">
-          <span class="spinner-border spinner-border-sm me-2"></span>
-          <template v-if="uploadProgress.total">
-            Vorlage wird gespeichert (Seite {{ uploadCurrent }} von
-            {{ uploadProgress.total }})
-          </template>
-          <template v-else>Rezept wird gespeichert</template>
-        </div>
-
-        <BButton
-          @click="importRecipe"
-          variant="primary"
-          :disabled="downloadingImage || importing"
-        >
-          <i class="bi bi-download"></i> Rezept importieren
-        </BButton>
-        <BButton
-          @click="discard"
-          variant="secondary"
-          class="ms-2"
-          :disabled="importing"
-        >
-          <i class="bi bi-x"></i> Verwerfen
-        </BButton>
-      </div>
+      <BButton variant="primary" @click="openInEditor">
+        <i class="bi bi-pencil"></i> In den Editor
+      </BButton>
+      <BButton variant="secondary" class="ms-2" @click="discard">
+        <i class="bi bi-x"></i> Verwerfen
+      </BButton>
     </div>
-
     <div v-if="error" class="mt-4 alert alert-danger">
       <i class="bi bi-exclamation-triangle"></i> {{ error }}
     </div>
@@ -258,12 +218,3 @@ const discard = () => {
     </details>
   </div>
 </template>
-
-<style scoped>
-.recipe-preview {
-  padding: var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-divider);
-}
-</style>

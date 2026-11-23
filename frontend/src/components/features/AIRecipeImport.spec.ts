@@ -15,8 +15,6 @@ const push = vi.hoisted(() => vi.fn());
 vi.mock("@/store/recipeStore", () => ({ useRecipeStore: () => store }));
 vi.mock("vue-router", () => ({ useRouter: () => ({ push }) }));
 vi.mock("@/api/images", () => ({ imageApi: { upload: vi.fn() } }));
-const toast = vi.hoisted(() => vi.fn());
-vi.mock("@/composables/useToast", () => ({ useToast: () => ({ toast }) }));
 vi.mock("@/api/ai", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/ai")>();
   return {
@@ -74,20 +72,32 @@ function pendingCall() {
   };
 }
 
-/** Zwei Seiten aufnehmen, erkennen lassen, importieren. */
-async function importTwoPages() {
+/** Zwei Seiten aufnehmen und bei offenem Dialog erkennen lassen. */
+async function recognizeTwoPages() {
   const blobs = addPages("1", "2");
   vi.mocked(aiApi.importImages).mockResolvedValue(aiRecipe);
 
   const w = mount(AIRecipeImport);
   await button(pane(w, 0), "Erkennen").trigger("click");
   await flushPromises();
-  await button(w, "Rezept importieren").trigger("click");
-  await flushPromises();
   return { w, blobs };
 }
 
-const created = (id: string) => ({ status: "created", detail: { id } });
+/** Ziel der Navigation: Editor im Modus „neu“ (7.1) */
+const NEW_EDITOR = /^\/edit\/[0-9a-f-]{36}\/apfelkuchen\?neu=1$/;
+
+/** Erkennung bei geschlossenem Dialog; liefert den wieder geöffneten. */
+async function recognizedWhileClosed() {
+  addPages("1");
+  const call = pendingCall();
+  vi.mocked(aiApi.importImages).mockImplementation(call.impl);
+  const first = mount(AIRecipeImport);
+  await button(pane(first, 0), "Erkennen").trigger("click");
+  first.unmount();
+  call.resolve(aiRecipe);
+  await flushPromises();
+  return { again: mount(AIRecipeImport), call };
+}
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -103,7 +113,8 @@ describe("AIRecipeImport: Rohantwort (JSON)", () => {
     await w.find("textarea").setValue("Apfelkuchen: 3 Äpfel …");
     await button(pane(w, 1), "Erkennen").trigger("click");
     await flushPromises();
-    expect(w.text()).toContain("Rezept importieren"); // Ergebnis liegt vor
+    // Direkt in den Editor; die Rohantwort bleibt zur Fehlersuche stehen
+    expect(push).toHaveBeenCalledOnce();
     return w;
   }
 
@@ -151,13 +162,10 @@ describe("AIRecipeImport: Texte (A-02)", () => {
 
 describe("AIRecipeImport: Schließen und Wiederöffnen", () => {
   // AppSheet mountet den Inhalt nur bei offenem Dialog: Schließen = unmount.
-  it("Seiten, Text und Ergebnis bleiben erhalten", async () => {
+  it("Seiten und Text bleiben erhalten", async () => {
     addPages("1", "2");
-    vi.mocked(aiApi.importImages).mockResolvedValue(aiRecipe);
     const first = mount(AIRecipeImport);
     await first.find("textarea").setValue("Notiz");
-    await button(pane(first, 0), "Erkennen").trigger("click");
-    await flushPromises();
     first.unmount();
 
     const again = mount(AIRecipeImport);
@@ -165,25 +173,21 @@ describe("AIRecipeImport: Schließen und Wiederöffnen", () => {
     expect((again.find("textarea").element as HTMLTextAreaElement).value).toBe(
       "Notiz",
     );
-    expect(again.text()).toContain("Rezept erkannt");
-    expect(again.find(".recipe-preview h6").text()).toBe("Apfelkuchen");
     again.unmount();
   });
 
-  it("geschlossen während der Erkennung: läuft weiter, Ergebnis beim Öffnen", async () => {
-    addPages("1");
-    const call = pendingCall();
-    vi.mocked(aiApi.importImages).mockImplementation(call.impl);
-    const first = mount(AIRecipeImport);
-    await button(pane(first, 0), "Erkennen").trigger("click");
-    first.unmount();
-
-    call.resolve(aiRecipe);
-    await flushPromises();
-
-    const again = mount(AIRecipeImport);
+  it("geschlossen während der Erkennung: läuft weiter, Ergebnis beim Öffnen, „In den Editor“", async () => {
+    const { again, call } = await recognizedWhileClosed();
     expect(call.signal()?.aborted).toBe(false);
-    expect(again.find(".recipe-preview h6").text()).toBe("Apfelkuchen");
+    // Kein Sprung ohne Zutun, solange der Dialog zu war
+    expect(push).not.toHaveBeenCalled();
+    expect(again.text()).toContain("Rezept erkannt: Apfelkuchen");
+
+    await button(again, "In den Editor").trigger("click");
+    await flushPromises();
+    expect(push.mock.calls[0][0]).toMatch(NEW_EDITOR);
+    expect(again.emitted("imported")).toHaveLength(1);
+    expect(store.appendRecipe).not.toHaveBeenCalled();
     again.unmount();
   });
 
@@ -255,7 +259,8 @@ describe("AIRecipeImport: Erkennung läuft (A-03)", () => {
     resolve(aiRecipe);
     await flushPromises();
 
-    expect(w.find(".recipe-preview").exists()).toBe(false);
+    expect(w.text()).not.toContain("Rezept erkannt");
+    expect(push).not.toHaveBeenCalled();
     w.unmount();
   });
 });
@@ -289,119 +294,49 @@ describe("AIRecipeImport: Seitenreihenfolge (A-04)", () => {
 });
 
 // Ablauf im Detail: composables/useRecipeImport.spec.ts. Hier die Verdrahtung.
-describe("AIRecipeImport: Rezept importieren", () => {
-  it("legt das Rezept an, speichert die Seiten als Vorlage und öffnet die Bearbeitung", async () => {
-    store.appendRecipe.mockResolvedValue(created("neu-1"));
-    vi.mocked(imageApi.upload).mockResolvedValue({} as never);
+describe("AIRecipeImport: Erkennen → Editor (7.1, A-02)", () => {
+  it("bei offenem Dialog direkt in den Editor (Modus „neu“): kein POST, kein Upload, Zustand leer", async () => {
+    const { w } = await recognizeTwoPages();
 
-    const { w, blobs } = await importTwoPages();
-
-    expect(store.appendRecipe).toHaveBeenCalledOnce();
-    expect(vi.mocked(imageApi.upload).mock.calls).toEqual([
-      ["neu-1", blobs[0], "source"],
-      ["neu-1", blobs[1], "source"],
-    ]);
+    expect(store.appendRecipe).not.toHaveBeenCalled();
+    expect(imageApi.upload).not.toHaveBeenCalled();
     expect(w.emitted("imported")).toHaveLength(1);
-    expect(toast).toHaveBeenCalledWith(
-      'Rezept "Apfelkuchen" importiert.',
-      "success",
-    );
-    expect(push).toHaveBeenCalledWith("/edit/neu-1/apfelkuchen");
+    expect(push).toHaveBeenCalledOnce();
+    expect(push.mock.calls[0][0]).toMatch(NEW_EDITOR);
     expect(useImportPages().pages.value).toEqual([]);
-    expect(w.text()).not.toContain("Rezept erkannt");
+    expect(useImportPages().result.value).toBeNull();
+    expect(w.text()).not.toContain("Rezept importieren");
     w.unmount();
   });
 
-  it("geschlossen während des Speicherns: kein zweiter POST, Meldung kommt, danach leer", async () => {
-    addPages("1");
-    vi.mocked(aiApi.importImages).mockResolvedValue(aiRecipe);
-    vi.mocked(imageApi.upload).mockResolvedValue({} as never);
-    let resolve!: (v: unknown) => void;
-    store.appendRecipe.mockImplementation(
-      () => new Promise((res) => (resolve = res)),
-    );
-    const first = mount(AIRecipeImport);
-    await button(pane(first, 0), "Erkennen").trigger("click");
-    await flushPromises();
-    await button(first, "Rezept importieren").trigger("click");
-    first.unmount(); // Sheet zu
+  it("Verwerfen leert Ergebnis und Rohantwort, Seiten bleiben", async () => {
+    const { again } = await recognizedWhileClosed();
 
-    const again = mount(AIRecipeImport); // Sheet wieder auf
-    expect(again.find("[role=status]").text()).toContain("gespeichert");
-    const importButton = button(again, "Rezept importieren");
-    expect(importButton.attributes("disabled")).toBeDefined();
-    await importButton.trigger("click");
-    again.unmount(); // und wieder zu
-
-    resolve(created("neu-5"));
-    await flushPromises();
-
-    expect(store.appendRecipe).toHaveBeenCalledOnce();
-    expect(toast).toHaveBeenCalledWith(
-      'Rezept "Apfelkuchen" importiert.',
-      "success",
-    );
-    expect(push).toHaveBeenCalledWith("/edit/neu-5/apfelkuchen");
-
-    const after = mount(AIRecipeImport);
-    expect(after.find(".recipe-preview").exists()).toBe(false);
-    expect(after.findAll(".page-item")).toHaveLength(0);
-    after.unmount();
-  });
-
-  it("Verwerfen leert Ergebnis und Rohantwort", async () => {
-    addPages("1");
-    vi.mocked(aiApi.importImages).mockResolvedValue(aiRecipe);
-    const w = mount(AIRecipeImport);
-    await button(pane(w, 0), "Erkennen").trigger("click");
-    await flushPromises();
-
-    await button(w, "Verwerfen").trigger("click");
+    await button(again, "Verwerfen").trigger("click");
 
     const state = useImportPages();
     expect(state.result.value).toBeNull();
     expect(state.rawJson.value).toBeNull();
     expect(state.pages.value).toHaveLength(1);
-    w.unmount();
-  });
-
-  it("abgelehnt: Meldung im Dialog, Ergebnis und Seiten bleiben", async () => {
-    store.appendRecipe.mockResolvedValue({
-      status: "failed",
-      error: new Error("403"),
-    });
-
-    const { w } = await importTwoPages();
-
-    expect(w.emitted("imported")).toBeUndefined();
     expect(push).not.toHaveBeenCalled();
-    expect(w.find(".alert-danger").text()).toContain("nicht angelegt");
-    expect(w.text()).toContain("Rezept importieren");
-    expect(useImportPages().pages.value).toHaveLength(2);
-    w.unmount();
+    again.unmount();
   });
 
-  it("Text-Import öffnet die Bearbeitung ohne Upload", async () => {
-    store.appendRecipe.mockResolvedValue(created("neu-3"));
+  it("Text-Weg: in den Editor ohne Upload", async () => {
     vi.mocked(aiApi.importText).mockResolvedValue(aiRecipe);
-    // Seiten aus dem Foto-Weg dürfen beim Text-Import nicht hochgeladen werden
     addPages("1");
 
     const w = mount(AIRecipeImport);
     await w.find("textarea").setValue("Apfelkuchen: 3 Äpfel …");
     await button(pane(w, 1), "Erkennen").trigger("click");
     await flushPromises();
-    await button(w, "Rezept importieren").trigger("click");
-    await flushPromises();
 
     expect(imageApi.upload).not.toHaveBeenCalled();
-    expect(push).toHaveBeenCalledWith("/edit/neu-3/apfelkuchen");
+    expect(push.mock.calls[0][0]).toMatch(NEW_EDITOR);
     w.unmount();
   });
 
-  it("setzt die Hinweise der Seitenauswahl nach dem Import zurück", async () => {
-    store.appendRecipe.mockResolvedValue(created("neu-4"));
-    vi.mocked(imageApi.upload).mockResolvedValue({} as never);
+  it("setzt die Hinweise der Seitenauswahl danach zurück", async () => {
     vi.mocked(aiApi.importImages).mockResolvedValue(aiRecipe);
     vi.mocked(resizeImage)
       .mockResolvedValueOnce({ blob: page("1"), thumbnail: page("t") })
@@ -417,10 +352,7 @@ describe("AIRecipeImport: Rezept importieren", () => {
     await flushPromises();
     expect(w.find(".alert-warning").text()).toContain("HEIC nicht lesbar");
 
-    // Analyse und Import (der Hinweis bleibt bis dahin stehen)
     await button(pane(w, 0), "Erkennen").trigger("click");
-    await flushPromises();
-    await button(w, "Rezept importieren").trigger("click");
     await flushPromises();
 
     expect(w.find(".alert-warning").exists()).toBe(false);
