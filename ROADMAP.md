@@ -17,7 +17,7 @@ Bewertung und Verbesserung der Bedienung in Rezeptansicht, Bearbeitung, Profil u
 Erledigt (Archiv): U.1, U.3, U.8, U.11, U.12, U.13, U.15 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
 - [ ] U.4 Rezeptinhalt vollständig: Notizen/Verarbeitung/HACCP (R-03), Info-Bereich statt ⓘ (R-04), Zeiten ohne doppeltes „Min“ (R-08, bis U.20), unbekanntes Rezept (R-09), Schrittnummern bleiben je Abschnitt, ungenutztes `getStepNumber` entfernen (R-13), ohne Bild (R-14) · S–M · Opus · nach U.3
-- [ ] U.5 Editor: Rahmen und Kopf nach [Konzept](docs/plans/konzept-editor.md) 8.1: Kopfleiste mit Status und ⋮ (D9), Verlassen-Sheet und Route-Guard (D10), Entwurf-Banner mit Zeitstempel, Verwerfen mit Rückgängig (D11), `draftState`, Seitenreihenfolge (D12), Ergibt mit Parser (D7), Bild, Tag-Chips + `TagPicker` (D8); E-01, E-02, E-04, E-07–E-10 · M · Opus
+- [~] U.5 Editor: Rahmen und Kopf (Kopfleiste, Verlassen-Sheet, Entwurf-Banner, Seitenreihenfolge, Ergibt-Parser, Tags, Bild; D7–D12) · M · Opus · 2026-11-23 · [Auftrag](docs/tasks/U.5-editor-rahmen-und-kopf.md)
 - [ ] U.6 Editor: Zeilen nach [Konzept](docs/plans/konzept-editor.md) 4.2: Zutatzeile Menge | Einheit | Name (D5), ⋯-Menü mit Rückgängig, Griffe nur breit (D6), Mengen-Parser (D7), Schrittzeile, Schrittnummern je Abschnitt (R-13), leere Zeilen verwerfen; E-03, E-04, E-05, E-11, E-14, E-15, X-07 · M · Opus · nach U.5
 - [ ] U.7 KI-Import glätten: Fortschritt (A-03), Seitenreihenfolge (A-04); A-02 nur abgestimmt mit 7.1 · S · Opus
 - [ ] U.9 Verwaltung nach [Konzept](docs/plans/konzept-profil-verwaltung.md) 3.2/4, Zuschnitt in 6.3 (V-02–V-07, E4–E6, E9) · S–M · Opus · nach U.15
