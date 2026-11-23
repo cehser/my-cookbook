@@ -16,7 +16,7 @@ Bewertung und Verbesserung der Bedienung in Rezeptansicht, Bearbeitung, Profil u
 Erledigt (Archiv): U.1, U.3, U.4, U.5, U.6, U.7, U.8, U.9, U.11, U.12, U.13, U.14, U.15, U.16, U.17, U.20 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
 - [ ] U.10 Design-Tokens und Begriffe: Kontraste (X-01), Bootstrap-Farben (X-02), Glossar (X-06, inkl. Editor-Begriffe Speichern/Schließen/Entwurf/Verwerfen/Abschnitt/Weitere Angaben/Ergibt und „Std.“/„Min.“), `theme_color` (X-10), Platzhalter dunkel (H-07), Tag-Badge in der Rezeptansicht dunkel weiß (`bg-light`, Befund U.4), `btn-primary` blau statt Olivgrün (Befund U.5) · S–M · Opus · nach W.15
-- [ ] U.18 Löschen mit Rückgängig statt Rückfrage: Rezept sofort ausblenden, Toast „Rezept gelöscht · Rückgängig“ (5 s), DELETE verzögert mit Vormerkung nach `pendingCreates`-Muster (X-08) · M · Opus · nach U.11 · [Bericht U.11](docs/tasks/U.11.bericht.md)
+- [~] U.18 Löschen mit Rückgängig statt Rückfrage: sofort ausblenden, Toast 5 s, `DELETE` verzögert mit Vormerkung (auch nach Neustart und offline) (X-08) · M · Opus · 2026-11-23 · [Auftrag](docs/tasks/U.18-loeschen-mit-rueckgaengig.md)
 - [~] U.19 Editor: Abschnitte nur bei Bedarf (Regeln 1–3, Aufteilen-Sheet, Abschnittsmenü, Löschen mit Wahl und Rückgängig; D2 B, D3, D4, D15; E-06, E-12, E-13) · M · Opus · 2026-11-23 · [Auftrag](docs/tasks/U.19-editor-abschnitte.md)
 - [~] U.21 Info-Dialog abschaffen: Zeiten in der Infozeile, Autor/Quelle als Fußzeile, ⓘ und `MetadataOverlay` entfallen · S · Opus · 2026-11-23 · [Auftrag](docs/tasks/U.21-info-dialog-abschaffen.md)
 
@@ -44,7 +44,7 @@ Rezepte als PDF exportieren (Drucken, Weitergeben). Ansatz offen: Print-CSS im B
 Admins exportieren den Rezeptbestand samt Bildern als ZIP und spielen ihn wieder ein. Plan: [export-import.md](docs/plans/export-import.md)
 Erledigt (Archiv): 11.1 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
-- [ ] 11.2 Import aus ZIP mit Konfliktwahl, Einzel-Import (YAML) auf UUID-Logik; Ort: Verwaltung „Export und Import“ ([Konzept](docs/plans/konzept-profil-verwaltung.md) 6.4), ersetzt den YAML-Import aus U.15; IndexedDB-„Speichern“ entfernt U.9 ; nginx: eigene `location` für den Import mit großem `client_max_body_size` (heute 10M für `/api/`) und längeren Timeouts, Gesamtexport ist schnell mehrere hundert MiB (Bericht 11.1) · M · Opus · nach U.9
+- [~] 11.2 Import aus ZIP mit Konfliktwahl und Zusammenfassung, Einzel-Import (YAML) auf UUID-Logik, nginx-`location` mit 1 GiB · M · Opus · 2026-11-23 · [Auftrag](docs/tasks/11.2-import-zip.md)
 
 ## 12 — Offline-Bearbeitung
 Rezepte auch ohne Netz anlegen und bearbeiten, Synchronisation beim Wiederverbinden. Zuletzt, nach allen anderen Abschnitten; setzt W.11 voraus.
