@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, onMounted } from "vue";
-import { adminApi, type AIConnectionTest } from "@/api/admin";
+import {
+  adminApi,
+  type AIConnectionTest,
+  type SiteSettingsUpdate,
+} from "@/api/admin";
 import { apiDetail } from "@/components/admin/apiDetail";
 
 /** Gespeicherter Stand; die Felder zeigen die Eingabe. */
@@ -38,9 +42,11 @@ async function load() {
 }
 
 /**
- * Geänderte Modelle speichern (Backend prüft sie bei OpenAI, 422/503), dann
- * beide Modelle prüfen und das Ergebnis je Modell zeigen. Scheitert das
- * Speichern, gehen die Felder auf den gespeicherten Stand zurück.
+ * Nur geänderte Modelle speichern: `PUT /admin/settings` übernimmt nur
+ * gesendete Felder und prüft nur diese bei OpenAI (422/503). So scheitert das
+ * Speichern eines geänderten Modells nicht daran, dass das unveränderte
+ * inzwischen fehlt. Danach beide Modelle prüfen und das Ergebnis je Modell
+ * zeigen. Scheitert das Speichern, gehen die Felder auf den gespeicherten Stand.
  */
 async function saveAndTest() {
   running.value = true;
@@ -48,15 +54,16 @@ async function saveAndTest() {
   result.value = null;
   error.value = null;
   try {
-    const changed =
-      modelText.value !== stored.value?.text ||
-      modelImage.value !== stored.value?.image;
-    if (changed) {
+    const changes: SiteSettingsUpdate = {};
+    if (modelText.value !== stored.value?.text) {
+      changes.ai_model_text = modelText.value;
+    }
+    if (modelImage.value !== stored.value?.image) {
+      changes.ai_model_image = modelImage.value;
+    }
+    if (Object.keys(changes).length) {
       try {
-        const s = await adminApi.updateSettings({
-          ai_model_text: modelText.value,
-          ai_model_image: modelImage.value,
-        });
+        const s = await adminApi.updateSettings(changes);
         stored.value = { text: s.ai_model_text, image: s.ai_model_image };
         modelText.value = s.ai_model_text;
         modelImage.value = s.ai_model_image;

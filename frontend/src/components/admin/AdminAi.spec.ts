@@ -85,6 +85,26 @@ describe("AdminAi", () => {
     w.unmount();
   });
 
+  it("sendet nur das geänderte Modell (Backend prüft nur gesendete)", async () => {
+    vi.mocked(adminApi.updateSettings).mockResolvedValue({
+      ...stored,
+      ai_model_image: "neu-bild",
+    });
+    vi.mocked(adminApi.testAiConnection).mockResolvedValue(tested);
+    const w = await mountAi();
+    await w.find("#ai-model-image").setValue("neu-bild");
+    await runButton(w).trigger("click");
+    await flushPromises();
+    expect(adminApi.updateSettings).toHaveBeenCalledWith({
+      ai_model_image: "neu-bild",
+    });
+    expect((w.find("#ai-model-text").element as HTMLInputElement).value).toBe(
+      "modell-text",
+    );
+    expect(w.text()).toContain("Modelle gespeichert.");
+    w.unmount();
+  });
+
   it("prüft unveränderte Modelle ohne zu speichern", async () => {
     vi.mocked(adminApi.testAiConnection).mockResolvedValue(tested);
     const w = await mountAi();
