@@ -1,5 +1,86 @@
 import { describe, expect, it } from "vitest";
-import { currentSectionOnly, effectiveSections } from "./recipeSections";
+import {
+  currentSectionOnly,
+  effectiveSections,
+  isStructured,
+  normalizeForEditor,
+  normalizeSections,
+  sectionNameError,
+} from "./recipeSections";
+import type { Section } from "@/types/recipe";
+
+describe("normalizeSections (Regeln 1 und 2)", () => {
+  it("verwaiste Abschnitte vorne, in der Reihenfolge des ersten Auftretens", () => {
+    const own = [{ section: "Ragù" }, { section: "Béchamel" }];
+    const result = normalizeSections(
+      own,
+      [{ section: "Ragù" }, { section: "Deko" }],
+      [{ section: "Schichten" }, { section: "Deko" }, {}],
+    );
+    expect(result).toEqual([
+      { section: "Deko" },
+      { section: "Schichten" },
+      { section: "" },
+      { section: "Ragù" },
+      { section: "Béchamel" },
+    ]);
+    // vorhandene Objekte bleiben (Schlüssel der Karten)
+    expect(result![3]).toBe(own[0]);
+  });
+
+  it("gleiche Reihenfolge wie die Rezeptansicht (effectiveSections)", () => {
+    const items = [{ section: "Deko" }, { section: "Ragù" }];
+    const normalized = normalizeSections(sections, items, [])!;
+    expect(effectiveSections(normalized, items)).toEqual(
+      effectiveSections(sections, items),
+    );
+  });
+
+  it("doppelte Namen entfallen, der erste bleibt", () => {
+    const own = [{ section: "" }, { section: "Teig" }, { section: "" }];
+    expect(normalizeSections(own, [], [])).toEqual([
+      { section: "" },
+      { section: "Teig" },
+    ]);
+  });
+
+  it("ohne Abschnitte: der unbenannte; nichts zu tun: null", () => {
+    expect(normalizeSections([], [], [])).toEqual([{ section: "" }]);
+    expect(normalizeSections(undefined, [], [])).toEqual([{ section: "" }]);
+    expect(
+      normalizeSections([{ section: "" }], [{ section: "" }], []),
+    ).toBeNull();
+  });
+
+  it("normalizeForEditor: fehlendes section wird leer, meldet Änderung", () => {
+    const recipe = {
+      sections: [] as Section[],
+      ingredients: [{}] as { section: string }[],
+      steps: [{ section: "Teig" }],
+    };
+    expect(normalizeForEditor(recipe)).toBe(true);
+    expect(recipe.ingredients[0]!.section).toBe("");
+    expect(recipe.sections).toEqual([{ section: "" }, { section: "Teig" }]);
+    expect(normalizeForEditor(recipe)).toBe(false);
+  });
+});
+
+describe("sectionNameError, isStructured", () => {
+  it("Pflicht, eindeutig ohne Rücksicht auf Schreibung", () => {
+    expect(sectionNameError(" ", ["Teig"])).toBe("Bitte einen Namen eingeben.");
+    expect(sectionNameError("", [], true)).toBeNull();
+    expect(sectionNameError(" teig ", ["", "Teig"])).toBe(
+      "„teig“ gibt es schon.",
+    );
+    expect(sectionNameError("Füllung", ["", "Teig"])).toBeNull();
+  });
+
+  it("gegliedert: mehrere oder einer mit Namen", () => {
+    expect(isStructured([{ section: "" }])).toBe(false);
+    expect(isStructured([{ section: "Teig" }])).toBe(true);
+    expect(isStructured([{ section: "" }, { section: "Teig" }])).toBe(true);
+  });
+});
 
 const sections = [
   { section: "Ragù" },
