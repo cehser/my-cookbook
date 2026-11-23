@@ -116,7 +116,7 @@ Der Override baut aus `frontend/` und `backend/` und taggt lokal als `my-cookboo
 
 Die App ist unter `http://localhost:8080` erreichbar. In Production einen Reverse-Proxy mit HTTPS davor schalten.
 
-Der äußere Reverse-Proxy darf den Pfad `/api/v1/ai/` nicht enger begrenzen als der mitgelieferte nginx: **Request-Body mindestens 20 MB** (AI-Foto-Import mit bis zu 10 Seiten) und **Lese-/Sende-Timeout mindestens 150 s** (Modellaufrufe dauern). Für den Rest von `/api/` genügen 10 MB, außer für den Gesamtimport: `/api/v1/admin/import` braucht **Request-Body bis 1 GB** (Größe des Exports) und **Lese-/Sende-Timeout 600 s** (Bildverarbeitung), sonst bricht der äußere Proxy große Importe mit 413 bzw. 504 ab.
+Der äußere Reverse-Proxy darf den Pfad `/api/v1/ai/` nicht enger begrenzen als der mitgelieferte nginx: **Request-Body mindestens 20 MB** (AI-Foto-Import mit bis zu 10 Seiten) und **Lese-/Sende-Timeout mindestens 150 s** (Modellaufrufe dauern). Für den Rest von `/api/` genügen 10 MB, außer für den Gesamtimport: `/api/v1/admin/import` braucht **Request-Body bis 1 GB** (Größe des Exports) und **Lese-/Sende-Timeout 1800 s** (Bildverarbeitung; so lange wartet auch der Client), sonst bricht der äußere Proxy große Importe mit 413 bzw. 504 ab.
 
 ### 4. Datenbank-Migrationen
 
@@ -290,7 +290,7 @@ Ein neuer Major von PostgreSQL (`db`-Dienst) geht nicht per Pull: Das Datenforma
 
    `\password` fragt das Passwort ab, ohne Shell-Quoting und ohne Eintrag in der Shell-History. Steht das bisherige Passwort **ohne** Anführungszeichen in der `.env` und enthält es `$` oder ` #`, hat Compose es schon beim Anlegen der Datenbank verändert; den Wert dann nicht nachträglich in Anführungszeichen setzen, sondern das Passwort wie oben neu vergeben.
 
-4. **Reverse-Proxy:** für `/api/v1/ai/` Request-Body ≥ 20 MB und Lese-/Sende-Timeout ≥ 150 s; für `/api/v1/admin/import` Request-Body bis 1 GB und Timeout 600 s.
+4. **Reverse-Proxy:** für `/api/v1/ai/` Request-Body ≥ 20 MB und Lese-/Sende-Timeout ≥ 150 s; für `/api/v1/admin/import` Request-Body bis 1 GB und Timeout 1800 s.
 5. **Installierte PWAs** (Homescreen) einmal vollständig schließen und neu öffnen: Der Service Worker wechselt von automatischem auf gesteuertes Update; alte Clients übernehmen ihn erst, wenn kein Fenster der App mehr offen ist.
 
 ## Umgebungsvariablen
