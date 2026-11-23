@@ -89,48 +89,74 @@ describe("ShareManager", () => {
     ).toBe(true);
   });
 
-  it("mit navigator.share: Erstellen öffnet das Teilen-Sheet, kopiert nicht", async () => {
+  const fresh = () => body().find("[data-fresh-action]");
+
+  it("mit navigator.share: Erstellen teilt nicht selbst, „Teilen“ am neuen Link hervorgehoben und fokussiert", async () => {
     const shareFn = stubShare();
     await render();
     await button("Erstellen")!.trigger("click");
     await flushPromises();
 
     expect(api.create).toHaveBeenCalledWith("r1", 7);
+    // Nach dem await wäre die Geste in iOS-Safari verbraucht
+    expect(shareFn).not.toHaveBeenCalled();
+    expect(copy).not.toHaveBeenCalled();
+    expect(fresh().text()).toBe("Teilen");
+    expect(fresh().classes()).toContain("btn-primary");
+    expect(document.activeElement).toBe(fresh().element);
+    expect(body().findAll("[data-fresh-action]")).toHaveLength(1);
+
+    // Eigener Tipp: System-Teilen mit dem neuen Link
+    await fresh().trigger("click");
     expect(shareFn).toHaveBeenCalledWith({
       url: "https://kochbuch.test/s/tok-s2",
       title: "Lasagne",
     });
-    expect(copy).not.toHaveBeenCalled();
-    // Je Link ein Knopf „Teilen“
-    expect(button("Teilen")).toBeDefined();
   });
 
   it("Teilen abgebrochen: keine Meldung", async () => {
     stubShare(() => Promise.reject(new DOMException("x", "AbortError")));
     await render();
-    await button("Erstellen")!.trigger("click");
+    await button("Teilen")!.trigger("click");
     await flushPromises();
     expect(toast).not.toHaveBeenCalled();
   });
 
-  it("Teilen ohne Nutzergeste abgelehnt: Hinweis auf den Knopf am Link", async () => {
+  it("Teilen abgelehnt: Hinweis auf Kopieren", async () => {
     stubShare(() => Promise.reject(new DOMException("x", "NotAllowedError")));
     await render();
-    await button("Erstellen")!.trigger("click");
+    await button("Teilen")!.trigger("click");
     await flushPromises();
     expect(toast).toHaveBeenCalledWith(
-      expect.stringContaining("„Teilen“ am Link"),
-      "info",
+      expect.stringContaining("kopieren"),
+      "warning",
     );
   });
 
-  it("ohne navigator.share: Erstellen kopiert den Link", async () => {
+  it("ohne navigator.share: „Kopieren“ am neuen Link hervorgehoben, kopiert erst auf Tipp", async () => {
     await render();
     await button("Erstellen")!.trigger("click");
     await flushPromises();
-    expect(copy).toHaveBeenCalledWith("https://kochbuch.test/s/tok-s2");
-    expect(toast).toHaveBeenCalledWith("Link kopiert", "success");
+    expect(copy).not.toHaveBeenCalled();
     expect(button("Teilen")).toBeUndefined();
+    expect(fresh().text()).toBe("Kopieren");
+
+    await fresh().trigger("click");
+    expect(copy).toHaveBeenCalledWith("https://kochbuch.test/s/tok-s2");
+  });
+
+  it("Doppeltipp auf Erstellen legt nur einen Link an", async () => {
+    let resolve!: (s: Share) => void;
+    api.create.mockReturnValueOnce(new Promise<Share>((r) => (resolve = r)));
+    await render();
+    const create = button("Erstellen")!;
+    await create.trigger("click");
+    await create.trigger("click");
+    expect(create.attributes("disabled")).toBeDefined();
+    resolve(share("s2"));
+    await flushPromises();
+    expect(api.create).toHaveBeenCalledTimes(1);
+    expect(create.attributes("disabled")).toBeUndefined();
   });
 
   it("Widerrufen fragt nach: Behalten widerruft nicht, Bestätigen schon", async () => {

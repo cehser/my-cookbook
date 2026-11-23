@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, useId } from "vue";
+import { ref, computed, watch, useId, nextTick } from "vue";
 import { sharesApi, shareUrl, type Share } from "@/api/shares";
 import { useToast } from "@/composables/useToast";
 import { useConfirm } from "@/composables/useConfirm";
@@ -9,9 +9,9 @@ import { revokeShareConfirmOptions } from "@/js/appendFeedback";
 import AppSheet from "@/components/common/AppSheet.vue";
 
 /**
- * Teilen (R-12): Links anlegen, senden und widerrufen. Nach „Erstellen“
- * öffnet sich das Teilen-Sheet des Systems (`navigator.share`), ohne die API
- * wird der Link kopiert. Widerrufen fragt nach.
+ * Teilen (R-12): Links anlegen, senden und widerrufen. Der neue Link steht
+ * oben mit hervorgehobenem „Teilen“ (`navigator.share`) bzw. ohne die API
+ * „Kopieren“. Widerrufen fragt nach.
  */
 const props = defineProps<{
   show: boolean;
@@ -78,27 +78,43 @@ async function loadShares() {
   }
 }
 
+/**
+ * Legt einen Link an und hebt ihn hervor. Gesendet wird bewusst nicht
+ * automatisch: Nach dem `await` auf die API ist die Nutzergeste in
+ * iOS-Safari verbraucht, `navigator.share` und die Zwischenablage scheitern
+ * dann (NotAllowedError). Der hervorgehobene Knopf am neuen Link ist eine
+ * eigene Geste.
+ */
 async function createLink() {
+  if (creating.value) return; // Doppeltipp legt keinen zweiten Link an
   creating.value = true;
-  let share: Share;
   try {
-    share = await sharesApi.create(props.recipeId, expiresInDays.value);
+    const share = await sharesApi.create(props.recipeId, expiresInDays.value);
     shares.value.unshift(share);
+    freshId.value = share.id;
+    toast(
+      canShare
+        ? "Link erstellt. Zum Senden auf „Teilen“ tippen."
+        : "Link erstellt. Zum Weitergeben auf „Kopieren“ tippen.",
+      "success",
+    );
+    await nextTick();
+    listEl.value
+      ?.querySelector<HTMLButtonElement>("[data-fresh-action]")
+      ?.focus();
   } catch {
     toast("Link konnte nicht erstellt werden", "danger");
-    return;
   } finally {
     creating.value = false;
   }
-  await sendLink(share.token);
 }
 
-/** Teilen-Sheet des Systems, ohne Web Share API kopieren. */
+/** Zuletzt erstellter Link: Knopf „Teilen“ bzw. „Kopieren“ hervorgehoben */
+const freshId = ref<string | null>(null);
+const listEl = ref<HTMLElement | null>(null);
+
+/** Teilen-Sheet des Systems; nur aus einem Tipp auf den Knopf am Link. */
 async function sendLink(token: string) {
-  if (!canShare) {
-    await copyLink(token);
-    return;
-  }
   try {
     await navigator.share({
       url: shareUrl(token),
@@ -107,8 +123,7 @@ async function sendLink(token: string) {
   } catch (e) {
     // Abgebrochen: nichts zu melden
     if (e instanceof DOMException && e.name === "AbortError") return;
-    // Ohne Nutzergeste (Safari nach `await`) bleibt der Knopf am Link
-    toast("Link erstellt. Zum Senden auf „Teilen“ am Link tippen.", "info");
+    toast("Teilen nicht möglich. Link stattdessen kopieren.", "warning");
   }
 }
 
@@ -136,6 +151,7 @@ watch(
   () => props.show,
   (val) => {
     if (val) {
+      freshId.value = null;
       loadConfig();
       loadShares();
     }
@@ -195,7 +211,7 @@ watch(
       </p>
 
       <!-- Link-Liste -->
-      <ul v-else class="share-list" aria-label="Links">
+      <ul v-else ref="listEl" class="share-list" aria-label="Links">
         <li v-for="share in shares" :key="share.id" class="share-item">
           <code class="user-select-all text-break">{{
             shareUrl(share.token)
@@ -215,14 +231,26 @@ watch(
             <button
               v-if="canShare"
               type="button"
-              class="btn btn-outline-primary share-target"
+              class="btn share-target"
+              :class="
+                share.id === freshId ? 'btn-primary' : 'btn-outline-primary'
+              "
+              :data-fresh-action="share.id === freshId || undefined"
               @click="sendLink(share.token)"
             >
               <i class="bi bi-box-arrow-up" aria-hidden="true"></i> Teilen
             </button>
             <button
               type="button"
-              class="btn btn-outline-secondary share-target"
+              class="btn share-target"
+              :class="
+                share.id === freshId && !canShare
+                  ? 'btn-primary'
+                  : 'btn-outline-secondary'
+              "
+              :data-fresh-action="
+                (share.id === freshId && !canShare) || undefined
+              "
               @click="copyLink(share.token)"
             >
               <i class="bi bi-clipboard" aria-hidden="true"></i> Kopieren
