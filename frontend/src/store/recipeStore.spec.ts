@@ -4,7 +4,7 @@ import { createPinia, setActivePinia } from "pinia";
 // IndexedDB der Vormerkung als Speicher, der einen „Neustart“ übersteht
 const idb = vi.hoisted(() => ({ pending: undefined as unknown }));
 
-vi.mock("idb-keyval", () => ({ get: vi.fn(), set: vi.fn() }));
+vi.mock("idb-keyval", () => ({ get: vi.fn(), set: vi.fn(), del: vi.fn() }));
 vi.mock("@/js/offlineCache", () => ({
   readFavorites: vi.fn(),
   readRecipeDetail: vi.fn(),
@@ -45,6 +45,7 @@ vi.mock("@/auth/session", () => ({
   currentUserSub: vi.fn(async () => "user-a"),
 }));
 
+import { del } from "idb-keyval";
 import { api, ApiError, OfflineError } from "@/api/client";
 import { ExistingRecipeError, LocalReadError } from "@/store/pendingCreates";
 import { IncompleteRecipeError, listItemToRecipe } from "@/js/recipeMapping";
@@ -667,6 +668,39 @@ describe("recipeStore: vorgemerkte Rezepte", () => {
     expect(recipeApi.delete).toHaveBeenCalledWith("lokal-1");
     expect(pending()).toEqual([]);
     expect(ids(store)).toEqual(["alt"]);
+  });
+
+  it("7.1 Löschen bestätigt: Entwurfsfotos und Upload-Vormerkung weg, `sub` aus der Sitzung (userSub noch null)", async () => {
+    const store = await createOfflineAndRestart();
+    session("valid");
+    vi.mocked(currentUserSub).mockResolvedValue("user-a");
+    vi.mocked(recipeApi.get).mockResolvedValue(detail("lokal-1"));
+    vi.mocked(recipeApi.delete).mockResolvedValue(undefined);
+    store.recipes = [newRecipe()];
+    expect(store.userSub).toBeNull();
+
+    await store.deleteRecipe("lokal-1");
+
+    expect(
+      vi
+        .mocked(del)
+        .mock.calls.map((c) => c[0])
+        .sort(),
+    ).toEqual(["draftImages:user-a:lokal-1", "imageUploads:user-a:lokal-1"]);
+  });
+
+  it("7.1 Löschen vorgemerkt ohne Bestätigung (offline): Fotos bleiben bis dahin", async () => {
+    const store = await createOfflineAndRestart();
+    store.recipes = [newRecipe()];
+    // Mit bekanntem Nutzer: Vor Nacharbeit 2 räumte forgetRecipe sofort auf
+    store.userSub = "user-a";
+
+    await store.deleteRecipe("lokal-1");
+
+    expect(del).not.toHaveBeenCalled();
+    expect(pending()).toEqual([
+      { uuid: "lokal-1", name: "Apfelkuchen", rejected: undefined },
+    ]);
   });
 
   it("Löschen, während ein Abruf die Vormerkung liest: kommt nicht zurück", async () => {

@@ -460,9 +460,12 @@ export const useRecipeStore = defineStore("recipe", {
       }
       if (wasPending !== "none") {
         this.forgetRecipe(uuid);
-        if (wasPending === "marked" && (await isAuthenticated())) {
-          await deleteOnServer(uuid);
-        }
+        // Fotos erst, wenn die Löschung erledigt ist (Ausfall: bleibt
+        // vorgemerkt; die Upload-Vormerkung verwirft sich später per 404)
+        const done =
+          wasPending === "removed" ||
+          ((await isAuthenticated()) && (await deleteOnServer(uuid)));
+        if (done) await this.forgetImages(uuid);
         return { status: "deleted" };
       }
 
@@ -478,14 +481,22 @@ export const useRecipeStore = defineStore("recipe", {
         }
       }
       this.forgetRecipe(uuid);
+      await this.forgetImages(uuid);
       return { status: "deleted" };
+    },
+
+    /**
+     * Fotos im Entwurf und vorgemerkte Uploads eines gelöschten Rezepts (7.1).
+     * Vor `loadAllOnce` ist `userSub` noch `null`: dann die Sitzung lesen.
+     */
+    async forgetImages(uuid: string): Promise<void> {
+      const sub = this.userSub ?? (await currentUserSub().catch(() => null));
+      if (sub) await forgetRecipeImages(sub, uuid);
     },
 
     /** Gelöschtes Rezept aus Liste, Vormerk-IDs und Listen-Abgleich tilgen. */
     forgetRecipe(uuid: string) {
       noteDeleted(uuid);
-      // Fotos im Entwurf und vorgemerkte Uploads des gelöschten Rezepts (7.1)
-      if (this.userSub) void forgetRecipeImages(this.userSub, uuid);
       this.pendingIds = this.pendingIds.filter((id) => id !== uuid);
       this.rejectedIds = this.rejectedIds.filter((id) => id !== uuid);
       const index = this.recipes.findIndex((r) => r.recipe_uuid === uuid);
