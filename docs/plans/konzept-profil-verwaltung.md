@@ -300,6 +300,8 @@ Umsetzung von E1 C und E2 B, quer über viele Ansichten; deshalb nicht in U.8.
 
 ### 6.2 U.8 Profil
 
+> **Umgesetzt mit U.8.** Abweichungen: `views/Settings.vue` gab es am Basis-Stand nicht mehr (P-06 erledigt). Die Verwaltung hat noch keinen Anker „Nutzer“; Zeile und Zähler führen auf `/administration`, wo „Nutzer“ oben steht (Anker mit U.9). Der Zähler am Profil-Tab führt wie der Tab ins Profil, nicht direkt in die Verwaltung (zu kleines eigenes Tippziel). Name und E-Mail offline aus der letzten `/me`-Antwort je `sub`.
+
 - Umfang: Kopf mit Name, E-Mail, Rolle (P-02, P-03), Darstellung mit Hinweis „dieses Gerät“, Verwaltungszeile mit Untertitel und Zähler (P-05, P-04), Zähler am Profil-Tab (`BottomNav.vue`), Abmelden. `views/Settings.vue` löschen (P-06).
 - Entfällt bei E1 C und E2 B: P-01 (nichts mehr zu speichern), P-03 bis auf Badge und `pending`-Text.
 - Neu: `/me` um `email` erweitern (E7), additiv.

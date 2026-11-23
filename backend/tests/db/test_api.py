@@ -333,6 +333,7 @@ async def test_me_creates_new_user(
     assert r.status_code == 200
     assert r.json()["oidc_sub"] == str(sub)
     assert r.json()["role"] == "pending"
+    assert r.json()["email"] == "neu@example.com"
 
     stored = (await db_session.execute(select(AppUser).where(AppUser.oidc_sub == sub))).scalar_one()
     assert stored.display_name == "neu"

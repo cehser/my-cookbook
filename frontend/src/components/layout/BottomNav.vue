@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useRoute } from "vue-router";
+import { usePendingUsers } from "@/composables/usePendingUsers";
 
 const route = useRoute();
+// Wartende Nutzer am Profil-Tab, nur für Admins (0 = kein Zähler)
+const { pendingCount } = usePendingUsers();
 
 const tabs = [
   { name: "Gallery", path: "/", icon: "bi-house", label: "Home" },
@@ -39,8 +42,21 @@ const activeTab = computed(() => {
       :class="{ active: activeTab === tab.name }"
       :aria-current="activeTab === tab.name ? 'page' : undefined"
     >
-      <i class="bi" :class="tab.icon"></i>
+      <span class="bottom-nav-icon">
+        <i class="bi" :class="tab.icon"></i>
+        <span
+          v-if="tab.name === 'Settings' && pendingCount"
+          class="bottom-nav-badge"
+          aria-hidden="true"
+          >{{ pendingCount }}</span
+        >
+      </span>
       <span>{{ tab.label }}</span>
+      <span
+        v-if="tab.name === 'Settings' && pendingCount"
+        class="visually-hidden"
+        >, {{ pendingCount }} warten auf Freigabe</span
+      >
     </router-link>
   </nav>
 </template>
@@ -79,6 +95,26 @@ const activeTab = computed(() => {
 
 .bottom-nav-item .bi {
   font-size: 1.25rem;
+}
+
+.bottom-nav-icon {
+  position: relative;
+  display: inline-flex;
+}
+
+.bottom-nav-badge {
+  position: absolute;
+  top: -0.25rem;
+  left: 70%;
+  min-width: 1.1rem;
+  padding: 0 0.3rem;
+  border-radius: var(--radius-pill);
+  background: var(--color-danger);
+  color: #fff;
+  font-size: 0.65rem;
+  font-weight: 600;
+  line-height: 1.1rem;
+  text-align: center;
 }
 
 .bottom-nav-item.active {
