@@ -13,6 +13,10 @@ Die Verwaltung ist eine Seite mit Kopfzeile (Zurück zum Profil), Sprungleiste u
 - `bb860d1` test(frontend): Screenshot-Szenarien für die Verwaltung
 - `bc4647d` docs(frontend): Screenshots Verwaltung nach U.9
 - `33ec35b` docs(frontend): Konzept 6.3 umgesetzt, Rule und Export-Plan zur Verwaltung
+- `1f5e40c` Merge branch 'main' into U.9-verwaltung (Nacharbeit 1)
+- `50ea425` fix(frontend): Eigene Herabstufung verbindlich übernehmen (Nacharbeit 1)
+- `a229a8a` fix(frontend): KI-Import speichert nur geänderte Modelle (Nacharbeit 1)
+- `3ca17f7` docs(frontend): Konzept 6.3 zu toten Bildlinks und Teil-Update der Modelle (Nacharbeit 1)
 - (dieser Bericht)
 
 ## Verifikation
@@ -48,16 +52,25 @@ Die Verwaltung ist eine Seite mit Kopfzeile (Zurück zum Profil), Sprungleiste u
 - keine
 
 ## Nacharbeit
-- keine
+- Runde 1 (Start 17:36, Ende 20:26 laut `date`; die reine Arbeitszeit ist deutlich kürzer, ein erstes `npm audit` hing ohne Netzantwort im Hintergrund bis zur Zeitgrenze, der Rest der Lücke ist aus den Ausgaben nicht erklärbar):
+  0. `main` hereingeholt (U.4) → `1f5e40c`. Konflikt in `frontend/scripts/shots/scenarios.ts` gelöst, alle Szenarien beider Seiten behalten; `npm run shots -- --list` zeigt 21 Szenarien (3 × U.9, 7 × U.4, übrige unverändert), `tsc -p scripts/shots` und Prettier grün.
+  1. Eigene Herabstufung → `50ea425`. Nach bestätigtem `PUT` übernimmt `AdminUsers` die neue Rolle direkt in `store.settings`, IDB-Cache (`writeSettings`) und localStorage für die Guards (neues `storeRole` in `auth/role.ts`). `/me/settings` wird nicht mehr neu geladen, weil es bei Ausfall aus dem Cache wieder `admin` lieferte. Die Verwaltung verlässt die Seite über den bestehenden Watcher auf `store.settings.role`. Dabei behoben: Ein Fehler nach dem PUT setzte die Rolle in der Liste fälschlich zurück und meldete „nicht geändert“. Tests: Übernahme bei scheiterndem `/me/settings` (`loadSettings` wirft, wird nicht aufgerufen), PUT scheitert (Rolle bleibt admin, nichts geschrieben), Cache nicht schreibbar (Rolle trotzdem übernommen), `storeRole` in `role.spec.ts`.
+  2. KI-Modelle → `a229a8a`. Geprüft: `PUT /admin/settings` nimmt Teil-Updates (`model_dump(exclude_unset=True)`) und prüft nur gesendete Modelle (`backend/app/routes/admin.py`, `update_site_settings`). Das Frontend sendet jetzt nur geänderte Felder. Test: nur „Foto“ geändert → Payload nur `ai_model_image`.
+  3. Konzept 6.3: Bilder mit totem Link bleiben gezählt, der Knopf bleibt dann sichtbar; dazu das Teil-Update der Modelle → `3ca17f7`. Rule `frontend.md` in 1 und 2 nachgeführt.
+  - Verifikation wiederholt:
+    - Frontend: `lint:check` grün (9,1 s), `typecheck` grün (8,3 s), `npm test` 53 Dateien, 551 Tests grün (4,9 s; enthält die Tests aus U.4), `build` grün (8,5 s), `npm audit --audit-level=high` Exit 0 (zweiter Lauf).
+    - Shuffle (Admin-Specs, `Administration`, `role`, `router`) mit Seeds 3, 42 und 1234: je 82/82 grün.
+    - Backend: `uv sync --frozen` ok, `uv audit` ohne Funde, `ruff check` und `ruff format --check` grün. `pytest` 171 bestanden, 31 übersprungen (1,28 s). `pytest -m db` gegen `postgres:16-alpine` (`-p 127.0.0.1::5432`, `DB_HOST=127.0.0.1`, danach entfernt) 31 bestanden (7,80 s).
+  - Tests Runde 1: +4 (`AdminUsers.spec` 10 → 12, `AdminAi.spec` 5 → 6, `role.spec` +1)
 
 ## Abweichungen vom Auftrag
 - **„Freischalten als …“ und Rolle als natives Select** statt Menü oder Rollen-Detail (Skizze 3.2): Auf dem iPhone öffnet das die Systemauswahl. `AppMenu` hat nur einen Symbolknopf, ein Textknopf hätte die gemeinsame Komponente geändert. Rollen-Select mit `aria-label` je Nutzer (axe `select-name`).
 - **Sprungleiste** über den Abschnitten (Chips zu den Ankern): nicht ausdrücklich beauftragt, ersetzt die Übersicht aus 3.2 auf der einen Seite. Dazu hält die Seite das Sprungziel bis zur ersten Eingabe (höchstens 3 s), weil die Abschnitte nach dem Sprung laden.
-- **„Speichern und prüfen“** speichert nur, wenn sich ein Modell geändert hat (`PUT` prüft ohnehin bei OpenAI); sonst nur `POST /admin/ai/test`. Ohne Schlüssel ist der Knopf gesperrt, mit Hinweis auf `OPENAI_API_KEY`.
+- **„Speichern und prüfen“** sendet nur die geänderten Modelle (seit Nacharbeit 1; `PUT` prüft nur gesendete bei OpenAI). Ohne Änderung läuft nur `POST /admin/ai/test`. Ohne Schlüssel ist der Knopf gesperrt, mit Hinweis auf `OPENAI_API_KEY`.
 - **Endpunkt** `GET /v1/admin/external-images` → `{"count": n}`. Filter gemeinsam mit `migrate-images` und dort verschärft: nur `imageurl` mit `http…` (vorher zählten auch Nicht-http-Werte als Kandidat und wurden in der Schleife still übersprungen). `total_candidates` der Migration kann dadurch kleiner ausfallen; was migriert wird, ändert sich nicht.
 - **„Bild-URLs migrieren“** heißt „Bilder übernehmen“ (E6, Wortlaut aus dem Zuschnitt).
 - **YAML-Import** setzt das Dateifeld jetzt auch nach einem Fehler zurück, so lässt sich dieselbe Datei erneut wählen.
-- **Eigenes Konto herabstufen:** Nach dem Speichern lädt `AdminUsers` `store.loadSettings(true)` und `fetchRole()` (Store für die Oberfläche, localStorage für die Guards); `Administration.vue` wechselt auf `/settings`, sobald `store.settings.role` nicht mehr `admin` ist, und blendet bis dahin alle Abschnitte aus.
+- **Eigenes Konto herabstufen:** Nach dem Speichern übernimmt `AdminUsers` die neue Rolle verbindlich (seit Nacharbeit 1, siehe dort). `Administration.vue` wechselt auf `/settings`, sobald `store.settings.role` nicht mehr `admin` ist, und blendet bis dahin alle Abschnitte aus.
 
 ## Nachgetragen in Specs/Plänen
 - `docs/plans/konzept-profil-verwaltung.md` 6.3: „Umgesetzt mit U.9“ mit Abweichungen; 6.4 neuer Dateiname
@@ -67,7 +80,7 @@ Die Verwaltung ist eine Seite mit Kopfzeile (Zurück zum Profil), Sprungleiste u
 - keine
 
 ## Offen und Folgepunkte
-- **Merge-Hinweis:** `frontend/scripts/shots/scenarios.ts` kollidiert mit `main` (U.4 hat ebenfalls Szenarien ans Ende des Arrays gehängt; geprüft per `git merge-tree`). Auflösung: beide Blöcke behalten. `.claude/rules/frontend.md` mergt automatisch. U.5 und U.7 ändern dieselben zwei Dateien, also gleiche Lage.
+- **Merge-Hinweis:** `main` mit U.4 ist hereingeholt (`1f5e40c`). U.5 und U.7 hängen ebenfalls Szenarien an `scenarios.ts` an; beim Merge beide Blöcke behalten.
 - **E6, zweiter Teil (aus „Nicht in diesem Auftrag“):** Hinweis „Bild nur verlinkt“ mit „Bild übernehmen“ für Bearbeiter im Editor oder ⋮-Menü. Braucht einen Endpunkt je Rezept (`POST /v1/recipes/{id}/images/from-url` o. ä., `require_editor`, gleicher Download wie `_auto_download_imageurl`) und eine Kennzeichnung im Frontend. Aufwand S, nach U.4/U.5.
 - **Primärgrün dunkel:** `--color-text-on-primary` (Weiß) auf `--color-primary` dunkel (#8fa85c) liegt unter 4,5:1. In der Verwaltung lokal übersteuert; app-weit gehört das zu X-01 (Token für Schrift auf Primär je Modus). XS.
 - **„Bild-URLs migrieren“ ganz entfernen** (E6, Betriebsfrage): Die Anzahl zeigt jetzt, ob noch etwas zu tun ist. Steht sie im Produktivbestand auf 0 und bleibt dort (neue Importe laden selbst herunter, scheitern aber gelegentlich), können Knopf und Endpunkt bleiben, wie sie sind. Keine Aktion nötig, nur Beobachtung.
