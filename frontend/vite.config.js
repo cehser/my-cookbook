@@ -152,8 +152,6 @@ export default defineConfig({
   server: {
     port: 8080,
     host: true,
-    // HTTPS disabled - causes SSL errors in Docker
-    // For Clipboard API, localhost with HTTP works in modern browsers
   },
   css: {
     transformer: "lightningcss",
