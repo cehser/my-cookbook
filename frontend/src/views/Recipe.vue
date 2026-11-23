@@ -15,9 +15,15 @@ import { generateUUID } from "@/js/uuid";
 import { deepCopyJSON } from "@/js/deepCopy";
 import { saveBlob } from "@/js/download";
 import { recipeUrl, editUrl } from "@/js/slug";
-import { appendedId, appendToast } from "@/js/appendFeedback";
+import {
+  appendedId,
+  appendToast,
+  deleteConfirmOptions,
+} from "@/js/appendFeedback";
 import { canFavorite } from "@/auth/role";
 import { useRecipeDelete } from "@/composables/useRecipeDelete";
+import { useConfirm } from "@/composables/useConfirm";
+import AppMenu from "@/components/common/AppMenu.vue";
 
 const props = defineProps<{ id: string }>();
 
@@ -27,14 +33,13 @@ const uiStore = useUIStore();
 const { toast: showToast } = useToast();
 const { trackRecipe } = useRecentRecipes();
 const { deleteRecipe: removeRecipe } = useRecipeDelete();
+const { confirm } = useConfirm();
 
 const idRef = computed(() => props.id);
 const { current_recipe, picture_src } = useRecipeHelper({
   recipeId: idRef,
 });
 
-// Header menu state
-const headerMenuOpen = ref(false);
 const showShareManager = ref(false);
 
 // Computed
@@ -89,7 +94,6 @@ function toggleFavorite() {
 
 function goToEdit() {
   if (!current_recipe.value) return;
-  headerMenuOpen.value = false;
   router.push(
     editUrl(current_recipe.value.recipe_uuid, current_recipe.value.recipe_name),
   );
@@ -101,7 +105,6 @@ async function copyRecipe() {
     return;
   }
   try {
-    headerMenuOpen.value = false;
     const recipe = deepCopyJSON(current_recipe.value);
     recipe.recipe_uuid = generateUUID();
     // Erst nach dem Anlegen navigieren: das Backend vergibt die ID
@@ -124,26 +127,19 @@ async function deleteRecipe() {
     showToast("Rezept konnte nicht gelöscht werden", "danger");
     return;
   }
-  if (
-    confirm(`Rezept "${current_recipe.value.recipe_name}" wirklich löschen?`)
-  ) {
-    headerMenuOpen.value = false;
-    // Scheitern meldet useRecipeDelete; das Rezept bleibt geöffnet
-    if (await removeRecipe(current_recipe.value.recipe_uuid)) {
-      router.push("/");
-    }
-  }
+  const { recipe_uuid, recipe_name } = current_recipe.value;
+  if (!(await confirm(deleteConfirmOptions(recipe_name)))) return;
+  // Scheitern meldet useRecipeDelete; das Rezept bleibt geöffnet
+  if (await removeRecipe(recipe_uuid)) router.push("/");
 }
 
 function shareRecipe() {
   if (!current_recipe.value) return;
-  headerMenuOpen.value = false;
   showShareManager.value = true;
 }
 
 function exportRecipe() {
   if (!current_recipe.value) return;
-  headerMenuOpen.value = false;
   // Listenzeile (Detail nicht geladen): Export wäre ohne Zutaten und Schritte
   if (current_recipe.value.listOnly) {
     showToast("Rezept nicht exportiert: nicht vollständig geladen.", "danger");
@@ -188,61 +184,55 @@ function goBack() {
             :class="isFavorite ? 'bi-star-fill text-warning' : 'bi-star'"
           ></i>
         </button>
-        <div class="header-menu-wrapper">
+        <AppMenu label="Menü">
+          <template v-if="mayEdit">
+            <button type="button" role="menuitem" @click="goToEdit">
+              <i class="bi bi-pencil-square" aria-hidden="true"></i> Bearbeiten
+            </button>
+            <button type="button" role="menuitem" @click="copyRecipe">
+              <i class="bi bi-files" aria-hidden="true"></i> Duplizieren
+            </button>
+            <!-- Links anlegen und widerrufen erst ab `editor` (Backend) -->
+            <button type="button" role="menuitem" @click="shareRecipe">
+              <i class="bi bi-share" aria-hidden="true"></i> Teilen
+            </button>
+            <button type="button" role="menuitem" @click="exportRecipe">
+              <i class="bi bi-download" aria-hidden="true"></i> Als Datei
+              exportieren
+            </button>
+            <hr role="separator" class="dropdown-divider" />
+          </template>
           <button
-            class="btn-icon"
-            @click="headerMenuOpen = !headerMenuOpen"
-            title="Menü"
+            v-if="wakeLockSupported"
+            type="button"
+            role="menuitemcheckbox"
+            :aria-checked="keepAwake"
+            @click="uiStore.setRecipeKeepAwake(!keepAwake)"
           >
-            <i class="bi bi-three-dots-vertical"></i>
+            <i class="bi bi-brightness-high" aria-hidden="true"></i> Bildschirm
+            anlassen
+            <i
+              class="bi ms-auto"
+              :class="keepAwake ? 'bi-toggle-on' : 'bi-toggle-off'"
+              aria-hidden="true"
+            ></i>
           </button>
-          <transition name="header-menu">
-            <div v-if="headerMenuOpen" class="header-dropdown" @click.stop>
-              <template v-if="mayEdit">
-                <button class="header-dropdown-item" @click="goToEdit">
-                  <i class="bi bi-pencil-square"></i> Bearbeiten
-                </button>
-                <button class="header-dropdown-item" @click="copyRecipe">
-                  <i class="bi bi-files"></i> Duplizieren
-                </button>
-                <!-- Links anlegen und widerrufen erst ab `editor` (Backend) -->
-                <button class="header-dropdown-item" @click="shareRecipe">
-                  <i class="bi bi-share"></i> Teilen
-                </button>
-                <button class="header-dropdown-item" @click="exportRecipe">
-                  <i class="bi bi-download"></i> Als Datei exportieren
-                </button>
-                <hr class="dropdown-divider" />
-              </template>
-              <button
-                v-if="wakeLockSupported"
-                class="header-dropdown-item"
-                role="switch"
-                :aria-checked="keepAwake"
-                @click="uiStore.setRecipeKeepAwake(!keepAwake)"
-              >
-                <i class="bi bi-brightness-high"></i> Bildschirm anlassen
-                <i
-                  class="bi ms-auto"
-                  :class="keepAwake ? 'bi-toggle-on' : 'bi-toggle-off'"
-                  aria-hidden="true"
-                ></i>
-              </button>
-              <div v-else class="header-dropdown-hint">
-                <i class="bi bi-brightness-high"></i> Bildschirm anlassen: von
-                diesem Gerät nicht unterstützt
-              </div>
-              <hr v-if="mayDelete" class="dropdown-divider" />
-              <button
-                v-if="mayDelete"
-                class="header-dropdown-item text-danger"
-                @click="deleteRecipe"
-              >
-                <i class="bi bi-trash"></i> Löschen
-              </button>
-            </div>
-          </transition>
-        </div>
+          <div v-else role="menuitem" aria-disabled="true">
+            <i class="bi bi-brightness-high" aria-hidden="true"></i> Bildschirm
+            anlassen: von diesem Gerät nicht unterstützt
+          </div>
+          <template v-if="mayDelete">
+            <hr role="separator" class="dropdown-divider" />
+            <button
+              type="button"
+              role="menuitem"
+              class="text-danger"
+              @click="deleteRecipe"
+            >
+              <i class="bi bi-trash" aria-hidden="true"></i> Löschen
+            </button>
+          </template>
+        </AppMenu>
       </div>
     </div>
 
@@ -280,13 +270,6 @@ function goBack() {
         </template>
       </RecipeDisplay>
     </template>
-
-    <!-- Backdrop to close header menu -->
-    <div
-      v-if="headerMenuOpen"
-      class="header-menu-backdrop"
-      @click="headerMenuOpen = false"
-    ></div>
   </div>
 </template>
 
@@ -295,83 +278,15 @@ function goBack() {
   padding-top: 0;
 }
 
-/* Header menu */
-.header-menu-wrapper {
-  position: relative;
-}
-
-.header-dropdown {
-  position: absolute;
-  top: 100%;
-  right: 0;
-  min-width: 180px;
-  background: var(--color-surface-raised);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md);
-  padding: var(--space-1) 0;
-  z-index: var(--z-overlay);
-}
-
-.header-dropdown-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-  min-height: var(--action-btn-size);
-  padding: var(--space-2) var(--space-3);
-  border: none;
-  background: none;
-  font-size: var(--font-size-base);
-  color: var(--color-text);
-  cursor: pointer;
-  text-align: left;
-}
-
-.header-dropdown-hint {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  max-width: 240px;
-  padding: var(--space-2) var(--space-3);
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
-}
-
-.header-dropdown-item .bi-toggle-on,
-.header-dropdown-item .bi-toggle-off {
+/* Umschalter „Bildschirm anlassen“ im ⋮-Menü */
+.bi-toggle-on,
+.bi-toggle-off {
   font-size: 1.5rem;
   line-height: 1;
   color: var(--color-text-muted);
 }
 
-.header-dropdown-item .bi-toggle-on {
+.bi-toggle-on {
   color: var(--color-primary);
-}
-
-.header-dropdown-item:hover {
-  background: var(--color-divider);
-}
-
-.header-dropdown .dropdown-divider {
-  margin: var(--space-1) 0;
-}
-
-.header-menu-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1029;
-}
-
-/* Menu transition */
-.header-menu-enter-active,
-.header-menu-leave-active {
-  transition: all var(--transition-fast);
-}
-
-.header-menu-enter-from,
-.header-menu-leave-to {
-  opacity: 0;
-  transform: translateY(-4px);
 }
 </style>

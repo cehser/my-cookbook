@@ -4,6 +4,7 @@ import { sharesApi, type Share } from "@/api/shares";
 import { useToast } from "@/composables/useToast";
 import { useClipboard } from "@vueuse/core";
 import { formatDateTime } from "@/js/formatDate";
+import AppSheet from "@/components/common/AppSheet.vue";
 
 const props = defineProps<{
   show: boolean;
@@ -113,179 +114,102 @@ watch(
 </script>
 
 <template>
-  <Transition name="sidebar">
-    <div
-      v-if="show"
-      class="share-sidebar-backdrop"
-      @click.self="$emit('close')"
-    >
-      <aside class="share-sidebar">
-        <div
-          class="sidebar-header d-flex justify-content-between align-items-center"
-        >
-          <h5 class="mb-0"><i class="bi bi-share"></i> Share-Links</h5>
-          <button
-            type="button"
-            class="btn-close"
-            @click="$emit('close')"
-          ></button>
-        </div>
-
-        <div class="sidebar-body">
-          <!-- Neuen Link erstellen -->
-          <div class="card mb-3">
-            <div class="card-body p-3">
-              <label class="form-label small fw-semibold"
-                >Neuen Link erstellen</label
+  <AppSheet
+    :open="show"
+    title="Share-Links"
+    icon="bi-share"
+    @update:open="!$event && $emit('close')"
+  >
+    <div>
+      <!-- Neuen Link erstellen -->
+      <div class="card mb-3">
+        <div class="card-body p-3">
+          <label class="form-label small fw-semibold"
+            >Neuen Link erstellen</label
+          >
+          <div class="d-flex align-items-end gap-2">
+            <div class="flex-grow-1">
+              <label class="form-label small text-muted mb-1">Gültig für</label>
+              <select
+                v-model.number="expiresInDays"
+                class="form-select form-select-sm"
               >
-              <div class="d-flex align-items-end gap-2">
-                <div class="flex-grow-1">
-                  <label class="form-label small text-muted mb-1"
-                    >Gültig für</label
-                  >
-                  <select
-                    v-model.number="expiresInDays"
-                    class="form-select form-select-sm"
-                  >
-                    <option
-                      v-for="opt in expiryOptions"
-                      :key="opt.value"
-                      :value="opt.value"
-                    >
-                      {{ opt.label }}
-                    </option>
-                  </select>
-                </div>
-                <button
-                  class="btn btn-primary btn-sm"
-                  @click="createLink"
-                  :disabled="creating"
+                <option
+                  v-for="opt in expiryOptions"
+                  :key="opt.value"
+                  :value="opt.value"
                 >
-                  <i class="bi bi-plus-circle"></i> Erstellen
+                  {{ opt.label }}
+                </option>
+              </select>
+            </div>
+            <button
+              class="btn btn-primary btn-sm"
+              @click="createLink"
+              :disabled="creating"
+            >
+              <i class="bi bi-plus-circle"></i> Erstellen
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Lade-Spinner -->
+      <div v-if="loading" class="text-center py-4">
+        <div class="spinner-border spinner-border-sm" role="status"></div>
+      </div>
+
+      <!-- Keine Links -->
+      <p v-else-if="!shares.length" class="text-muted small text-center py-3">
+        Noch keine Share-Links vorhanden.
+      </p>
+
+      <!-- Link-Liste -->
+      <div v-else class="share-list">
+        <div v-for="share in shares" :key="share.id" class="card mb-2">
+          <div class="card-body p-2">
+            <div class="d-flex align-items-start gap-2">
+              <div class="flex-grow-1 overflow-hidden">
+                <code class="small user-select-all text-break">{{
+                  shareUrl(share.token)
+                }}</code>
+                <div class="text-muted mt-1" style="font-size: 0.72rem">
+                  Erstellt: {{ formatDateTime(share.created_at) }}
+                </div>
+                <div
+                  v-if="share.expires_at"
+                  class="mt-1"
+                  style="font-size: 0.72rem"
+                  :class="
+                    isExpiringSoon(share.expires_at)
+                      ? 'text-warning'
+                      : 'text-muted'
+                  "
+                >
+                  <i class="bi bi-clock"></i> Läuft ab:
+                  {{ formatDateTime(share.expires_at) }}
+                </div>
+              </div>
+              <div class="d-flex flex-column gap-1">
+                <button
+                  class="btn btn-sm btn-outline-secondary"
+                  @click="copyLink(share.token)"
+                  title="Link kopieren"
+                >
+                  <i class="bi bi-clipboard"></i>
+                </button>
+                <button
+                  class="btn btn-sm btn-outline-danger"
+                  @click="revokeLink(share.id)"
+                  title="Link widerrufen"
+                >
+                  <i class="bi bi-x-circle"></i>
                 </button>
               </div>
             </div>
           </div>
-
-          <!-- Lade-Spinner -->
-          <div v-if="loading" class="text-center py-4">
-            <div class="spinner-border spinner-border-sm" role="status"></div>
-          </div>
-
-          <!-- Keine Links -->
-          <p
-            v-else-if="!shares.length"
-            class="text-muted small text-center py-3"
-          >
-            Noch keine Share-Links vorhanden.
-          </p>
-
-          <!-- Link-Liste -->
-          <div v-else class="share-list">
-            <div v-for="share in shares" :key="share.id" class="card mb-2">
-              <div class="card-body p-2">
-                <div class="d-flex align-items-start gap-2">
-                  <div class="flex-grow-1 overflow-hidden">
-                    <code class="small user-select-all text-break">{{
-                      shareUrl(share.token)
-                    }}</code>
-                    <div class="text-muted mt-1" style="font-size: 0.72rem">
-                      Erstellt: {{ formatDateTime(share.created_at) }}
-                    </div>
-                    <div
-                      v-if="share.expires_at"
-                      class="mt-1"
-                      style="font-size: 0.72rem"
-                      :class="
-                        isExpiringSoon(share.expires_at)
-                          ? 'text-warning'
-                          : 'text-muted'
-                      "
-                    >
-                      <i class="bi bi-clock"></i> Läuft ab:
-                      {{ formatDateTime(share.expires_at) }}
-                    </div>
-                  </div>
-                  <div class="d-flex flex-column gap-1">
-                    <button
-                      class="btn btn-sm btn-outline-secondary"
-                      @click="copyLink(share.token)"
-                      title="Link kopieren"
-                    >
-                      <i class="bi bi-clipboard"></i>
-                    </button>
-                    <button
-                      class="btn btn-sm btn-outline-danger"
-                      @click="revokeLink(share.id)"
-                      title="Link widerrufen"
-                    >
-                      <i class="bi bi-x-circle"></i>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
         </div>
-      </aside>
+      </div>
     </div>
-  </Transition>
+  </AppSheet>
 </template>
-
-<style scoped>
-.share-sidebar-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1060;
-  background: rgba(0, 0, 0, 0.3);
-}
-
-.share-sidebar {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 380px;
-  max-width: 90vw;
-  background: var(--color-surface-raised);
-  box-shadow: var(--shadow-lg);
-  display: flex;
-  flex-direction: column;
-  z-index: 1061;
-}
-
-.sidebar-header {
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--color-border);
-  flex-shrink: 0;
-}
-
-.sidebar-body {
-  padding: var(--space-3) var(--space-4);
-  overflow-y: auto;
-  flex: 1;
-}
-
-.share-list {
-  max-height: calc(100vh - 220px);
-  overflow-y: auto;
-}
-
-/* Slide-in animation */
-.sidebar-enter-active,
-.sidebar-leave-active {
-  transition: opacity 0.2s ease;
-}
-.sidebar-enter-active .share-sidebar,
-.sidebar-leave-active .share-sidebar {
-  transition: transform 0.25s ease;
-}
-.sidebar-enter-from,
-.sidebar-leave-to {
-  opacity: 0;
-}
-.sidebar-enter-from .share-sidebar,
-.sidebar-leave-to .share-sidebar {
-  transform: translateX(100%);
-}
-</style>

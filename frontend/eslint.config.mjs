@@ -66,6 +66,23 @@ export default [
         },
       ],
 
+      // --- Rückfragen nur über useConfirm (U.11) ---
+      "no-restricted-globals": [
+        "error",
+        {
+          name: "confirm",
+          message: "Rückfragen über useConfirm() statt window.confirm.",
+        },
+      ],
+      "no-restricted-properties": [
+        "error",
+        {
+          object: "window",
+          property: "confirm",
+          message: "Rückfragen über useConfirm() statt window.confirm.",
+        },
+      ],
+
       // --- Code quality ---
       "no-var": "error",
       "prefer-const": "error",
@@ -89,6 +106,12 @@ export default [
       ],
       "no-unused-vars": "off",
     },
+  },
+
+  // ─── Ungenutzt, wird in U.5 ersetzt: darf window.confirm noch enthalten ───
+  {
+    files: ["src/composables/useUnsavedGuard.ts"],
+    rules: { "no-restricted-properties": "off" },
   },
 
   // ─── Views can use single-word component names ───

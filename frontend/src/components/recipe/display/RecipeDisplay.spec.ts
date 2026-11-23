@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import {
+  DOMWrapper,
+  flushPromises,
+  mount,
+  type VueWrapper,
+} from "@vue/test-utils";
 import type { Recipe } from "@/types/recipe";
 import RecipeDisplay from "./RecipeDisplay.vue";
 
@@ -56,7 +61,7 @@ async function render(recipe: Recipe, width = 1024) {
   return wrapper;
 }
 
-const shownSections = (w: VueWrapper) =>
+const shownSections = (w: VueWrapper | DOMWrapper<Element>) =>
   w.findAll(".ingredients-section").map((s) => s.attributes("data-section"));
 const activeIngredients = (w: VueWrapper) =>
   w.find(".ingredients-section.active").attributes("data-section");
@@ -172,16 +177,21 @@ describe("RecipeDisplay am Tablet", () => {
 });
 
 describe("RecipeDisplay am iPhone", () => {
+  // Sheets hängen per Teleport an `body`, nicht im Wrapper
+  const page = () => new DOMWrapper(document.body);
+  const sheet = () => page().find("[role=dialog]");
+  const bar = (w: VueWrapper) => w.find(".bottom-bar-collapsed");
   const openSheet = async (w: VueWrapper) => {
-    await w.find(".bottom-bar-collapsed").trigger("click");
+    (bar(w).element as HTMLElement).focus();
+    await bar(w).trigger("click");
+    await flushPromises();
   };
 
   it("zeigt in der Leiste nur ein Ziel mit den Portionen (R-07)", async () => {
     const w = await render(lasagne(), 390);
-    const bar = w.find(".bottom-bar-collapsed");
-    expect(bar.text()).toContain("Zutaten");
-    expect(bar.text()).toContain("6 Portionen");
-    expect(bar.findAll("button, input")).toHaveLength(0);
+    expect(bar(w).text()).toContain("Zutaten");
+    expect(bar(w).text()).toContain("6 Portionen");
+    expect(bar(w).findAll("button, input")).toHaveLength(0);
   });
 
   it("zeigt im Sheet mit „Nur aktuell“ nur den Abschnitt des markierten Schritts", async () => {
@@ -190,44 +200,74 @@ describe("RecipeDisplay am iPhone", () => {
     await openSheet(w);
 
     expect(
-      w.findAll(".filter-option").map((b) => b.attributes("aria-pressed")),
+      page()
+        .findAll(".filter-option")
+        .map((b) => b.attributes("aria-pressed")),
     ).toEqual(["true", "false"]);
-    expect(shownSections(w)).toEqual(["Béchamel"]);
-    expect(w.find(".section-chips").exists()).toBe(false);
+    expect(shownSections(sheet())).toEqual(["Béchamel"]);
+    expect(page().find(".section-chips").exists()).toBe(false);
 
-    await w.findAll(".filter-option")[1].trigger("click");
-    expect(shownSections(w)).toEqual(["Ragù", "Béchamel", "Schichten"]);
-    expect(w.findAll(".section-chip").map((c) => c.text())).toEqual([
-      "Ragù",
-      "Béchamel",
-      "Schichten",
-    ]);
+    await page().findAll(".filter-option")[1].trigger("click");
+    expect(shownSections(sheet())).toEqual(["Ragù", "Béchamel", "Schichten"]);
+    expect(
+      page()
+        .findAll(".section-chip")
+        .map((c) => c.text()),
+    ).toEqual(["Ragù", "Béchamel", "Schichten"]);
   });
 
   it("schließt das Sheet per Hintergrund und Escape (R-11)", async () => {
     const w = await render(lasagne(), 390);
     await openSheet(w);
-    expect(w.find(".bottom-bar-expanded").exists()).toBe(true);
+    expect(sheet().exists()).toBe(true);
+    expect(bar(w).attributes("aria-expanded")).toBe("true");
 
-    await w.find(".sheet-backdrop").trigger("click");
-    expect(w.find(".bottom-bar-expanded").exists()).toBe(false);
+    await page().find("[data-testid=sheet-backdrop]").trigger("click");
+    expect(sheet().exists()).toBe(false);
+    expect(bar(w).attributes("aria-expanded")).toBe("false");
 
     await openSheet(w);
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     await flushPromises();
-    expect(w.find(".bottom-bar-expanded").exists()).toBe(false);
+    expect(sheet().exists()).toBe(false);
+  });
+
+  it("Tastatur: Fokus ins Sheet, Escape gibt ihn an die Leiste zurück", async () => {
+    const w = await render(lasagne(), 390);
+    await openSheet(w);
+    expect(sheet().attributes("aria-modal")).toBe("true");
+    expect(sheet().text()).toContain("Zutaten");
+    expect(sheet().element.contains(document.activeElement)).toBe(true);
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await flushPromises();
+    expect(document.activeElement).toBe(bar(w).element);
   });
 
   it("rechnet Portionen im Sheet um und zeigt sie in der Leiste", async () => {
     const w = await render(lasagne(), 390);
     await openSheet(w);
-    await w.find('[aria-label="Portion mehr"]').trigger("click");
-    expect(w.findAll(".ingredient-amount")[0].text()).toContain("700");
-    await w.find(".sheet-backdrop").trigger("click");
-    expect(w.find(".bottom-bar-collapsed").text()).toContain("7 Portionen");
+    await page().find('[aria-label="Portion mehr"]').trigger("click");
+    expect(sheet().findAll(".ingredient-amount")[0].text()).toContain("700");
+    await page().find("[data-testid=sheet-backdrop]").trigger("click");
+    expect(bar(w).text()).toContain("7 Portionen");
+  });
+
+  it("Informationen: Knopf öffnet den Dialog, Escape schließt, Fokus zurück", async () => {
+    const w = await render(lasagne({ author: "Oma" }), 390);
+    const info = w.find("button[aria-label='Informationen']");
+    (info.element as HTMLElement).focus();
+    await info.trigger("click");
+    await flushPromises();
+    expect(sheet().text()).toContain("Oma");
+    expect(sheet().element.contains(document.activeElement)).toBe(true);
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await flushPromises();
+    expect(sheet().exists()).toBe(false);
+    expect(document.activeElement).toBe(info.element);
   });
 });
-
 describe("RecipeDisplay: Kennzeichnung im Kopf", () => {
   it.each([
     [1024, "pending", "Nur auf diesem Gerät"],

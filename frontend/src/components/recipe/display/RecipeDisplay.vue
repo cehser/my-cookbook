@@ -40,7 +40,7 @@ const { portions, unit, factor, hasYields, setPortions } = usePortions(
   toRef(props, "recipe"),
 );
 
-const { isMobile, isDesktopOrTablet } = useViewport();
+const { isDesktopOrTablet } = useViewport();
 
 // UI state
 const showMetadata = ref(false);
@@ -217,21 +217,16 @@ defineExpose({ reinitObserver });
             <slot name="image-overlays" />
 
             <!-- Metadaten-Button -->
-            <div
+            <button
+              type="button"
               class="metadata-toggle-icon"
-              @click.prevent.stop="showMetadata = !showMetadata"
+              aria-label="Informationen"
+              title="Informationen"
+              aria-haspopup="dialog"
+              @click.prevent.stop="showMetadata = true"
             >
-              <i class="bi bi-info-circle" title="Metadaten anzeigen"></i>
-            </div>
-
-            <MetadataOverlay
-              :show="showMetadata && !isMobile"
-              :is-mobile="false"
-              :recipe="recipe"
-              :yields-value="hasYields ? portions : null"
-              :yields-unit="hasYields ? unit : null"
-              @close="showMetadata = false"
-            />
+              <i class="bi bi-info-circle" aria-hidden="true"></i>
+            </button>
 
             <div class="card-body" id="recipe_title">
               <LocalStatusBadge
@@ -293,12 +288,16 @@ defineExpose({ reinitObserver });
           <slot name="image-overlays" />
 
           <!-- Metadaten-Button -->
-          <div
+          <button
+            type="button"
             class="metadata-toggle-icon"
-            @click.prevent.stop="showMetadata = !showMetadata"
+            aria-label="Informationen"
+            title="Informationen"
+            aria-haspopup="dialog"
+            @click.prevent.stop="showMetadata = true"
           >
-            <i class="bi bi-info-circle" title="Metadaten anzeigen"></i>
-          </div>
+            <i class="bi bi-info-circle" aria-hidden="true"></i>
+          </button>
           <div class="card-body" id="recipe_title">
             <LocalStatusBadge
               v-if="localStatus"
@@ -357,10 +356,9 @@ defineExpose({ reinitObserver });
     />
   </div>
 
-  <!-- Mobile: Metadaten Bottom Sheet -->
+  <!-- Informationen: Sheet bzw. Dialog (AppSheet) -->
   <MetadataOverlay
-    :show="isMobile && showMetadata"
-    :is-mobile="true"
+    :show="showMetadata"
     :recipe="recipe"
     :yields-value="hasYields ? portions : null"
     :yields-unit="hasYields ? unit : null"

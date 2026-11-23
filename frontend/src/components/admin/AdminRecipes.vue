@@ -8,7 +8,8 @@ import { useRecipeDelete } from "@/composables/useRecipeDelete";
 import { useRecipeStore } from "@/store/recipeStore";
 import { generateUUID } from "@/js/uuid";
 import { deepCopyJSON } from "@/js/deepCopy";
-import { appendToast } from "@/js/appendFeedback";
+import { useConfirm } from "@/composables/useConfirm";
+import { appendToast, deleteConfirmOptions } from "@/js/appendFeedback";
 import { saveBlob } from "@/js/download";
 import {
   loadNewRecipe as createNewRecipe,
@@ -37,6 +38,7 @@ defineSlots<{
 const store = useRecipeStore();
 const { toast } = useToast();
 const { deleteRecipe: removeRecipe } = useRecipeDelete();
+const { confirm } = useConfirm();
 
 const fileInput = ref<HTMLInputElement | null>(null);
 const exportRunning = ref(false);
@@ -49,8 +51,8 @@ useEventListener("keydown", (event: KeyboardEvent) => {
 });
 
 /** Löscht nach Rückfrage; die Liste verschiebt sich, daher per ID. */
-function deleteRecipe(recipe: Recipe) {
-  if (!confirm(`Rezept "${recipe.recipe_name}" wirklich löschen?`)) return;
+async function deleteRecipe(recipe: Recipe) {
+  if (!(await confirm(deleteConfirmOptions(recipe.recipe_name)))) return;
   void removeRecipe(recipe.recipe_uuid);
 }
 

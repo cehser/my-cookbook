@@ -89,6 +89,93 @@ export const scenarios: Scenario[] = [
     responses: { "POST /recipes": { status: 403 } },
     waitForText: "Vom Server abgelehnt",
   },
+  // U.11: Rückfrage, Zutaten-Sheet und Teilen auf AppSheet (vor den übrigen,
+  // damit parallele Ergänzungen am Ende nicht kollidieren)
+  {
+    name: "rezept-loeschen-rueckfrage",
+    description:
+      "Rezeptansicht als editor (U.11): ⋮ → Löschen öffnet die Rückfrage „Löschen“/„Behalten“",
+    route: `/recipe/${SERVER_ID}`,
+    seed: { user, serverRecipes: [apfelkuchen] },
+    waitForText: "Äpfel schälen.",
+    clicks: [
+      "button[title='Menü']",
+      "[role=menu] [role=menuitem]:has-text('Löschen')",
+    ],
+  },
+  {
+    name: "rezept-zutaten-sheet",
+    description:
+      "Rezeptansicht am iPhone (U.11): Zutaten-Sheet mit abgedunkeltem Hintergrund und Abschnitts-Chips",
+    route: `/recipe/${SERVER_ID}`,
+    seed: {
+      user,
+      serverRecipes: [
+        {
+          ...apfelkuchen,
+          data: {
+            subtitle: "vom Server",
+            sections: [{ section: "Teig" }, { section: "Belag" }],
+            ingredients: [
+              {
+                name: "Mehl",
+                amounts: [{ amount: 250, unit: "g" }],
+                section: "Teig",
+              },
+              {
+                name: "Butter",
+                amounts: [{ amount: 125, unit: "g" }],
+                section: "Teig",
+              },
+              {
+                name: "Äpfel",
+                amounts: [{ amount: 1, unit: "kg" }],
+                section: "Belag",
+              },
+              {
+                name: "Zimt",
+                amounts: [{ amount: 1, unit: "TL" }],
+                section: "Belag",
+              },
+            ],
+            steps: [
+              { step: "Teig kneten.", section: "Teig" },
+              { step: "Äpfel schälen.", section: "Belag" },
+            ],
+          },
+        },
+      ],
+    },
+    waitForText: "Äpfel schälen.",
+    clicks: [".bottom-bar-collapsed", "[role=dialog] .filter-option >> nth=1"],
+  },
+  {
+    name: "rezept-teilen-sheet",
+    description:
+      "Rezeptansicht als editor (U.11): ⋮ → Teilen öffnet das Teilen-Sheet mit einem Link",
+    route: `/recipe/${SERVER_ID}`,
+    seed: { user, serverRecipes: [apfelkuchen] },
+    responses: {
+      "GET /shares/config": { status: 200, body: { max_share_days: 30 } },
+      "GET /recipes/:id/shares": {
+        status: 200,
+        body: [
+          {
+            id: "s1",
+            token: "a1b2c3d4e5f6",
+            recipe_id: SERVER_ID,
+            created_at: "2026-11-20T09:15:00Z",
+            expires_at: "2026-11-27T09:15:00Z",
+          },
+        ],
+      },
+    },
+    waitForText: "Äpfel schälen.",
+    clicks: [
+      "button[title='Menü']",
+      "[role=menu] [role=menuitem]:has-text('Teilen')",
+    ],
+  },
   {
     name: "edit-nicht-ladbar",
     description:

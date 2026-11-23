@@ -15,6 +15,7 @@ import RecipeDisplay from "@/components/recipe/display/RecipeDisplay.vue";
 import SourceImages from "@/components/recipe/display/SourceImages.vue";
 import { useRecipeHelper } from "@/composables/useRecipeHelper";
 import { useToast } from "@/composables/useToast";
+import { useConfirm } from "@/composables/useConfirm";
 import { useDraft } from "@/composables/useDraft";
 import { useEditHistory } from "@/composables/useEditHistory";
 import { useSectionEditor } from "@/composables/useSectionEditor";
@@ -33,6 +34,7 @@ const router = useRouter();
 const route = useRoute();
 const store = useRecipeStore();
 const { toast } = useToast();
+const { confirm } = useConfirm();
 
 const idRef = computed(() => props.id);
 const {
@@ -228,7 +230,14 @@ function saveRecipe() {
 async function revertRecipe() {
   if (!current_recipe.value) return;
   if (!isDirty.value) return;
-  if (!window.confirm("Alle Änderungen verwerfen?")) return;
+  const ok = await confirm({
+    title: "Alle Änderungen verwerfen?",
+    text: "Das Rezept springt auf den gespeicherten Stand zurück.",
+    confirmLabel: "Verwerfen",
+    cancelLabel: "Weiter bearbeiten",
+    danger: true,
+  });
+  if (!ok) return;
   const original = store.recipes[selected.value];
   if (original) {
     // loadRecipe sets isLoaded=false → history pauses, then isLoaded=true → history resets

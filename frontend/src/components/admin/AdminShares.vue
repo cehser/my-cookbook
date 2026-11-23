@@ -3,6 +3,7 @@ import { ref, onMounted } from "vue";
 import { useClipboard } from "@vueuse/core";
 import { adminApi } from "@/api/admin";
 import { formatDateTime } from "@/js/formatDate";
+import { useConfirm } from "@/composables/useConfirm";
 
 interface ShareEntry {
   id: string;
@@ -18,6 +19,7 @@ const shares = ref<ShareEntry[]>([]);
 const sharesLoading = ref(false);
 
 const { copy } = useClipboard();
+const { confirm } = useConfirm();
 
 onMounted(loadShares);
 
@@ -61,7 +63,14 @@ async function loadShares() {
 }
 
 async function revokeShare(share: ShareEntry) {
-  if (!confirm(`Share-Link für "${share.recipe_name}" widerrufen?`)) return;
+  const ok = await confirm({
+    title: `Link für „${share.recipe_name}“ widerrufen?`,
+    text: "Wer den Link hat, kann das Rezept danach nicht mehr öffnen.",
+    confirmLabel: "Widerrufen",
+    cancelLabel: "Behalten",
+    danger: true,
+  });
+  if (!ok) return;
   try {
     await adminApi.revokeShare(share.id);
     share.is_active = false;

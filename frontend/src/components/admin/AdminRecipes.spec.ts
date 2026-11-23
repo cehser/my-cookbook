@@ -1,8 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import type { Recipe } from "@/types/recipe";
 
-const { store, toast, exportAll, saveBlob } = vi.hoisted(() => ({
+const { store, toast, exportAll, saveBlob, confirm } = vi.hoisted(() => ({
   store: {
     recipes: [] as Recipe[],
     canEdit: true,
@@ -15,12 +15,16 @@ const { store, toast, exportAll, saveBlob } = vi.hoisted(() => ({
   toast: vi.fn(),
   exportAll: vi.fn(),
   saveBlob: vi.fn(),
+  confirm: vi.fn(),
 }));
 
 vi.mock("@/store/recipeStore", () => ({ useRecipeStore: () => store }));
 vi.mock("@/composables/useToast", () => ({ useToast: () => ({ toast }) }));
 vi.mock("@/api/admin", () => ({ adminApi: { exportAll } }));
 vi.mock("@/js/download", () => ({ saveBlob }));
+vi.mock("@/composables/useConfirm", () => ({
+  useConfirm: () => ({ confirm }),
+}));
 
 import { ApiError } from "@/api/client";
 import AdminRecipes from "./AdminRecipes.vue";
@@ -47,26 +51,31 @@ describe("AdminRecipes: Löschen", () => {
     store.canDelete = () => true;
     store.deleteRecipe.mockResolvedValue({ status: "deleted" });
   });
-  afterEach(() => vi.unstubAllGlobals());
 
   it("fragt mit Rezeptname nach, löscht erst nach Bestätigung per ID", async () => {
-    const confirm = vi.fn<(message: string) => boolean>(() => false);
-    vi.stubGlobal("confirm", confirm);
+    confirm.mockResolvedValue(false);
     const w = render();
 
     await deleteButton(w, "Birnenkuchen").trigger("click");
+    await flushPromises();
     expect(confirm).toHaveBeenCalledWith(
-      'Rezept "Birnenkuchen" wirklich löschen?',
+      expect.objectContaining({
+        title: "Rezept „Birnenkuchen“ löschen?",
+        confirmLabel: "Löschen",
+        cancelLabel: "Behalten",
+        danger: true,
+      }),
     );
     expect(store.deleteRecipe).not.toHaveBeenCalled();
 
-    confirm.mockReturnValue(true);
+    confirm.mockResolvedValue(true);
     await deleteButton(w, "Birnenkuchen").trigger("click");
+    await flushPromises();
     expect(store.deleteRecipe).toHaveBeenCalledWith("r2");
   });
 
   it("meldet ein gescheitertes Löschen", async () => {
-    vi.stubGlobal("confirm", () => true);
+    confirm.mockResolvedValue(true);
     store.deleteRecipe.mockResolvedValue({
       status: "failed",
       error: new ApiError(403, ""),

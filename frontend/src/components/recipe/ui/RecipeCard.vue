@@ -9,7 +9,8 @@ import LocalStatusBadge from "@/components/recipe/ui/LocalStatusBadge.vue";
 import { recipeUrl, editUrl } from "@/js/slug";
 import { canFavorite } from "@/auth/role";
 import { useToast } from "@/composables/useToast";
-import { saveFailedMessage } from "@/js/appendFeedback";
+import { deleteConfirmOptions, saveFailedMessage } from "@/js/appendFeedback";
+import { useConfirm } from "@/composables/useConfirm";
 
 const props = defineProps<{
   recipe: Recipe;
@@ -28,6 +29,7 @@ const store = useRecipeStore();
 const { hasDraft } = useDraftIndex();
 const router = useRouter();
 const { toast } = useToast();
+const { confirm } = useConfirm();
 const newTag = ref("");
 const showTagEditor = ref(false);
 const fabMenuOpen = ref(false);
@@ -126,12 +128,8 @@ const editRecipe = () => {
   router.push(editUrl(props.recipe.recipe_uuid, props.recipe.recipe_name));
 };
 
-const deleteRecipe = () => {
-  if (
-    confirm(
-      `Möchten Sie das Rezept "${props.recipe.recipe_name}" wirklich löschen?`,
-    )
-  ) {
+const deleteRecipe = async () => {
+  if (await confirm(deleteConfirmOptions(props.recipe.recipe_name))) {
     emit("delete");
   }
 };

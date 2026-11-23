@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 import { reactive, ref } from "vue";
 
 const store = vi.hoisted(() => ({
@@ -12,6 +12,10 @@ const pending = vi.hoisted(() => ({ count: null as { value: number } | null }));
 vi.mock("@/store/recipeStore", () => ({ useRecipeStore: () => store }));
 vi.mock("vue-router", () => ({ useRouter: () => ({ push }) }));
 vi.mock("@/auth/oidc", () => ({ logout: vi.fn() }));
+const confirm = vi.hoisted(() => vi.fn());
+vi.mock("@/composables/useConfirm", () => ({
+  useConfirm: () => ({ confirm }),
+}));
 vi.mock("@/auth/role", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/auth/role")>()),
   readStoredProfile: vi.fn(),
@@ -22,6 +26,7 @@ vi.mock("@/composables/usePendingUsers", () => ({
 }));
 
 import { readStoredProfile, refreshRoleOnce } from "@/auth/role";
+import { logout } from "@/auth/oidc";
 import ProfileView from "./ProfileView.vue";
 
 function render(role: string, count = 0) {
@@ -102,6 +107,31 @@ describe("ProfileView", () => {
     const w = render("admin", 0);
     expect(w.find(".admin-link").exists()).toBe(true);
     expect(w.find(".pending-badge").exists()).toBe(false);
+    w.unmount();
+  });
+
+  it("Abmelden: Abbrechen meldet nicht ab, Bestätigen schon", async () => {
+    const w = render("editor");
+    const button = w
+      .findAll("button")
+      .find((b) => b.text().includes("Abmelden"))!;
+
+    confirm.mockResolvedValue(false);
+    await button.trigger("click");
+    await flushPromises();
+    expect(confirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Abmelden?",
+        confirmLabel: "Abmelden",
+        cancelLabel: "Angemeldet bleiben",
+      }),
+    );
+    expect(logout).not.toHaveBeenCalled();
+
+    confirm.mockResolvedValue(true);
+    await button.trigger("click");
+    await flushPromises();
+    expect(logout).toHaveBeenCalledOnce();
     w.unmount();
   });
 });

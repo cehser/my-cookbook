@@ -5,7 +5,7 @@ import type { Recipe } from "@/types/recipe";
 import { canEdit } from "@/auth/role";
 import type { Settings } from "@/types/settings";
 
-const { store, push, toast, current } = vi.hoisted(() => ({
+const { store, push, toast, current, confirm } = vi.hoisted(() => ({
   store: {
     settings: {} as Settings,
     favorites: [] as string[],
@@ -19,6 +19,7 @@ const { store, push, toast, current } = vi.hoisted(() => ({
   },
   push: vi.fn(),
   toast: vi.fn(),
+  confirm: vi.fn(),
   current: {
     recipe_uuid: "r1",
     recipe_name: "Apfelkuchen",
@@ -44,16 +45,20 @@ vi.mock("@/composables/useRecipeHelper", () => ({
   }),
 }));
 vi.mock("vue-router", () => ({ useRouter: () => ({ push, back: vi.fn() }) }));
+vi.mock("@/composables/useConfirm", () => ({
+  useConfirm: () => ({ confirm }),
+}));
 
 import { ApiError } from "@/api/client";
 import RecipeView from "./Recipe.vue";
 
-function render(settings: Settings, canDelete = false) {
+function render(settings: Settings, canDelete = false, attach = false) {
   store.settings = settings;
   store.canEdit = canEdit(settings.role);
   store.canDelete = () => canDelete;
   return mount(RecipeView, {
     props: { id: "r1" },
+    attachTo: attach ? document.body : undefined,
     global: {
       stubs: {
         RecipeDisplay: { template: "<div />" },
@@ -76,9 +81,8 @@ async function openMenu(w: ReturnType<typeof render>) {
 describe("Recipe: Stern und Löschen", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubGlobal("confirm", () => true);
+    confirm.mockResolvedValue(true);
   });
-  afterEach(() => vi.unstubAllGlobals());
 
   it("readonly: Stern ja, Menü mit „Bildschirm anlassen“ ohne Bearbeiten", async () => {
     const w = render({ role: "readonly" });
@@ -147,8 +151,70 @@ describe("Recipe: Stern und Löschen", () => {
     expect(push).toHaveBeenCalledWith("/");
     expect(toast).not.toHaveBeenCalled();
   });
+
+  it("Löschen abgebrochen: Rückfrage mit Namen, nichts gelöscht", async () => {
+    confirm.mockResolvedValue(false);
+    const w = render({ role: "editor" }, true);
+    await openMenu(w);
+    await button(w, "Löschen")!.trigger("click");
+    await flushPromises();
+
+    expect(confirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Rezept „Apfelkuchen“ löschen?",
+        confirmLabel: "Löschen",
+        cancelLabel: "Behalten",
+        danger: true,
+      }),
+    );
+    expect(store.deleteRecipe).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+  });
 });
 
+describe("Recipe: ⋮-Menü mit Tastatur", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const key = (el: Element, k: string) =>
+    el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+
+  it("Menü-Semantik, Pfeiltasten, Escape gibt den Fokus zurück", async () => {
+    const w = render({ role: "editor" }, false, true);
+    const toggle = w.find("button[title='Menü']");
+    expect(toggle.attributes("aria-haspopup")).toBe("menu");
+    expect(toggle.attributes("aria-expanded")).toBe("false");
+
+    (toggle.element as HTMLElement).focus();
+    await toggle.trigger("click");
+    await flushPromises();
+    expect(toggle.attributes("aria-expanded")).toBe("true");
+    const menu = w.find("[role=menu]");
+    expect(toggle.attributes("aria-controls")).toBe(menu.attributes("id"));
+    expect(document.activeElement?.textContent).toContain("Bearbeiten");
+
+    key(document.activeElement!, "ArrowDown");
+    expect(document.activeElement?.textContent).toContain("Duplizieren");
+    key(document.activeElement!, "ArrowUp");
+    key(document.activeElement!, "ArrowUp");
+    // vom ersten Eintrag ans Ende; der Hinweis ohne Wake-Lock zählt nicht
+    expect(document.activeElement?.textContent).toContain("exportieren");
+
+    key(document.activeElement!, "Escape");
+    await flushPromises();
+    expect(w.find("[role=menu]").exists()).toBe(false);
+    expect(document.activeElement).toBe(toggle.element);
+    w.unmount();
+  });
+
+  it("ein Eintrag schließt das Menü", async () => {
+    const w = render({ role: "editor" });
+    await openMenu(w);
+    await button(w, "Bearbeiten")!.trigger("click");
+    expect(push).toHaveBeenCalled();
+    expect(w.find("[role=menu]").exists()).toBe(false);
+    w.unmount();
+  });
+});
 describe("Recipe: Kennzeichnung und Listenzeile", () => {
   beforeEach(() => vi.clearAllMocks());
   afterEach(() => {
