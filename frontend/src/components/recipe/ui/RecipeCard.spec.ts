@@ -42,7 +42,10 @@ const recipe = {
   tags: ["Herbst"],
 } as unknown as Recipe;
 
-const other = { recipe_uuid: "r2", tags: ["Kuchen"] } as unknown as Recipe;
+const other = {
+  recipe_uuid: "r2",
+  tags: ["Kuchen", "Pasta"],
+} as unknown as Recipe;
 
 let mounted: ReturnType<typeof mount> | null = null;
 
@@ -231,6 +234,26 @@ describe("RecipeCard", () => {
     await flushPromises();
     expect(store.setRecipeTags).toHaveBeenCalledTimes(2);
     expect(store.setRecipeTags).toHaveBeenLastCalledWith("r1", ["Kuchen"]);
+  });
+
+  it("setRecipeTags wirft: Meldung, alte Tags, nächste Änderung speichert wieder", async () => {
+    store.setRecipeTags
+      .mockRejectedValueOnce(new Error("kaputt"))
+      .mockResolvedValue({ status: "saved" });
+    const w = render({ role: "editor" });
+    await openTags(w);
+
+    await option("Kuchen").trigger("click");
+    await flushPromises();
+    expect(toast).toHaveBeenCalledWith(expect.any(String), "danger");
+    expect(shownChips(w)).toEqual(["Herbst"]);
+
+    await option("Pasta").trigger("click");
+    expect(store.setRecipeTags).toHaveBeenCalledTimes(2);
+    expect(store.setRecipeTags).toHaveBeenLastCalledWith("r1", [
+      "Herbst",
+      "Pasta",
+    ]);
   });
 
   it("Tags eines vorgemerkten Rezepts: lokal gespeichert, keine Fehlermeldung", async () => {

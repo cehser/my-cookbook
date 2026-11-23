@@ -129,16 +129,27 @@ async function saveTags(next: string[]) {
   }
   saving = true;
   let target: string[] | null = next;
-  while (target) {
-    queued = null;
-    const result = await store.setRecipeTags(props.recipe.recipe_uuid, target);
-    if (result.status === "failed") {
-      toast(saveFailedMessage(result.error), "danger");
+  try {
+    while (target) {
+      queued = null;
+      let result;
+      try {
+        result = await store.setRecipeTags(props.recipe.recipe_uuid, target);
+      } catch (e) {
+        // Unerwarteter Fehler (nicht als `failed` gemeldet): wie gescheitert
+        result = { status: "failed" as const, error: e };
+      }
+      if (result.status === "failed") {
+        toast(saveFailedMessage(result.error), "danger");
+      }
+      target = queued;
     }
-    target = queued;
+  } finally {
+    // Nie hängen bleiben: nächste Änderung startet wieder einen PUT
+    saving = false;
+    queued = null;
+    shownTags.value = null;
   }
-  saving = false;
-  shownTags.value = null;
 }
 
 const selectedTags = computed({
