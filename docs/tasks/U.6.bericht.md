@@ -1,6 +1,6 @@
 # Bericht U.6: Editor – Zeilen
 
-> Branch `U.6-editor-zeilen` · Basis `2052ab8` (HEAD-Start `7f93983`, nur `docs(roadmap)` dazwischen) · Stand siehe letzter Commit · 2026-11-23 · Dauer: 20:42 – 21:08 (26 min) + Nacharbeit 1: 21:12 – 21:31 (19 min), davon Warten an Checkpoints 0 min · Status: fertig
+> Branch `U.6-editor-zeilen` · Basis `2052ab8` (HEAD-Start `7f93983`, nur `docs(roadmap)` dazwischen) · Stand siehe letzter Commit · 2026-11-23 · Dauer: 20:42 – 21:08 (26 min) + Nacharbeit 1: 21:12 – 21:24 (12 min), davon Warten an Checkpoints 0 min · Status: fertig
 
 ## Ergebnis
 Zutaten stehen als eine Zeile `Menge | Einheit | Name | ⋯`. „Weiter“ führt durch die Felder bis in die nächste Zeile, am Listenende entsteht eine neue. Mengen nehmen Komma, Punkt und Brüche, leer heißt `null`, Unlesbares wird rot mit Hinweis. Notiz, Verarbeitung (`processing`, jetzt im Editor änderbar), Nach oben/unten, In Abschnitt … und Löschen liegen im ⋯-Menü. Löschen wirkt sofort und bietet 5 s „Rückgängig“. In den Zeilen gibt es keine Papierkörbe mehr. Leere Zeilen fallen beim Speichern weg, danach meldet der Editor „Gespeichert“. Wird ein Rezept ganz leer, kommt der Hinweis statt eines 422.
