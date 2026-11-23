@@ -8,6 +8,7 @@ import {
 const base: EditStatusInput = {
   saving: false,
   dirty: false,
+  imagePending: false,
   draftState: "none",
   local: false,
 };
@@ -25,6 +26,14 @@ describe("editStatus", () => {
     [{ draftState: "saved" }, "Gespeichert"],
     // geändert hat Vorrang vor „nur auf diesem Gerät“
     [{ dirty: true, local: true }, "Nicht gespeichert"],
+    // Foto gewählt: nie im Entwurf, auch wenn der Rest gesichert ist
+    [{ imagePending: true }, "Nicht gespeichert"],
+    [{ imagePending: true, local: true }, "Nicht gespeichert"],
+    [
+      { dirty: true, draftState: "saved", imagePending: true },
+      "Nicht gespeichert",
+    ],
+    [{ imagePending: true, saving: true }, "Speichert …"],
   ])("%o → „%s“", (over, text) => {
     expect(EDIT_STATUS_TEXT[editStatus({ ...base, ...over })]).toBe(text);
   });

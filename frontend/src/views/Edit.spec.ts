@@ -122,6 +122,17 @@ async function editAndSave(w: VueWrapper) {
   await flushPromises();
 }
 
+/** Foto im Bildbereich wählen (verstecktes Datei-Feld) */
+async function chooseImage(w: VueWrapper) {
+  const input = w.find("[data-testid=image-input]");
+  Object.defineProperty(input.element, "files", {
+    value: [new File(["x"], "foto.jpg", { type: "image/jpeg" })],
+    configurable: true,
+  });
+  await input.trigger("change");
+  await flushPromises();
+}
+
 const saveButton = (w: VueWrapper) => w.find(".edit-save");
 const statusText = (w: VueWrapper) =>
   w.find("[data-testid=edit-status]").text();
@@ -138,6 +149,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   wrappers.splice(0).forEach((w) => w.unmount());
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -373,14 +386,82 @@ describe("Edit: Verlassen", () => {
     expect(draft()?.recipe.recipe_name).toBe("Birnenkuchen");
   });
 
-  it("Als Entwurf behalten: verlässt, Entwurf liegt vor", async () => {
+  it("Als Entwurf behalten: sichert sofort (nicht erst beim Abbau) und verlässt", async () => {
     choose.mockResolvedValue("keep");
     const w = await render();
     await edit(w);
     expect(await leave.guard!()).toBe(true);
-    w.unmount();
     expect(draft()?.recipe.recipe_name).toBe("Birnenkuchen");
     expect(store.setRecipe).not.toHaveBeenCalled();
+  });
+
+  it("Als Entwurf behalten scheitert (setItem): bleibt im Editor, meldet es", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const real = localStorage;
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => real.getItem(k),
+      removeItem: (k: string) => real.removeItem(k),
+      setItem: () => {
+        throw new DOMException("voll", "QuotaExceededError");
+      },
+    });
+    choose.mockResolvedValue("keep");
+    const w = await render();
+    await edit(w);
+    expect(await leave.guard!()).toBe(false);
+    expect(toast).toHaveBeenCalledWith(
+      expect.stringContaining("Entwurf nicht gesichert"),
+      "danger",
+    );
+    expect(vmOf(w).current_recipe.recipe_name).toBe("Birnenkuchen");
+    expect(statusText(w)).toBe("Nicht gespeichert");
+  });
+
+  it("Entwurf geöffnet und behalten: Zeitpunkt bleibt", async () => {
+    const stored = {
+      savedAt: "2026-11-16T08:00:00Z",
+      recipe: { ...ORIGINAL, recipe_name: "Montag" },
+    };
+    localStorage.setItem("draft:r1", JSON.stringify(stored));
+    choose.mockResolvedValue("keep");
+    const w = await render();
+    expect(await leave.guard!()).toBe(true);
+    w.unmount();
+    expect(draft()).toEqual(stored);
+  });
+
+  it("nur Foto gewählt: kein „Als Entwurf behalten“, ehrlicher Hinweis, Status nicht gesichert", async () => {
+    choose.mockResolvedValue(null);
+    const w = await render();
+    await chooseImage(w);
+    expect(statusText(w)).toBe("Nicht gespeichert");
+
+    expect(await leave.guard!()).toBe(false);
+    const opts = choose.mock.calls[0]![0] as {
+      text?: string;
+      actions: { key: string }[];
+    };
+    expect(opts.actions.map((a) => a.key)).toEqual(["save", "discard"]);
+    expect(opts.text).toBe("Die Änderung am Foto gilt nur mit Speichern.");
+  });
+
+  it("Foto und Text geändert: Entwurf möglich, Hinweis aufs Foto, Status nie „Entwurf gesichert“", async () => {
+    vi.useFakeTimers();
+    choose.mockResolvedValue(null);
+    const w = await render();
+    await chooseImage(w);
+    await edit(w);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(draft()).not.toBeNull();
+    expect(statusText(w)).toBe("Nicht gespeichert");
+
+    await leave.guard!();
+    const opts = choose.mock.calls[0]![0] as {
+      text?: string;
+      actions: { key: string }[];
+    };
+    expect(opts.actions.map((a) => a.key)).toEqual(["save", "keep", "discard"]);
+    expect(opts.text).toContain("bleibt nicht im Entwurf");
   });
 
   it("Verwerfen: verlässt ohne Entwurf", async () => {

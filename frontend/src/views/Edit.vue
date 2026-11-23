@@ -21,7 +21,7 @@ import RecipeDisplay from "@/components/recipe/display/RecipeDisplay.vue";
 import SourceImages from "@/components/recipe/display/SourceImages.vue";
 import { useRecipeHelper } from "@/composables/useRecipeHelper";
 import { useToast } from "@/composables/useToast";
-import { useConfirm } from "@/composables/useConfirm";
+import { useConfirm, type SheetAction } from "@/composables/useConfirm";
 import { useDraft, type DraftEntry } from "@/composables/useDraft";
 import { useEditHistory } from "@/composables/useEditHistory";
 import { useSectionEditor } from "@/composables/useSectionEditor";
@@ -105,7 +105,10 @@ const {
   discardDraft,
   peekDraft,
   putDraft,
+  flushDraft,
 } = useDraft(idRef, current_recipe, isDirty);
+const DRAFT_FAILED_TEXT =
+  "Entwurf nicht gesichert: Speicher auf diesem Gerät nicht verfügbar. Bitte speichern oder weiter bearbeiten.";
 
 // Banner bis zur ersten Änderung bzw. bis zum Schließen (Konzept 4.4)
 const bannerFor = ref<string | null>(null);
@@ -135,7 +138,8 @@ const { undo, redo, canUndo, canRedo, reset } = useEditHistory(
 const status = computed(() =>
   editStatus({
     saving: saving.value,
-    dirty: hasChanges.value,
+    dirty: isDirty.value,
+    imagePending: !!file.value || delete_image.value,
     draftState: draftState.value,
     local:
       !!current_recipe.value?.recipe_uuid &&
@@ -262,26 +266,47 @@ function discardFromBanner() {
 }
 
 // --- Verlassen (D10): Sheet bei Änderungen, für alle Wege über den Router ---
-onBeforeRouteLeave(async () => {
+// Eine Rückfrage für alle Navigationen, die währenddessen eintreffen
+// (mehrfaches Zurück, Doppeltipp auf Schließen): Der Router verwirft die
+// früheren, die zuletzt gewünschte folgt der Antwort.
+let leaving: Promise<boolean> | null = null;
+onBeforeRouteLeave(() => {
   if (!hasChanges.value || notLoadable.value) return true;
+  leaving ??= askLeave().finally(() => (leaving = null));
+  return leaving;
+});
+
+async function askLeave(): Promise<boolean> {
   const name = current_recipe.value?.recipe_name?.trim();
+  const imagePending = !!file.value || delete_image.value;
+  // „Als Entwurf behalten“ nur, wenn etwas in den Entwurf geht; ein Foto nie
+  const actions: SheetAction[] = [
+    { key: "save", label: "Speichern", variant: "primary" },
+  ];
+  if (isDirty.value) {
+    actions.push({ key: "keep", label: "Als Entwurf behalten" });
+  }
+  actions.push({ key: "discard", label: "Verwerfen", variant: "danger" });
   const choice = await choose({
     title: name
       ? `Änderungen an „${name}“ speichern?`
       : "Änderungen speichern?",
-    actions: [
-      { key: "save", label: "Speichern", variant: "primary" },
-      { key: "keep", label: "Als Entwurf behalten" },
-      { key: "discard", label: "Verwerfen", variant: "danger" },
-    ],
+    text: !imagePending
+      ? undefined
+      : isDirty.value
+        ? "Die Änderung am Foto bleibt nicht im Entwurf, sie gilt nur mit Speichern."
+        : "Die Änderung am Foto gilt nur mit Speichern.",
+    actions,
     cancelLabel: "Weiter bearbeiten",
   });
   switch (choice) {
     case "save":
       return await saveRecipe();
     case "keep":
-      // Entwurf schreibt useDraft beim Abbau der Seite
-      return true;
+      // Sofort sichern: Scheitert es, bleibt der Editor offen
+      if (flushDraft()) return true;
+      toast(DRAFT_FAILED_TEXT, "danger");
+      return false;
     case "discard":
       resetToSaved();
       discardDraft();
@@ -289,8 +314,7 @@ onBeforeRouteLeave(async () => {
     default:
       return false;
   }
-});
-
+}
 // --- DnD: Section reorder ---
 const sectionContainerRef = ref<HTMLElement>();
 let sectionSortable: Sortable | null = null;

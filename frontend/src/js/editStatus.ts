@@ -9,8 +9,10 @@ export type EditStatusKey = "saving" | "local" | "saved" | "draft" | "unsaved";
 export interface EditStatusInput {
   /** Speichern läuft (zwischen Klick und `SaveResult`) */
   saving: boolean;
-  /** Editor weicht vom gespeicherten Stand ab (inkl. Bildwahl) */
+  /** Rezept weicht vom gespeicherten Stand ab (das, was in den Entwurf geht) */
   dirty: boolean;
+  /** Foto gewählt bzw. zum Entfernen vorgemerkt: geht nur mit Speichern, nie in den Entwurf */
+  imagePending: boolean;
   draftState: DraftState;
   /** Rezept ist vorgemerkt bzw. abgelehnt: nur auf diesem Gerät (`store.localStatus`) */
   local: boolean;
@@ -26,6 +28,8 @@ export const EDIT_STATUS_TEXT: Record<EditStatusKey, string> = {
 
 export function editStatus(input: EditStatusInput): EditStatusKey {
   if (input.saving) return "saving";
+  // Ein Foto liegt nie im Entwurf: „Entwurf gesichert“ wäre gelogen
+  if (input.imagePending) return "unsaved";
   if (!input.dirty) return input.local ? "local" : "saved";
   return input.draftState === "saved" ? "draft" : "unsaved";
 }
