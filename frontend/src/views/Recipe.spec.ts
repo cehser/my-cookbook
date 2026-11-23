@@ -138,12 +138,22 @@ describe("Recipe: Stern und Löschen", () => {
     expect(button(w, "Löschen")).toBeUndefined();
   });
 
-  it("Löschen ohne Rückfrage: erst zur Übersicht, dort Toast mit Rückgängig", async () => {
-    store.scheduleDelete.mockResolvedValue({ status: "deleted" });
+  /** Löschen über das Menü; liefert die Optionen des Lösch-Toasts. */
+  async function deleteViaMenu() {
+    store.scheduleDelete.mockResolvedValue({
+      status: "scheduled",
+      dueAt: Date.now() + 5000,
+    });
     const w = render({ role: "admin" }, true);
     await openMenu(w);
     await button(w, "Löschen")!.trigger("click");
     await flushPromises();
+    const call = toast.mock.calls.find(([text]) => text === "Rezept gelöscht.");
+    return call?.[2];
+  }
+
+  it("Löschen ohne Rückfrage: erst zur Übersicht, dort Toast mit Rückgängig bis zur Frist", async () => {
+    const options = await deleteViaMenu();
 
     expect(push).toHaveBeenCalledWith("/");
     expect(store.scheduleDelete).toHaveBeenCalledWith("r1");
@@ -151,14 +161,43 @@ describe("Recipe: Stern und Löschen", () => {
     expect(push.mock.invocationCallOrder[0]).toBeLessThan(
       store.scheduleDelete.mock.invocationCallOrder[0],
     );
-    expect(toast).toHaveBeenCalledWith("Rezept gelöscht.", "info", {
+    expect(options).toEqual({
+      durationMs: expect.any(Number),
+      noHoverPause: true,
       action: expect.objectContaining({ label: "Rückgängig" }),
     });
-    const [, , options] = toast.mock.calls[0];
+    // Toast endet mit der Frist, nicht später
+    expect(options.durationMs).toBeGreaterThan(4900);
+    expect(options.durationMs).toBeLessThanOrEqual(5000);
+
+    store.undoDelete.mockResolvedValue("undone");
     options.action.onClick();
+    await flushPromises();
     expect(store.undoDelete).toHaveBeenCalledWith("r1");
+    expect(toast).toHaveBeenCalledOnce();
   });
 
+  it("Rückgängig zu spät: Meldung statt stillem Scheitern", async () => {
+    const options = await deleteViaMenu();
+    store.undoDelete.mockResolvedValue("too-late");
+    options.action.onClick();
+    await flushPromises();
+    expect(toast).toHaveBeenLastCalledWith(
+      "Zu spät – Rezept ist gelöscht.",
+      "warning",
+    );
+  });
+
+  it("Rückgängig nicht speicherbar: Fehlermeldung", async () => {
+    const options = await deleteViaMenu();
+    store.undoDelete.mockResolvedValue("failed");
+    options.action.onClick();
+    await flushPromises();
+    expect(toast).toHaveBeenLastCalledWith(
+      "Rückgängig nicht möglich (Speicher auf diesem Gerät): Rezept wird gelöscht.",
+      "danger",
+    );
+  });
   it("Löschen gescheitert: Meldung", async () => {
     store.scheduleDelete.mockResolvedValue({
       status: "failed",
