@@ -86,7 +86,7 @@ async function shift(id: number, index: number, delta: -1 | 1) {
       <div class="page-actions">
         <BButton
           size="sm"
-          variant="light"
+          variant="outline-secondary"
           class="page-prev"
           :disabled="disabled || index === 0"
           :aria-label="`Seite ${index + 1} nach vorn`"
@@ -106,7 +106,7 @@ async function shift(id: number, index: number, delta: -1 | 1) {
         </BButton>
         <BButton
           size="sm"
-          variant="light"
+          variant="outline-secondary"
           class="page-next"
           :disabled="disabled || index === pages.length - 1"
           :aria-label="`Seite ${index + 1} nach hinten`"
