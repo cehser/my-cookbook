@@ -1,6 +1,6 @@
 # Bericht U.5: Editor – Rahmen und Kopf
 
-> Branch `U.5-editor-rahmen-und-kopf` · Basis `d8f994a` (+ `main@e851670` hereingeholt, W.47) · Stand siehe letzter Commit · 2026-11-23 · Dauer: 16:35 – 17:20 (45 min, davon Warten an Checkpoints 0 min) · Status: fertig
+> Branch `U.5-editor-rahmen-und-kopf` · Basis `d8f994a` (+ `main@e851670` hereingeholt, W.47) · Stand siehe letzter Commit · 2026-11-23 · Dauer: 16:35 – 17:20 (45 min) + Nacharbeit 1: 17:23 – 17:34 (11 min), davon Warten an Checkpoints 0 min · Status: fertig
 
 ## Ergebnis
 Der Editor hat eine Kopfleiste `Schließen · Status · ↶ ↷ ⋮ · Speichern` mit Speicherstand in Worten (`aria-live`), ein Entwurf-Banner mit Zeitpunkt und „Verwerfen“ samt Rückgängig-Toast und ein Verlassen-Sheet (Speichern / Als Entwurf behalten / Verwerfen / Weiter bearbeiten) für alle Router-Wege. Tags lassen sich im Editor über Chips und das neue `TagPicker`-Sheet bearbeiten; „Ergibt“ nimmt Komma, Punkt und Brüche. Die Seite folgt Skizze 5.6, „Weitere Angaben“ steht zugeklappt am Ende. `Edit.vue` ist von 710 auf 494 Zeilen geschrumpft.
@@ -46,7 +46,24 @@ Der Editor hat eine Kopfleiste `Schließen · Status · ↶ ↷ ⋮ · Speichern
 - keine
 
 ## Nacharbeit
-- keine
+- Runde 1, Befund 1 (Entwurf bekam beim Öffnen einen neuen Zeitstempel) → `b663570`: `useDraft` merkt sich den gesicherten Stand (`storedJson`) und schreibt nur bei echtem Unterschied, auch beim Abbau, bei `beforeunload` und nach zurückgenommener Änderung. Neu `flushDraft`. Tests in `useDraft.spec.ts` und `Edit.spec.ts` („Entwurf geöffnet und behalten: Zeitpunkt bleibt“).
+- Runde 1, Befund 2 („Als Entwurf behalten“ konnte still verlieren; nur Foto) → `670cac3`:
+  - Der Guard sichert sofort per `flushDraft`; scheitert `setItem`, bleibt der Editor offen und meldet „Entwurf nicht gesichert …“.
+  - Die Option gibt es nur bei geändertem Rezept. Ist ein Foto gewählt oder zum Entfernen vorgemerkt, sagt der Sheet-Text, dass das nur mit Speichern gilt.
+  - Der Status meldet mit offener Foto-Änderung immer „Nicht gespeichert“ (`editStatus` mit `imagePending`).
+  - Tests in `Edit.spec.ts` und `editStatus.spec.ts`.
+- Runde 1, Befund 3 (mehrfaches Zurück bei offenem Sheet) → `670cac3` (Code, im selben Edit-Commit wie Befund 2) und `4689a24` (Tests):
+  - Alle Navigationen während des offenen Sheets teilen sich eine Rückfrage (`leaving`). Der Router verwirft die früheren, die zuletzt gewünschte folgt der Antwort.
+  - Drei Fälle mit echtem Router in `EditLeave.spec.ts`: zweites `push` mit Verwerfen bzw. Speichern, zweimal Zurück mit Weiter bearbeiten bzw. Verwerfen.
+  - Gegenprobe ohne den Fix: alle drei scheitern.
+- Rule nachgezogen → `7d834c4`
+- Verifikation nach der Nacharbeit:
+  - `lint:check` 0 Probleme (11,2 s)
+  - `typecheck` grün (9,0 s)
+  - `test` 53 Dateien, 603 Tests grün (Vitest 7,8 s)
+  - `build` grün (40,8 s)
+  - Gesamtsuite mit `--sequence.shuffle --sequence.seed=42`: 603 grün
+- Nicht in dieser Runde: Konflikt mit U.4 in `scripts/shots/scenarios.ts` (laut Master nach dessen Merge)
 
 ## Abweichungen vom Auftrag
 - **Status-Zeile auf dem iPhone unter der Leiste** (< 576 px) statt zwischen den Knöpfen: Die ≈ 60–70 pt reichten in 13 px nicht ohne Wortbruch (Screenshot). Konzept 5.1 nennt das als Ausweg.
@@ -71,7 +88,7 @@ Der Editor hat eine Kopfleiste `Schließen · Status · ↶ ↷ ⋮ · Speichern
   3. Nr. 7: Kopfleiste auf 375 pt (iPhone SE/mini): passt die Zeile mit ↷ im ⋮, Status darunter lesbar
   4. Nr. 1 (für Ergibt): `inputmode="decimal"` liefert bei deutscher Region „,“
 - **Farbe „Speichern“/„Fertig“:** `btn-primary` ist Bootstrap-Blau, nicht die Akzentfarbe Olivgrün; gilt app-weit (auch `AppActionSheet`). Gehört zu X-02 (Farben) · XS–S · Sonnet
-- **„Als Entwurf behalten“ mit gewähltem Foto:** Die Bilddatei liegt nicht im Entwurf und geht beim Verlassen verloren (wie bisher). Hinweis im Sheet oder Speichern erzwingen wäre ein eigener Punkt, eher 7.1 · XS
+- **Foto im Entwurf:** Ein gewähltes Foto liegt weiterhin nicht im Entwurf. Das Sheet sagt das seit der Nacharbeit, sichert das Foto aber nicht. Fotos im Entwurf (z. B. in IndexedDB) wären ein eigener Punkt, eher mit 7.1 · S
 - **Tags an der Karte:** `RecipeCard.allTags` auf `collectTags` umstellen, wenn U.14 den `TagPicker` übernimmt (in U.14 enthalten)
 - **Merge-Hinweis:** U.6 und U.19 ändern ebenfalls `Edit.vue`; sie sollten auf diesem Stand aufsetzen.
 
