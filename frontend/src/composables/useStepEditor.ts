@@ -1,7 +1,6 @@
-import type { Ref } from "vue";
-import type { Recipe } from "@/types/recipe";
+import type { RecipeRef } from "@/composables/useUndoToast";
 
-export function useStepEditor(recipe: Ref<Recipe | null>) {
+export function useStepEditor(recipe: RecipeRef) {
   function addStep(section: string) {
     recipe.value?.steps.push({ step: "", section });
   }

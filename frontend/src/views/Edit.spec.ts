@@ -87,7 +87,8 @@ const ORIGINAL = {
   recipe_name: "Apfelkuchen",
   ingredients: [],
   steps: [],
-  sections: [],
+  // wie nach dem Laden (initRecipe, Regel 1): nie ohne Abschnitt
+  sections: [{ section: "" }],
 } as unknown as Recipe;
 
 const wrappers: { unmount: () => void }[] = [];
