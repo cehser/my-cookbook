@@ -1,0 +1,82 @@
+# Bericht U.5: Editor – Rahmen und Kopf
+
+> Branch `U.5-editor-rahmen-und-kopf` · Basis `d8f994a` (+ `main@e851670` hereingeholt, W.47) · Stand siehe letzter Commit · 2026-11-23 · Dauer: 16:35 – 17:20 (45 min, davon Warten an Checkpoints 0 min) · Status: fertig
+
+## Ergebnis
+Der Editor hat eine Kopfleiste `Schließen · Status · ↶ ↷ ⋮ · Speichern` mit Speicherstand in Worten (`aria-live`), ein Entwurf-Banner mit Zeitpunkt und „Verwerfen“ samt Rückgängig-Toast und ein Verlassen-Sheet (Speichern / Als Entwurf behalten / Verwerfen / Weiter bearbeiten) für alle Router-Wege. Tags lassen sich im Editor über Chips und das neue `TagPicker`-Sheet bearbeiten; „Ergibt“ nimmt Komma, Punkt und Brüche. Die Seite folgt Skizze 5.6, „Weitere Angaben“ steht zugeklappt am Ende. `Edit.vue` ist von 710 auf 494 Zeilen geschrumpft.
+
+## Commits
+- `c038ab9` feat(frontend): Mengen-Parser für Komma, Punkt und Brüche
+- `2e21c59` feat(frontend): Entwurf mit Zeitstempel und draftState
+- `0cc219d` feat(frontend): Toast mit Aktionsknopf für Rückgängig
+- `b9255fc` feat(frontend): Speicherstand des Editors als reine Funktion
+- `78e1b98` feat(frontend): TagPicker als Auswahl-Sheet
+- `443a240` feat(frontend): Ergibt ohne Angabe anlegen und leeren (enthält versehentlich auch das Löschen von `useUnsavedGuard.ts`, siehe Abweichungen)
+- `9c02b9c` feat(frontend): Editor-Rahmen mit Kopfleiste, Banner und Verlassen-Sheet
+- `b05f213` test(frontend): Screenshot-Szenarien für den Editor-Rahmen
+- `987e82d` chore(frontend): ESLint-Ausnahme für window.confirm entfernen
+- `2f84bcc` Merge branch 'main' (W.47)
+- `714a262` test(frontend): Editor-Specs mit resetAllMocks
+- `c921a90` fix(frontend): Status der Kopfleiste auf dem iPhone in eigener Zeile
+- `3aedd9a` docs(frontend): Screenshots Editor-Rahmen U.5
+- `eda4035` docs(frontend): Entwurf, Verlassen-Sheet und Abweichungen U.5 festhalten
+
+## Verifikation
+- `npm run lint:check` → 0 Probleme (13,1 s)
+- `npm run typecheck` → grün (11,7 s)
+- `npm test` → 53 Dateien, 589 Tests grün (22,4 s; Vitest-Dauer 18,5 s)
+- `npm run build` → grün (7,2 s)
+- Reihenfolge (Rule aus W.47): alle neuen bzw. geänderten Specs mit `--sequence.shuffle`, Seeds 3, 42, 1234 → je 124 Tests grün
+- Router-Fallstrick: `src/views/EditLeave.spec.ts` mit echtem Router und echtem `AppConfirmHost`: Sheet bleibt während des Leave-Guards offen, Verwerfen und Speichern setzen die Navigation ohne zweite Rückfrage fort, Weiter bearbeiten bleibt, ohne Änderungen keine Rückfrage
+- Sichtprüfung: Screenshots iPhone hell/dunkel unter `docs/plans/u5-editor/` (Editor oben, Entwurf-Banner, Verlassen-Sheet, Tag-Sheet, Weitere Angaben zu/offen). Daraus Befund „Status bricht mitten im Wort“ → behoben in `c921a90`. In den Ganzseitenbildern „Weitere Angaben offen“ steht die `sticky`-Kopfleiste mitten im Bild (Aufnahme nach Klick mit Scroll), kein Fehler der Seite.
+- Prüfzeit: ~2 min für die Schlussverifikation; größter Posten: Tests
+- Tests: +89 neu bzw. umgebaut (quantity 34, editStatus 9, tags 8, TagPicker 8, useDraft +7, useToast +1, useRecipeHelper +2, Edit.spec 8 → 24, EditLeave 4); Suite vor U.5 nicht gemessen, nachher 18,5 s; langsamste: `useToast.spec.ts > zeigt die Meldung an …` 0,44 s, `router/index.spec.ts > vite:preloadError …` 0,30 s, `EditLeave.spec.ts > ohne Änderungen …` 0,29 s
+- Prüfskripte: Screenshot-Szenarien wiederholbar in `frontend/scripts/shots/scenarios.ts` (`edit-*`)
+
+## Struktur und Doku
+- Neue Module: `js/quantity.ts`, `js/editStatus.ts`, `js/tags.ts`, `components/common/TagPicker.vue`, `components/edit/{EditHeader,DraftBanner,EditTags,EditImage,YieldsField,MoreDetails}.vue`. `Edit.vue` 710 → 494 Zeilen. Kein bewusstes Duplikat: `collectTags` ersetzt `allTags` in `RecipeCard.vue` noch nicht (Karte nicht umbauen, U.14).
+- `useToast` kann jetzt einen Aktionsknopf (`{ action }`), nutzbar für U.6 (Zeile gelöscht · Rückgängig) und U.18.
+- `useRecipeHelper.setYieldsValue` nimmt `null` und legt fehlende Angaben an.
+- Rules: nachgetragen in `.claude/rules/frontend.md` (Absatz „Entwurf und Verlassen im Editor“, Toast-Aktion, ESLint-Ausnahme entfallen, Leave-Guard-Hinweis). Konzept 8.1: „U.5 umgesetzt“ mit Abweichungen.
+
+## Mitgenommen
+- nichts
+
+## Rückfragen
+- keine
+
+## Nacharbeit
+- keine
+
+## Abweichungen vom Auftrag
+- **Status-Zeile auf dem iPhone unter der Leiste** (< 576 px) statt zwischen den Knöpfen: Die ≈ 60–70 pt reichten in 13 px nicht ohne Wortbruch (Screenshot). Konzept 5.1 nennt das als Ausweg.
+- **„Nur auf diesem Gerät“** aus `store.localStatus(uuid)` statt aus dem letzten `SaveResult`: zeigt den Zustand auch beim Öffnen eines vorgemerkten Rezepts.
+- **↷ ins ⋮** fest ab ≤ 380 px Breite (`useMediaQuery`), nicht erst bei Platzmangel gemessen.
+- **Ergibt leer** entfernt `yields`, statt `null` als Wert zu speichern (Backend `YieldEntry.value` ist eine Zahl, `null` wäre 422 bzw. ungültig). 0 wird als ungültig markiert.
+- **Banner** hat zusätzlich ✕ (Konzept 4.4: „bis P4 etwas ändert oder ihn schließt“).
+- **Verwerfen im Banner leert den Verlauf nicht**: ↶ holt den Entwurfsstand zurück (wie Rückgängig im Toast). Dokumentiert in Rule und Konzept.
+- **Commit-Schnitt:** Das `git rm` von `useUnsavedGuard.ts` war gestaged und landete in `443a240` (Ergibt) statt in einem eigenen Commit; die ESLint-Ausnahme ist separat in `987e82d`. Ohne interaktives Rebase nicht sauber zu trennen; inhaltlich korrekt.
+
+## Nachgetragen in Specs/Plänen
+- `docs/plans/konzept-editor.md` 8.1: U.5 umgesetzt, Abweichungen
+- `.claude/rules/frontend.md`: Entwurf und Verlassen im Editor
+
+## Befunde für andere Projekte
+- keine
+
+## Offen und Folgepunkte
+- **Geräteprüfung (Konzept 9) für deine Sichtprüfung, nur am iPhone möglich:**
+  1. Nr. 5: Wischen zurück vom linken Rand in der Standalone-PWA löst `onBeforeRouteLeave` aus, das Verlassen-Sheet erscheint, die Seite bleibt
+  2. Nr. 6: Tag-Sheet mit eingeblendeter Tastatur: Suchfeld bleibt sichtbar
+  3. Nr. 7: Kopfleiste auf 375 pt (iPhone SE/mini): passt die Zeile mit ↷ im ⋮, Status darunter lesbar
+  4. Nr. 1 (für Ergibt): `inputmode="decimal"` liefert bei deutscher Region „,“
+- **Farbe „Speichern“/„Fertig“:** `btn-primary` ist Bootstrap-Blau, nicht die Akzentfarbe Olivgrün; gilt app-weit (auch `AppActionSheet`). Gehört zu X-02 (Farben) · XS–S · Sonnet
+- **„Als Entwurf behalten“ mit gewähltem Foto:** Die Bilddatei liegt nicht im Entwurf und geht beim Verlassen verloren (wie bisher). Hinweis im Sheet oder Speichern erzwingen wäre ein eigener Punkt, eher 7.1 · XS
+- **Tags an der Karte:** `RecipeCard.allTags` auf `collectTags` umstellen, wenn U.14 den `TagPicker` übernimmt (in U.14 enthalten)
+- **Merge-Hinweis:** U.6 und U.19 ändern ebenfalls `Edit.vue`; sie sollten auf diesem Stand aufsetzen.
+
+## Status je Roadmap-Punkt
+- `U.5` fertig (Geräteprüfungen Konzept 9 Nr. 5–7 offen für Sichtprüfung)
+
+## Vorschlag Roadmap-Zeilen
+`- [x] U.5 Editor: Rahmen und Kopf (Kopfleiste mit Status, Verlassen-Sheet, Entwurf-Banner, TagPicker, Ergibt-Parser, Weitere Angaben; E-01, E-02, E-04 Portionen, E-07–E-10) · 2026-11-23 · <merge-sha>`
