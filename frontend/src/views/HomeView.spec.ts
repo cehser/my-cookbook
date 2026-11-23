@@ -68,11 +68,20 @@ describe("HomeView: FAB nach Rolle", () => {
     w.unmount();
   });
 
-  it("FAB ohne YAML-Import", async () => {
+  it("FAB ohne YAML-Import und ohne „Beispiel“ (H-04)", async () => {
     const w = render("admin");
     await w.find(".fab-button").trigger("click");
     const items = w.findAll(".fab-menu-item").map((b) => b.text());
-    expect(items).toEqual(["Neues Rezept", "KI-Import", "Beispiel"]);
+    expect(items).toEqual(["Neues Rezept", "KI-Import"]);
+    w.unmount();
+  });
+
+  it.each([
+    ["editor", true],
+    ["readonly", false],
+  ])("%s → Platz für das FAB unter dem Raster: %s", (role, space) => {
+    const w = render(role);
+    expect(w.find("#home-view").classes("with-fab")).toBe(space);
     w.unmount();
   });
 });

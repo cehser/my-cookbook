@@ -19,10 +19,7 @@ import RecipeCard from "@/components/recipe/ui/RecipeCard.vue";
 import RecipeGrid from "@/components/recipe/ui/RecipeGrid.vue";
 import AIRecipeImport from "@/components/features/AIRecipeImport.vue";
 import AppSheet from "@/components/common/AppSheet.vue";
-import {
-  loadNewRecipe as createNewRecipe,
-  loadSample as createSampleRecipe,
-} from "@/js/recipes";
+import { loadNewRecipe as createNewRecipe } from "@/js/recipes";
 import { editUrl } from "@/js/slug";
 import { appendedId, appendToast } from "@/js/appendFeedback";
 import type { Recipe } from "@/types/recipe";
@@ -146,10 +143,6 @@ async function newRecipe() {
   if (id) router.push(editUrl(id, recipe.recipe_name));
 }
 
-function loadSample() {
-  void append(createSampleRecipe(), "Beispielrezept geladen.");
-}
-
 /** Meldungen und Navigation in den Editor kommen aus `useRecipeImport`. */
 function onAIImport() {
   showAIImport.value = false;
@@ -157,7 +150,7 @@ function onAIImport() {
 </script>
 
 <template>
-  <div id="home-view">
+  <div id="home-view" :class="{ 'with-fab': canEdit }">
     <BContainer fluid>
       <!-- KI-Import: Zustand in useImportPages, überdauert das Schließen -->
       <AppSheet
@@ -275,15 +268,6 @@ function onAIImport() {
           >
             <i class="bi bi-robot"></i> KI-Import
           </button>
-          <button
-            class="fab-menu-item"
-            @click="
-              loadSample();
-              fabOpen = false;
-            "
-          >
-            <i class="bi bi-file-earmark-text"></i> Beispiel
-          </button>
         </div>
       </transition>
       <button
@@ -372,6 +356,11 @@ function onAIImport() {
 .draft-chip:hover {
   filter: brightness(0.95);
   text-decoration: none;
+}
+
+/* Platz unter dem Raster, damit das FAB keine Kartenaktion verdeckt (H-05) */
+.with-fab {
+  padding-bottom: calc(var(--fab-size) + var(--space-4));
 }
 
 /* FAB */
