@@ -190,6 +190,53 @@ describe("useDraft: draftState und Zeitstempel", () => {
     expect(api.draftState.value).toBe("saved");
   });
 
+  it("wiederhergestellt und unverändert: Zeitpunkt bleibt (Sichern, Abbau, flushDraft)", async () => {
+    const entry = { savedAt: "2026-11-16T08:00:00Z", recipe: recipe("Montag") };
+    localStorage.setItem("draft:r1", JSON.stringify(entry));
+    const { api, wrapper } = setup(recipe("Original"));
+    api.restoreDraft();
+
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(stored1()).toEqual(entry);
+    expect(api.draftState.value).toBe("saved");
+
+    expect(api.flushDraft()).toBe(true);
+    expect(stored1()).toEqual(entry);
+
+    wrapper.unmount();
+    expect(stored1()).toEqual(entry);
+  });
+
+  it("Änderung zurückgenommen: kein neuer Zeitpunkt, wieder saved", async () => {
+    const entry = { savedAt: "2026-11-16T08:00:00Z", recipe: recipe("Montag") };
+    localStorage.setItem("draft:r1", JSON.stringify(entry));
+    const { rec, api } = setup(recipe("Original"));
+    api.restoreDraft();
+
+    rec.value!.recipe_name = "Dienstag";
+    expect(api.draftState.value).toBe("pending");
+    rec.value!.recipe_name = "Montag";
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(api.draftState.value).toBe("saved");
+    expect(stored1()).toEqual(entry);
+
+    // echte Änderung: neuer Zeitpunkt
+    rec.value!.recipe_name = "Dienstag";
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(stored1().savedAt).toBe("2026-11-17T13:20:04.000Z");
+  });
+
+  it("flushDraft schreibt sofort; ohne Änderung nichts zu tun", () => {
+    const clean = setup(recipe(), false);
+    expect(clean.api.flushDraft()).toBe(true);
+    expect(localStorage.getItem("draft:r1")).toBeNull();
+
+    const dirty = setup();
+    dirty.rec.value!.recipe_name = "B";
+    expect(dirty.api.flushDraft()).toBe(true);
+    expect(stored1().recipe.recipe_name).toBe("B");
+  });
+
   it("liest Entwürfe im Altformat (ohne Zeit)", () => {
     localStorage.setItem("draft:r1", JSON.stringify(recipe("Alt")));
     const { rec, api } = setup(recipe("Original"));
@@ -220,6 +267,7 @@ describe("useDraft: draftState und Zeitstempel", () => {
     expect(api.draftState.value).toBe("pending");
     expect(api.hasDraft.value).toBe(false);
     expect(warn).toHaveBeenCalled();
+    expect(api.flushDraft()).toBe(false);
 
     // auch beim Entfernen und bei beforeunload keine Ausnahme
     expect(() => window.dispatchEvent(new Event("beforeunload"))).not.toThrow();

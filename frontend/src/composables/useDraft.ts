@@ -32,6 +32,12 @@ interface UseDraftReturn {
   peekDraft: () => DraftEntry | null;
   /** Entwurf wieder ablegen (Rückgängig nach Verwerfen), mit seinem Zeitpunkt */
   putDraft: (entry: DraftEntry) => boolean;
+  /**
+   * Sofort sichern (z. B. „Als Entwurf behalten“). `true`, wenn der aktuelle
+   * Stand im Entwurf steht oder nichts zu sichern ist; `false`, wenn
+   * `localStorage.setItem` scheiterte.
+   */
+  flushDraft: () => boolean;
 }
 
 const DRAFT_PREFIX = "draft:";
@@ -73,9 +79,16 @@ export function useDraft(
   const draftState = ref<DraftState>("none");
   const draftSavedAt = ref<string | null>(null);
   const restoredFrom = ref<string | null>(null);
+  /**
+   * Rezept (JSON) im gespeicherten Entwurf dieser Sitzung. Gleicht der Editor
+   * ihm, wird nicht neu geschrieben: Der Zeitpunkt des Entwurfs bleibt, etwa
+   * nach dem Wiederherstellen oder wenn eine Änderung zurückgenommen wurde.
+   */
+  let storedJson: string | null = null;
 
   /** Schreiben; scheitert es (Speicher voll, privater Modus), bleibt `pending`. */
   function write(entry: DraftEntry): boolean {
+    const json = JSON.stringify(entry.recipe);
     try {
       localStorage.setItem(key(), JSON.stringify(entry));
     } catch (e) {
@@ -83,15 +96,20 @@ export function useDraft(
       draftState.value = "pending";
       return false;
     }
+    storedJson = json;
     hasDraft.value = true;
     draftState.value = "saved";
     draftSavedAt.value = entry.savedAt;
     return true;
   }
 
-  function writeCurrent() {
-    if (!recipe.value || !isDirty.value) return;
-    write({ savedAt: new Date().toISOString(), recipe: recipe.value });
+  function writeCurrent(): boolean {
+    if (!recipe.value || !isDirty.value) return true;
+    if (JSON.stringify(recipe.value) === storedJson) {
+      draftState.value = "saved";
+      return true;
+    }
+    return write({ savedAt: new Date().toISOString(), recipe: recipe.value });
   }
 
   // Jede Änderung mit Unterschied zum Gespeicherten: sofort `pending`
@@ -125,6 +143,7 @@ export function useDraft(
       draftState.value = "none";
       draftSavedAt.value = null;
       restoredFrom.value = null;
+      storedJson = null;
     },
   );
 
@@ -141,6 +160,7 @@ export function useDraft(
       return false;
     }
     recipe.value = entry.recipe;
+    storedJson = JSON.stringify(entry.recipe);
     draftState.value = "saved";
     draftSavedAt.value = entry.savedAt;
     restoredFrom.value = entry.savedAt;
@@ -153,6 +173,7 @@ export function useDraft(
     } catch {
       // nicht erreichbar: nichts zu entfernen
     }
+    storedJson = null;
     hasDraft.value = false;
     draftState.value = "none";
     draftSavedAt.value = null;
@@ -171,5 +192,6 @@ export function useDraft(
     discardDraft,
     peekDraft,
     putDraft,
+    flushDraft: writeCurrent,
   };
 }
