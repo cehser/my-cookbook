@@ -7,7 +7,7 @@
  */
 
 import type { Recipe } from "../../src/types/recipe.ts";
-import type { Scenario } from "./types.ts";
+import type { Scenario, Step } from "./types.ts";
 
 const LOCAL_ID = "5d2c8f1e-7a43-4b0e-9c61-2f7e3a9b1c04";
 const SERVER_ID = "8b1e4c7a-2d39-4f56-a0e8-6c3b9d2f7e15";
@@ -69,6 +69,28 @@ function adminUser(name: string, role: string) {
     last_login: null,
   };
 }
+
+// KI-Import (U.7): FAB → „KI-Import“, drei erzeugte Seiten, Erkennen
+const openImport: Step[] = [
+  ".fab-button",
+  ".fab-menu-item:has-text('KI-Import')",
+];
+const threePages: Step = {
+  upload: "[role=dialog] input[type=file]",
+  images: ["Hefezopf", "Seite 2", "Seite 3"],
+  waitFor: "[role=dialog] .page-item >> nth=2",
+};
+const recognizeButton: Step =
+  "[role=dialog] .tab-pane.active button:has-text('Erkennen')";
+const aiResult = {
+  model: "gpt-6-luna",
+  recipe: {
+    recipe_name: "Hefezopf",
+    subtitle: "Omas Rezept, drei Seiten",
+    ingredients: [],
+    steps: [],
+  },
+};
 
 export const scenarios: Scenario[] = [
   {
@@ -243,5 +265,53 @@ export const scenarios: Scenario[] = [
     seed: { user: { ...profileUser, role: "pending" } },
     themes: ["hell"],
     waitForText: "Wartet auf Freigabe",
+  },
+  // U.7: KI-Import als AppSheet
+  {
+    name: "ki-import-seiten",
+    description:
+      "Startseite als editor (U.7): KI-Import mit drei Seiten, ◀▶ und Entfernen je Seite",
+    route: "/",
+    seed: { user, serverRecipes: [apfelkuchen] },
+    waitForText: "Alle Rezepte",
+    clicks: [...openImport, threePages],
+  },
+  {
+    name: "ki-import-erkennung",
+    description:
+      "KI-Import (U.7): Erkennung läuft, Statuszeile mit Dauerhinweis und „Abbrechen“",
+    route: "/",
+    seed: { user, serverRecipes: [apfelkuchen] },
+    responses: {
+      "POST /ai/import/image": {
+        status: 200,
+        body: aiResult,
+        delayMs: 60_000,
+      },
+    },
+    waitForText: "Alle Rezepte",
+    clicks: [
+      ...openImport,
+      threePages,
+      recognizeButton,
+      { scrollTo: "[role=dialog] [role=status]" },
+    ],
+  },
+  {
+    name: "ki-import-ergebnis",
+    description:
+      "KI-Import (U.7): Rezept erkannt, „Rezept importieren“ und „Verwerfen“",
+    route: "/",
+    seed: { user, serverRecipes: [apfelkuchen] },
+    responses: {
+      "POST /ai/import/image": { status: 200, body: aiResult },
+    },
+    waitForText: "Alle Rezepte",
+    clicks: [
+      ...openImport,
+      threePages,
+      recognizeButton,
+      { scrollTo: "[role=dialog] .recipe-preview" },
+    ],
   },
 ];
