@@ -22,6 +22,8 @@ vi.mock("@/composables/useToast", () => ({ useToast: () => ({ toast }) }));
 import RecipePdfSheet from "./RecipePdfSheet.vue";
 import {
   PDF_ERROR_TEXT,
+  PDF_IMAGE_TIMEOUT_MS,
+  PDF_NO_IMAGE_TEXT,
   PDF_SHARE_ERROR_TEXT,
 } from "@/composables/useRecipePdf";
 
@@ -174,9 +176,49 @@ describe("RecipePdfSheet", () => {
     render("/api/v1/images/abc");
     await flushPromises();
 
-    expect(fetch).toHaveBeenCalledWith("/api/v1/images/abc");
+    expect(fetch).toHaveBeenCalledWith("/api/v1/images/abc", {
+      signal: expect.any(AbortSignal),
+    });
     const definition = renderPdf.mock.calls[0]![0] as { content: unknown };
     expect(JSON.stringify(definition.content)).not.toContain('"image"');
     expect(saveBlob).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledWith(
+      `PDF heruntergeladen. ${PDF_NO_IMAGE_TEXT}`,
+      "warning",
+    );
+  });
+
+  it("Bild hängt: nach dem Timeout PDF ohne Bild mit Hinweis im Sheet", async () => {
+    vi.useFakeTimers();
+    try {
+      stubShare(async () => {});
+      // Antwort kommt nie; nur der Abbruch beendet den Abruf
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(
+          (_url: string, init: RequestInit) =>
+            new Promise((_resolve, reject) => {
+              init.signal!.addEventListener("abort", () =>
+                reject(new DOMException("abgebrochen", "AbortError")),
+              );
+            }),
+        ),
+      );
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      render("/api/v1/images/abc");
+      await vi.advanceTimersByTimeAsync(PDF_IMAGE_TIMEOUT_MS - 1);
+      expect(renderPdf).not.toHaveBeenCalled();
+      expect(body().text()).toContain("PDF wird erstellt");
+
+      await vi.advanceTimersByTimeAsync(1);
+      await flushPromises();
+      expect(renderPdf).toHaveBeenCalledTimes(1);
+      const definition = renderPdf.mock.calls[0]![0] as { content: unknown };
+      expect(JSON.stringify(definition.content)).not.toContain('"image"');
+      expect(body().text()).toContain(PDF_NO_IMAGE_TEXT);
+      expect(btn("Teilen")).toBeDefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

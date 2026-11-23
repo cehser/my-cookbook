@@ -29,25 +29,33 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
+/** Höchstdauer für das Bild (Laden samt Body), danach PDF ohne Bild */
+export const PDF_IMAGE_TIMEOUT_MS = 10_000;
+
+export const PDF_NO_IMAGE_TEXT = "Bild nicht geladen, PDF ohne Bild.";
+
 /**
  * Bild über die vorhandene URL laden (Service Worker: CacheFirst) und
- * verkleinern. Scheitert das (offline ohne Cache, fremde Origin ohne CORS),
- * entsteht das PDF ohne Bild.
+ * verkleinern. Scheitert das (offline ohne Cache, fremde Origin ohne CORS,
+ * hängendes Netz nach `PDF_IMAGE_TIMEOUT_MS`), entsteht das PDF ohne Bild:
+ * `null`. Ohne Bild-URL `undefined`.
  */
-async function loadImage(src: string): Promise<string | null> {
-  if (!src) return null;
+async function loadImage(src: string): Promise<string | null | undefined> {
+  if (!src) return undefined;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PDF_IMAGE_TIMEOUT_MS);
   try {
-    const response = await fetch(src);
+    const response = await fetch(src, { signal: controller.signal });
     if (!response.ok) return null;
-    const small = await shrinkImage(
-      await response.blob(),
-      PDF_IMAGE_EDGE_PX,
-      PDF_IMAGE_QUALITY,
-    );
+    const blob = await response.blob();
+    clearTimeout(timer);
+    const small = await shrinkImage(blob, PDF_IMAGE_EDGE_PX, PDF_IMAGE_QUALITY);
     return await blobToDataUrl(small);
   } catch (error) {
     console.warn("PDF: Bild nicht geladen", error);
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -74,6 +82,8 @@ export function useRecipePdf() {
   const state = ref<PdfState>("idle");
   const file = shallowRef<File | null>(null);
   const error = ref("");
+  /** Hinweis zum fertigen PDF, z. B. ohne Bild */
+  const notice = ref("");
   const shareable = ref(false);
   let seq = 0;
 
@@ -82,6 +92,7 @@ export function useRecipePdf() {
     state.value = "idle";
     file.value = null;
     error.value = "";
+    notice.value = "";
     shareable.value = false;
   }
 
@@ -94,9 +105,15 @@ export function useRecipePdf() {
     state.value = "busy";
     file.value = null;
     error.value = "";
+    notice.value = "";
     try {
       const image = await loadImage(imageSrc);
-      const definition = recipePdfDefinition(recipe, { ...scaling, image });
+      if (mine !== seq) return null;
+      if (image === null) notice.value = PDF_NO_IMAGE_TEXT;
+      const definition = recipePdfDefinition(recipe, {
+        ...scaling,
+        image: image ?? null,
+      });
       const { renderPdf } = await import("@/js/pdfRenderer");
       const blob = await renderPdf(definition);
       if (mine !== seq) return null;
@@ -138,5 +155,15 @@ export function useRecipePdf() {
     }
   }
 
-  return { state, file, error, shareable, create, download, share, reset };
+  return {
+    state,
+    file,
+    error,
+    notice,
+    shareable,
+    create,
+    download,
+    share,
+    reset,
+  };
 }

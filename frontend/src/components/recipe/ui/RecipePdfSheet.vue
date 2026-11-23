@@ -22,8 +22,17 @@ const props = defineProps<{
 
 const emit = defineEmits<{ close: [] }>();
 
-const { state, file, error, shareable, create, download, share, reset } =
-  useRecipePdf();
+const {
+  state,
+  file,
+  error,
+  notice,
+  shareable,
+  create,
+  download,
+  share,
+  reset,
+} = useRecipePdf();
 const { toast } = useToast();
 const shareBtn = ref<HTMLButtonElement | null>(null);
 
@@ -36,7 +45,8 @@ async function start() {
     return;
   }
   download();
-  toast("PDF heruntergeladen.", "success");
+  if (notice.value) toast(`PDF heruntergeladen. ${notice.value}`, "warning");
+  else toast("PDF heruntergeladen.", "success");
   emit("close");
 }
 
@@ -95,6 +105,7 @@ function sizeText(bytes: number) {
           <span>{{ file.name }}</span>
           <span class="pdf-size">{{ sizeText(file.size) }}</span>
         </p>
+        <p v-if="notice" class="alert alert-info mb-0">{{ notice }}</p>
         <p v-if="error" class="alert alert-warning mb-0" role="alert">
           {{ error }}
         </p>
