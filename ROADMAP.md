@@ -20,7 +20,7 @@ Erledigt (Archiv): U.1, U.3, U.4, U.5, U.7, U.8, U.9, U.11, U.12, U.13, U.15, U.
 - [~] U.14 Karten, Tags und Seitenstruktur (`TagPicker` an der Karte, Kartenmenü, Karten barrierefrei, „Beispiel“ weg, Teilen, `<main>`/`h1`; H-04–H-06, X-09, R-12) · S–M · Opus · 2026-11-23 · [Auftrag](docs/tasks/U.14-karten-und-tags.md)
 - [ ] U.18 Löschen mit Rückgängig statt Rückfrage: Rezept sofort ausblenden, Toast „Rezept gelöscht · Rückgängig“ (5 s), DELETE verzögert mit Vormerkung nach `pendingCreates`-Muster (X-08) · M · Opus · nach U.11 · [Bericht U.11](docs/tasks/U.11.bericht.md)
 - [ ] U.19 Editor: Abschnitte nur bei Bedarf nach [Konzept](docs/plans/konzept-editor.md) 4.1 (D2 B): Aufteilen-Sheet, Abschnittsmenü, Löschen mit Wahl und Rückgängig (D4), eindeutige Namen und Normalisierung (D3, Regeln 1–3, verwaiste vorne D15); E-06, E-12, E-13 · M · Opus · nach U.6
-- [~] U.20 Zeiten als Minuten mit Migration 008, Anzeige ab 60 Min. „1 Std. 30 Min.“ (R-08); Checkpoints Erkundung und Probelauf · M–L · Opus · Start manuell · 2026-11-23 · [Auftrag](docs/tasks/U.20-zeiten-als-minuten.md)
+- [~] U.20 Zeiten als Minuten mit Migration 008 (Bestand: 6× `bake_time`; nicht Umrechenbares → Notizen), Anzeige ab 60 Min. „1 Std. 30 Min.“ (R-08) · M · Opus · 2026-11-23 · [Auftrag](docs/tasks/U.20-zeiten-als-minuten.md)
 
 ## 5 — Einkaufsliste-Export
 Zutaten eines Rezepts als Einkaufsliste per Clipboard und Native Share. Plan: [ui-roadmap-2025-26.md](docs/plans/ui-roadmap-2025-26.md#sprint-5-einkaufsliste-export-1-2-tage--quick-win)
