@@ -1,6 +1,7 @@
 """Alembic-Migrationen gegen ein leeres PostgreSQL."""
 
 import asyncio
+import json
 import uuid
 
 from alembic import command
@@ -90,6 +91,68 @@ def test_007_sets_kind_photo_on_existing_images() -> None:
     assert rows == [(image_id, "photo") for image_id in image_ids]
 
     # Wie test_upgrade_downgrade_upgrade auf head enden (Session-Fixture migrated_db)
+    reset_schema()
+    command.upgrade(cfg, "head")
+
+
+# Bestand in Produktion (2026-11-23): nur ``bake_time`` belegt, diese fünf Werte
+_BAKE_TIMES = [
+    ("45 Min.", 45),
+    ("15 Minuten", 15),
+    ("10 Min.", 10),
+    ("15 Min.", 15),
+    ("130°–150° ca. 25 Min Umluft", None),
+]
+
+
+def _recipe_data() -> dict[uuid.UUID, dict]:
+    return {rid: data for rid, data in _execute("SELECT id, data FROM recipes")}
+
+
+def test_008_times_as_minutes_up_down_up() -> None:
+    cfg = alembic_config()
+    reset_schema()
+    command.upgrade(cfg, "007_image_kind")
+
+    ids = [uuid.uuid4() for _ in _BAKE_TIMES]
+    other = uuid.uuid4()
+    rows = [
+        (rid, {"bake_time": text, "notes": "Alt" if text.startswith("130") else None})
+        for rid, (text, _) in zip(ids, _BAKE_TIMES, strict=True)
+    ]
+    rows.append((other, {"author": "ohne Zeiten"}))
+    _execute(
+        *(
+            "INSERT INTO recipes (id, recipe_name, data, updated_at) VALUES "
+            f"('{rid}', 'Alt', '{json.dumps(data, ensure_ascii=False)}', '2020-01-01T00:00:00Z')"
+            for rid, data in rows
+        )
+    )
+
+    command.upgrade(cfg, "008_times_as_minutes")
+    data = _recipe_data()
+    for rid, (_, minutes) in zip(ids, _BAKE_TIMES, strict=True):
+        assert data[rid]["bake_time"] == minutes
+    unparsed = data[ids[-1]]
+    assert unparsed["notes"] == "Alt\nBackzeit: 130°–150° ca. 25 Min Umluft"
+    assert data[ids[0]]["notes"] is None
+    assert data[other] == {"author": "ohne Zeiten"}
+    # updated_at bleibt (keine inhaltliche Änderung durch Nutzer)
+    stamps = {r[0] for r in _execute("SELECT DISTINCT updated_at FROM recipes")}
+    assert len(stamps) == 1 and next(iter(stamps)).year == 2020
+
+    command.downgrade(cfg, "007_image_kind")
+    data = _recipe_data()
+    for rid, (_, minutes) in zip(ids, _BAKE_TIMES, strict=True):
+        assert data[rid]["bake_time"] == (f"{minutes} Min." if minutes is not None else None)
+    assert data[ids[-1]]["notes"] == "Alt\nBackzeit: 130°–150° ca. 25 Min Umluft"
+
+    command.upgrade(cfg, "008_times_as_minutes")
+    data = _recipe_data()
+    assert [data[rid]["bake_time"] for rid in ids] == [m for _, m in _BAKE_TIMES]
+    # Notiz nicht doppelt nach up, down, up
+    assert data[ids[-1]]["notes"] == "Alt\nBackzeit: 130°–150° ca. 25 Min Umluft"
+
     reset_schema()
     command.upgrade(cfg, "head")
 
