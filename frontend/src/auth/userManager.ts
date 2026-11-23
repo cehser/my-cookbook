@@ -41,6 +41,16 @@ export const userManager = new UserManager({
   userStore: new WebStorageStateStore({ store: window.localStorage }),
 });
 
+/**
+ * `sub` der gespeicherten Sitzung (auch abgelaufen) oder `null`. Die Sitzung
+ * liegt in localStorage, ist also auch offline nach einem Kaltstart lesbar.
+ * Hier statt in `session.ts` (das sie weiterreicht), damit `offlineCache`
+ * sie ohne Importzyklus nutzen kann.
+ */
+export async function currentUserSub(): Promise<string | null> {
+  return (await userManager.getUser())?.profile.sub ?? null;
+}
+
 // Kein Session-Monitoring (`monitorSession` bleibt aus): Es braucht das
 // check_session_iframe des IdP und Drittanbieter-Cookies (iOS/ITP). Das Ende
 // der IdP-Session wird erst wirksam, wenn der IdP die Token-Erneuerung

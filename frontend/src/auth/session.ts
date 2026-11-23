@@ -267,10 +267,7 @@ export async function isAuthenticated(): Promise<boolean> {
   return (await ensureAuth()) === "valid";
 }
 
-/** `sub` der gespeicherten Sitzung (auch abgelaufen) oder `null`. */
-export async function currentUserSub(): Promise<string | null> {
-  return (await userManager.getUser())?.profile.sub ?? null;
-}
+export { currentUserSub } from "@/auth/userManager";
 
 // --- Login-Redirect ---
 

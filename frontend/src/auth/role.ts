@@ -9,6 +9,7 @@
 
 import { api } from "@/api/client";
 import { isAuthenticated, RENEW_TIMEOUT_SECONDS } from "@/auth/session";
+import { sameUser } from "@/auth/userId";
 
 interface MeResponse {
   oidc_sub: string;
@@ -89,22 +90,7 @@ export function refreshRoleOnce(): void {
 
 // --- Rechte für die Oberfläche (das Backend prüft selbst) ---
 
-/**
- * Nutzer-ID für den Vergleich `sub` ↔ `created_by`: klein geschrieben, ohne
- * Bindestriche und geschweifte Klammern (das Backend gibt `created_by` als
- * kanonische UUID aus, der IdP liefert den `sub` womöglich anders).
- */
-export function normalizeUserId(id: string): string {
-  return id.toLowerCase().replace(/[-{}]/g, "");
-}
-
-/** Gleicher Nutzer? Beide IDs vorhanden und normalisiert gleich. */
-export function sameUser(
-  a: string | null | undefined,
-  b: string | null | undefined,
-): boolean {
-  return !!a && !!b && normalizeUserId(a) === normalizeUserId(b);
-}
+export { normalizeUserId, sameUser } from "@/auth/userId";
 
 /**
  * Darf bearbeiten (anlegen, ändern, duplizieren, exportieren): `editor` und

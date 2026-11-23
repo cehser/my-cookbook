@@ -9,6 +9,7 @@
 import { userManager } from "@/auth/userManager";
 import { currentRenewal, setLogoutInProgress } from "@/auth/session";
 import { clearStoredRole } from "@/auth/role";
+import { clearUserData } from "@/js/offlineCache";
 
 /**
  * Callback bei neuem Token (Login-Callback oder Erneuerung).
@@ -33,6 +34,7 @@ const REVOKE_TIMEOUT_MS = 5000;
 export async function logout(): Promise<void> {
   setLogoutInProgress(true);
   clearStoredRole();
+  await clearUserData();
   await currentRenewal()?.catch(() => undefined);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
