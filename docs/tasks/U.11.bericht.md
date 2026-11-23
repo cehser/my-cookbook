@@ -1,6 +1,6 @@
 # Bericht U.11: Gemeinsame Dialog- und Sheet-Komponente, Bestätigung statt `confirm()`
 
-> Branch `U.11-dialog-und-sheet` · Basis `12debaf` (HEAD-Start `5c158de`, nur `docs(roadmap)` dazwischen) · Stand `fc78c61` + Bericht · 2026-11-23 · Dauer: 14:25 – 14:47 und Nacharbeit 1 14:50 – 15:02 (34 min, davon Warten an Checkpoints 0 min) · Status: fertig
+> Branch `U.11-dialog-und-sheet` · Basis `12debaf` (HEAD-Start `5c158de`, nur `docs(roadmap)` dazwischen) · Stand `1dbf235` + Bericht · 2026-11-23 · Dauer: 14:25 – 14:47 und Nacharbeit 1 14:50 – 15:02, Nacharbeit 2 15:36 – 15:44 (42 min, davon Warten an Checkpoints 0 min) · Status: fertig
 
 ## Ergebnis
 Overlays laufen über eine Komponente `AppSheet`: Sheet von unten unter 768 px, zentrierter Dialog ab Tablet. Fokus geht hinein und zurück, dazu Fokusfalle, Escape, Backdrop, Wischen nach unten am Griff, Scroll-Sperre und Safe-Area. Info-Overlay, Zutaten-Sheet und Teilen nutzen sie; das ⋮-Menü ist ein `AppMenu` mit `role="menu"` und Tastaturbedienung. Alle `window.confirm`-Rückfragen laufen über `useConfirm()` (Promise, Action-Sheet mit Verben, Gefahr rot); `choose()` trägt das Verlassen-Sheet aus U.5 ohne neue Komponente. ESLint verbietet `window.confirm` künftig.
@@ -17,9 +17,10 @@ Overlays laufen über eine Komponente `AppSheet`: Sheet von unten unter 768 px, 
 - `3a4b935` docs(frontend): Overlays und Rückfragen in Rule und Guidelines
 - `8e38381` docs(roadmap): Bericht U.11
 - Nacharbeit 1: `23a879d`, `0648ec1`, `0d46d57`, `fc78c61` (siehe unten)
+- Nacharbeit 2: `f8344ca` (Merge `main`), `1dbf235` (siehe unten)
 
 ## Verifikation
-- `npm run lint:check` → 0 Fehler; `npm run typecheck` → grün; `npm test` → 43 Dateien, 439 Tests grün (4,9 s); `npm run build` → grün (917 ms). Gesamt 37 s (nach Nacharbeit 1 wiederholt).
+- `npm run lint:check` → 0 Fehler; `npm run typecheck` → grün; `npm test` → 46 Dateien, 481 Tests grün (10,6 s, mit den Specs aus `main`); `npm run build` → grün (1,75 s). Gesamt 87 s (nach Nacharbeit 2 auf dem Stand mit `main` wiederholt).
 - ESLint-Gegenprobe: Eine Probedatei mit `confirm("a")` und `window.confirm("b")` ergibt 2 Fehler (danach gelöscht).
 - Abnahme-Grep: `git grep -n "confirm(" frontend/src` trifft außer `useUnsavedGuard.ts` und `useConfirm.ts` auch die Aufrufe `await confirm({…})` an den sechs Stellen. Das ist die vom Auftrag vorgegebene Composable-Funktion, kein `window.confirm`. `git grep -n "window.confirm" frontend/src` trifft nur noch `useUnsavedGuard.ts`.
 - Sichtprüfung: Screenshots per `npm run shots` (iPhone hell/dunkel), geprüft: Rückfrage hell, Zutaten-Sheet dunkel, Teilen hell:
@@ -29,7 +30,7 @@ Overlays laufen über eine Komponente `AppSheet`: Sheet von unten unter 768 px, 
 - KI-Import-Dialog (`BModal` in `HomeView`): Code unverändert, `HomeView.spec.ts` und `AIRecipeImport.spec.ts` grün. Nicht im Browser bedient.
 - Wischen und iOS-Verhalten (Tastatur, Safe-Area, Scroll-Sperre in der PWA) sind nicht am Gerät geprüft. Die Wischschwelle ist als reine Funktion getestet.
 - Prüfzeit: ~1 min; größter Posten: Build und Screenshots
-- Tests: +32 / −0 (AppSheet 9, overlay 7, useConfirm/AppActionSheet 11, RecipeDisplay +2, Recipe +3; AdminRecipes umgestellt). Suite vorher nicht gesondert gemessen, nachher 4,8 s; langsamste: `useToast > zeigt die Meldung an und blendet sie nach 5 s aus` 0,48 s (Bestand)
+- Tests: +33 / −0 (davon +1 in `ProfileView.spec.ts`) (AppSheet 9, overlay 7, useConfirm/AppActionSheet 11, RecipeDisplay +2, Recipe +3; AdminRecipes umgestellt). Suite vorher nicht gesondert gemessen, nachher 4,8 s; langsamste: `useToast > zeigt die Meldung an und blendet sie nach 5 s aus` 0,48 s (Bestand)
 - Prüfskripte: Szenarien wiederholbar in `frontend/scripts/shots/scenarios.ts`
 
 ## Struktur und Doku
@@ -48,10 +49,12 @@ Overlays laufen über eine Komponente `AppSheet`: Sheet von unten unter 768 px, 
 - Runde 1, Befund 2: Ein Doppeltipp reihte zwei Rückfragen ein. → `0648ec1`: Je `useConfirm()`-Instanz (Aufrufer) ist höchstens eine Rückfrage offen; ein weiterer Aufruf liefert sofort `false`/`null` und reiht nichts ein. Das sichert alle Aufrufstellen auf einmal, nicht nur `RecipeCard`. Test im Muster der Karte: zwei Tipps, einmal Bestätigen → genau ein Löschen. Der bisherige Test „zwei Aufrufe nacheinander“ nutzt jetzt zwei Aufrufer.
 - `0d46d57`: Rule um Routenwechsel und Doppeltipp ergänzt.
 - `fc78c61`: `App.spec.ts` stubbt `AppConfirmHost`, weil der `vue-router`-Mock dort `routerKey` nicht kennt. **Hinweis für Bisect:** Zwischen `23a879d` und `fc78c61` ist `App.spec.ts` rot.
-- Nicht in dieser Runde (laut Master): Test „Abmelden“ in `ProfileView.spec.ts`, folgt nach dem Merge von U.8.
+- Runde 2: `main` (`48a62c1`, U.8) gemergt → `f8344ca`. Konflikt nur bei den Importen von `ProfileView.vue`; aufgelöst mit dem U.8-Stand plus `useConfirm`-Import und meinem `handleLogout`. Der Diff gegen `main` enthält in der Datei nur diese drei Stellen. Übrige Dateien (`scenarios.ts`, `frontend.md`, `DEVELOPMENT-GUIDELINES.md`) liefen ohne Konflikt durch.
+- Runde 2: `1dbf235` ergänzt in `ProfileView.spec.ts` den Fall „Abmelden: Abbrechen ruft `logout` nicht auf, Bestätigen genau einmal“ (Abnahme Auftrag 5 „meldet ab“).
+- Runde 2, Prüfung nach dem Merge: `scenarios.ts` enthält alle elf Szenarien (meine drei in der Mitte, U.8s drei am Ende, `--list` geprüft). Meine drei laufen gegen den neuen Build, ein Bild angesehen. Rule `frontend.md`: „Overlays und Rückfragen“ (U.11) und „Profilkopf und Rollenbegriffe“ (U.8) stehen nebeneinander, kein Widerspruch. Guidelines 6.4 unverändert.
 
 ## Abweichungen vom Auftrag
-- **Abmelden ohne eigenen Spec-Fall:** U.8 legt `frontend/src/views/ProfileView.spec.ts` neu an. Ein zweites Anlegen hier gäbe einen Add/Add-Konflikt. Belegt ist die Ersetzung über `Recipe.spec.ts` (Abbrechen löscht nicht, Bestätigen löscht) und `AdminRecipes.spec.ts`. Für `handleLogout` siehe Folgepunkt.
+- **Abmelden:** Der Spec-Fall kam erst nach dem Merge von U.8 (Nacharbeit 2), weil U.8 die Datei anlegte.
 - Options-Namen englisch (`title`, `text`, `confirmLabel`, `cancelLabel`, `danger`) statt `titel`/`bestaetigen` aus dem Beispiel, passend zum übrigen Code.
 - Info-Overlay ab Tablet: früher eine Seitenleiste über dem Bild, jetzt der zentrierte Dialog von `AppSheet`. Teilen ab Tablet: früher eine Leiste von rechts, jetzt ebenfalls Dialog. Inhalt und Verhalten sind gleich geblieben, nur der Rahmen ist neu (X-04 verlangt eine gemeinsame Komponente). Dunkelmodus nutzt die Tokens statt des fest schwarzen Glas-Stils.
 
@@ -67,7 +70,7 @@ Overlays laufen über eine Komponente `AppSheet`: Sheet von unten unter 768 px, 
   - `frontend.md`: Mein Abschnitt steht nach „Koch-Modus“. U.8 ergänzt weiter unten, W.45 ändert den Absatz „Rechte“. Getrennte Hunks.
   - `AdminRecipes.spec.ts`: Ich ändere Kopf und Lösch-Block, W.45 fügt dahinter einen Block an. Getrennte Hunks.
   - `ProfileView.vue`: nur `handleLogout` geändert, wie im Auftrag vorgegeben.
-- **Nach Merge von U.8 (XS):** in `ProfileView.spec.ts` einen Fall „Abmelden: Abbrechen ruft `logout` nicht auf, Bestätigen schon“ (`@/composables/useConfirm` mocken).
+- ~~Nach Merge von U.8: Spec-Fall Abmelden~~ erledigt in Nacharbeit 2 (`1dbf235`).
 - **Rückgängig-Toast statt Rückfrage beim Löschen** (eigener Punkt, wie im Auftrag vorgesehen): verzögertes Löschen mit Vormerkung (`pendingCreates`-Muster, Markierung `deleted` ohne sofortigen `DELETE`), Toast „Rezept gelöscht · Rückgängig“ 5 s, bei Navigation oder Ablauf senden. Berührt `recipeStore.deleteRecipe` und Übertragung · M · Opus
 - **Am Gerät prüfen (iPhone-PWA):** Wischen am Griff, Scroll-Sperre bei offenem Sheet, Sheet mit eingeblendeter Tastatur (für das Tag-Sheet in U.5 relevant), Safe-Area unten · XS · in U.5 oder eigene Abnahme
 - Kartenmenü in `RecipeCard` (eigenes FAB-Menü) noch ohne `AppMenu`; gehört zu H-05/U.14.
@@ -77,4 +80,4 @@ Overlays laufen über eine Komponente `AppSheet`: Sheet von unten unter 768 px, 
 - `U.11` fertig
 
 ## Vorschlag Roadmap-Zeilen
-`- [x] U.11 Gemeinsame Dialog- und Sheet-Komponente (X-04), Bestätigung statt confirm() (X-08) · 2026-11-23 · fc78c61`
+`- [x] U.11 Gemeinsame Dialog- und Sheet-Komponente (X-04), Bestätigung statt confirm() (X-08) · 2026-11-23 · 1dbf235`
