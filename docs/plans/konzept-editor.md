@@ -550,7 +550,8 @@ Falls U.6 als zu groß gilt, geht ein Schnitt sauber: **U.6a** Zeilen (Zutaten, 
 **U.6 umgesetzt** (2026-11-23, Zeilen; Abschnitte folgen mit U.19; Screenshots `docs/plans/u6-editor/`). Abweichungen und Festlegungen:
 - **Namensfeld** als einzeilige `textarea` mit Autosize (die in 4.2 offene Wahl); Zeilenumbrüche beim Einfügen werden zu Leerzeichen.
 - **⋯-Menü** als Popover über `AppMenu`, nicht als Sheet. „In Abschnitt …“ zeigt je Ziel einen Eintrag (In Abschnitt „Füllung“) statt eines Untermenüs mit ›; das Ziel bekommt den Eintrag ans Ende.
-- **Rückgängig nach Löschen** setzt denselben Eintrag an dieselbe Stelle zurück, statt `undo()` zu rufen: Der Verlauf ist 500 ms entprellt und enthielte sonst auch Eingaben nach dem Löschen. ↶ macht das Löschen weiterhin als normalen Schritt rückgängig.
+- **Rückgängig nach Löschen** setzt denselben Eintrag an dieselbe Stelle zurück, statt `undo()` zu rufen: Der Verlauf ist 500 ms entprellt und enthielte sonst auch Eingaben nach dem Löschen. ↶ macht das Löschen weiterhin als normalen Schritt rückgängig; wird das Rezept ersetzt, schließt der Toast.
+- **Unlesbare Menge sperrt Speichern** (Vorgabe Master, Nacharbeit): Hinweis „Menge in Zeile … korrigieren.“ und Fokus auf das erste rote Feld, auch für „Ergibt“ und „Speichern“ im Verlassen-Sheet.
 - **Verarbeitung** ist ein Feld; mehrere vorhandene Einträge stehen darin mit „, “ verbunden und werden nach einer Änderung als ein Eintrag gespeichert (Anzeige gleich).
 - **Leere Zeile** heißt: Menge, Einheit und Name leer **und** keine Notiz, keine Verarbeitung, keine weitere Menge. Eine Zeile nur mit Notiz bleibt (kein stiller Verlust). Leere Notiz- und Verarbeitungseinträge fallen beim Speichern ebenfalls weg (E-15).
 - **Hinweis bei leerem Rezept** als Toast beim Speichern; die geleerten Zeilen bleiben stehen. Die Sperre greift nur, wenn der gespeicherte Stand Zeilen hatte, wie W.40 („schon leer darf leer bleiben“).
