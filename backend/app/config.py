@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     # Uploads
     upload_dir: str = "/app/uploads"
     max_upload_size_mb: int = 5
+    # Gesamtimport (ZIP) je Anfrage; getrennt vom Limit je Bild. Passend zu nginx (1g)
+    max_import_size_mb: int = 1024
 
     # Build-Commit (Image-ENV COMMIT_HASH aus der CI bzw. docker-compose.build.yml)
     commit_hash: str = "dev"

@@ -1,4 +1,10 @@
-import { api, readDownload, type DownloadedFile } from "./client";
+import {
+  api,
+  postFormWithProgress,
+  readDownload,
+  type DownloadedFile,
+  type UploadProgress,
+} from "./client";
 
 /**
  * Gesamtexport: Der Timeout gilt auch für den Body. Erstellen dauert Sekunden
@@ -6,6 +12,24 @@ import { api, readDownload, type DownloadedFile } from "./client";
  * langsamen Uplink kann Minuten brauchen.
  */
 export const EXPORT_TIMEOUT_MS = 15 * 60_000;
+
+/**
+ * Gesamtimport: Upload (bis 1 GiB) plus Bildverarbeitung im Backend (200
+ * Bilder: Minuten). nginx wartet gleich lange (`proxy_read_timeout 1800s`).
+ */
+export const IMPORT_TIMEOUT_MS = 30 * 60_000;
+
+export type ImportConflict = "skip" | "overwrite";
+
+/** Antwort von `POST /admin/import`. */
+export interface ImportSummary {
+  created: number;
+  skipped: number;
+  overwritten: number;
+  failed: number;
+  images: number;
+  errors: { id: string | null; recipe_name: string | null; reason: string }[];
+}
 
 export interface AdminUser {
   oidc_sub: string;
@@ -93,6 +117,21 @@ export const adminApi = {
       timeoutMs: EXPORT_TIMEOUT_MS,
       parse: readDownload,
     }),
+
+  /** Gesamtexport einspielen (ZIP, Format Version 1) mit Upload-Fortschritt. */
+  importAll: (
+    file: File,
+    onConflict: ImportConflict,
+    onProgress?: UploadProgress,
+  ) => {
+    const body = new FormData();
+    body.append("file", file);
+    return postFormWithProgress<ImportSummary>(
+      `/admin/import?on_conflict=${onConflict}`,
+      body,
+      { timeoutMs: IMPORT_TIMEOUT_MS, onProgress },
+    );
+  },
 
   stripImageIds: () =>
     api.post<{ cleaned: number }>("/admin/strip-image-ids", undefined, {

@@ -208,7 +208,7 @@ YAML-Dateien und der ZIP-Austausch (11.1, `export-import.md`) bleiben lesbar, we
 
 **Empfehlung: B.**
 - **Vorschläge** aus den Tags aller geladenen Rezepte (`store.recipes`, wie `RecipeCard` `allTags`), damit auch offline. Keine API-Änderung.
-- **Groß- und Kleinschreibung:** Das Backend legt Tags unverändert an (`_sync_tags`, Vergleich `Tag.name == name`), „Kuchen“ und „kuchen“ werden zwei Tags. Das Sheet gleicht ohne Rücksicht auf die Schreibung ab und übernimmt die vorhandene Schreibweise. Eine Bereinigung im Bestand wäre ein Wartungspunkt und gehört nicht hierher.
+- **Groß- und Kleinschreibung:** Das Backend legt Tags unverändert an (`sync_tags` in `services/recipe_tags.py`, Vergleich `Tag.name == name`), „Kuchen“ und „kuchen“ werden zwei Tags. Das Sheet gleicht ohne Rücksicht auf die Schreibung ab und übernimmt die vorhandene Schreibweise. Eine Bereinigung im Bestand wäre ein Wartungspunkt und gehört nicht hierher.
 - **Risiko Gleichzeitigkeit:** Ändert jemand die Tags an der Karte, während ein Entwurf desselben Rezepts offen ist, überschreibt das spätere Speichern im Editor sie. Das gilt heute schon für alle Felder (PUT ersetzt, Konflikte erst mit 12.1). Kein neues Risiko, aber für P4 sichtbarer, sobald Tags an zwei Orten bearbeitbar sind. Hinnehmen bis 12.1.
 - **Platz im Editor:** direkt unter Titel und Untertitel, vor dem Bild. Tags gehören zur Einordnung und sind nach dem KI-Import der häufigste Zusatz (K4).
 

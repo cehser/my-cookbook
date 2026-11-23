@@ -116,7 +116,7 @@ Der Override baut aus `frontend/` und `backend/` und taggt lokal als `my-cookboo
 
 Die App ist unter `http://localhost:8080` erreichbar. In Production einen Reverse-Proxy mit HTTPS davor schalten.
 
-Der äußere Reverse-Proxy darf den Pfad `/api/v1/ai/` nicht enger begrenzen als der mitgelieferte nginx: **Request-Body mindestens 20 MB** (AI-Foto-Import mit bis zu 10 Seiten) und **Lese-/Sende-Timeout mindestens 150 s** (Modellaufrufe dauern). Für den Rest von `/api/` genügen 10 MB.
+Der äußere Reverse-Proxy darf den Pfad `/api/v1/ai/` nicht enger begrenzen als der mitgelieferte nginx: **Request-Body mindestens 20 MB** (AI-Foto-Import mit bis zu 10 Seiten) und **Lese-/Sende-Timeout mindestens 150 s** (Modellaufrufe dauern). Für den Rest von `/api/` genügen 10 MB, außer für den Gesamtimport: `/api/v1/admin/import` braucht **Request-Body bis 1 GB** (Größe des Exports) und **Lese-/Sende-Timeout 1800 s** (Bildverarbeitung; so lange wartet auch der Client), sonst bricht der äußere Proxy große Importe mit 413 bzw. 504 ab.
 
 ### 4. Datenbank-Migrationen
 
@@ -211,7 +211,7 @@ Das Backend stellt eine REST-API unter `/api` bereit:
 | Admin | `GET /v1/admin/users`, `PUT /v1/admin/users/{id}/role` | Admin |
 | | `GET/PUT /v1/admin/settings`, `GET /v1/admin/shares`, `DELETE /v1/admin/shares/{id}` | Admin |
 | | `GET /v1/admin/external-images` (Anzahl verlinkter Bilder), `POST /v1/admin/migrate-images`, `/cleanup-images`, `/strip-image-ids` (Wartung) | Admin |
-| | `GET /v1/admin/export` (Gesamtexport als ZIP) | Admin |
+| | `GET /v1/admin/export` (Gesamtexport als ZIP), `POST /v1/admin/import?on_conflict=skip|overwrite` (ZIP einspielen, Multipart-Feld `file`) | Admin |
 | | `POST /v1/admin/ai/test` (KI-Modelle prüfen) | Admin |
 
 `POST /v1/recipes` nimmt optional eine vom Client vergebene `id` (UUID) an. Existiert sie bereits, antwortet die API mit `409` (Rezept existiert, unverändert); der Client gleicht dann per `GET /v1/recipes/{id}` ab, statt `409` blind als Erfolg zu werten. Die Nil-UUID ergibt `422`.
@@ -245,7 +245,9 @@ Im Repo-Checkout erledigt `./scripts/backup.sh [ordner]` Schritt 1 mit Zeitstemp
 
 In der Verwaltung lädt ein Admin mit „Gesamtexport (ZIP)“ alle Rezepte mit Tags und Bildern (Fotos und Vorlagen, jeweils das Original) herunter (`GET /api/v1/admin/export`). Das ZIP enthält `manifest.json` (Formatversion, Zeitpunkt, App-Commit, Anzahlen, fehlende Bilddateien), `recipes/<id>.json` und `images/<id>.<ext>`; das Format beschreibt [docs/plans/export-import.md](docs/plans/export-import.md). Nutzer, Favoriten, Share-Links und Einstellungen sind nicht enthalten.
 
-Der Export ergänzt das Backup, ersetzt es aber nicht: Er enthält weder Nutzer noch Einstellungen. Das Wiedereinspielen eines Exports folgt mit Roadmap 11.2.
+Der Export ergänzt das Backup, ersetzt es aber nicht: Er enthält weder Nutzer noch Einstellungen.
+
+**Import:** Unter „Gesamtexport importieren“ spielt ein Admin ein solches ZIP wieder ein (`POST /api/v1/admin/import`). Bei gleicher Rezept-ID wählt er „Überspringen“ (Standard) oder „Überschreiben“ (ersetzt Rezept, Tags und Bilder; Favoriten und Freigaben bleiben). Bilder werden wie beim Upload neu verarbeitet, Thumbnails neu erzeugt. Jedes Rezept wird für sich gespeichert; fehlerhafte stehen mit Grund in der Zusammenfassung, der Rest wird importiert. `created_by` bleibt, wenn der Nutzer existiert, sonst wird es der importierende Admin. Grenze: `MAX_IMPORT_SIZE_MB` (1024) und nginx `client_max_body_size 1g`; den äußeren Reverse-Proxy entsprechend einstellen (siehe [Starten](#3-starten)). Messung: 50 MiB (74 Rezepte, 148 Bilder) in ca. 20 s.
 
 Das Backend schreibt das ZIP zunächst in sein temporäres Verzeichnis (`/tmp` im Container) und löscht es nach dem Ausliefern (nach einem Abbruch beim nächsten Start); dort muss Platz für den gesamten Bildbestand sein.
 
@@ -288,7 +290,7 @@ Ein neuer Major von PostgreSQL (`db`-Dienst) geht nicht per Pull: Das Datenforma
 
    `\password` fragt das Passwort ab, ohne Shell-Quoting und ohne Eintrag in der Shell-History. Steht das bisherige Passwort **ohne** Anführungszeichen in der `.env` und enthält es `$` oder ` #`, hat Compose es schon beim Anlegen der Datenbank verändert; den Wert dann nicht nachträglich in Anführungszeichen setzen, sondern das Passwort wie oben neu vergeben.
 
-4. **Reverse-Proxy:** für `/api/v1/ai/` Request-Body ≥ 20 MB und Lese-/Sende-Timeout ≥ 150 s.
+4. **Reverse-Proxy:** für `/api/v1/ai/` Request-Body ≥ 20 MB und Lese-/Sende-Timeout ≥ 150 s; für `/api/v1/admin/import` Request-Body bis 1 GB und Timeout 1800 s.
 5. **Installierte PWAs** (Homescreen) einmal vollständig schließen und neu öffnen: Der Service Worker wechselt von automatischem auf gesteuertes Update; alte Clients übernehmen ihn erst, wenn kein Fenster der App mehr offen ist.
 
 ## Umgebungsvariablen
@@ -302,6 +304,8 @@ Ein neuer Major von PostgreSQL (`db`-Dienst) geht nicht per Pull: Das Datenforma
 | `DB_USER` | Nein | `cookbook` | PostgreSQL-Benutzer |
 | `DB_PASSWORD` | Ja | — | PostgreSQL-Passwort; Sonderzeichen erlaubt, in `.env` in einfache Anführungszeichen setzen (Compose wertet `$` sonst aus) |
 | `OPENAI_API_KEY` | Nein | — | OpenAI API-Key (leer = AI deaktiviert) |
+| `MAX_UPLOAD_SIZE_MB` | Nein | `5` | Grenze je Bild-Upload |
+| `MAX_IMPORT_SIZE_MB` | Nein | `1024` | Grenze je Gesamtimport (ZIP); nginx erlaubt 1 GB |
 | `CORS_ORIGINS` | Nein | `["http://localhost:8080"]` | Erlaubte Origins (JSON-Array) |
 
 ## OIDC-Konfiguration

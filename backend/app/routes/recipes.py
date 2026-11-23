@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,6 +27,7 @@ from app.schemas.recipe import (
     would_empty_recipe,
 )
 from app.services.images import delete_recipe_files, download_and_store_image
+from app.services.recipe_tags import sync_tags
 
 router = APIRouter(prefix="/v1", tags=["recipes"])
 
@@ -55,29 +56,6 @@ async def _get_tags_for_recipe(recipe_id: uuid.UUID, db: AsyncSession) -> list[s
         .order_by(Tag.name)
     )
     return list(result.scalars().all())
-
-
-async def _sync_tags(recipe_id: uuid.UUID, tag_names: list[str], db: AsyncSession) -> None:
-    """Replace all tags for a recipe with the given list."""
-    # Remove existing
-    await db.execute(delete(RecipeTag).where(RecipeTag.recipe_id == recipe_id))
-
-    if not tag_names:
-        return
-
-    # Deduplicate and normalise
-    unique_names = list(dict.fromkeys(name.strip() for name in tag_names if name.strip()))
-
-    for name in unique_names:
-        # Get or create tag
-        result = await db.execute(select(Tag).where(Tag.name == name))
-        tag = result.scalar_one_or_none()
-        if tag is None:
-            tag = Tag(name=name)
-            db.add(tag)
-            await db.flush()
-
-        db.add(RecipeTag(recipe_id=recipe_id, tag_id=tag.id))
 
 
 async def _get_first_image_id(recipe_id: uuid.UUID, db: AsyncSession) -> uuid.UUID | None:
@@ -291,7 +269,7 @@ async def create_recipe(
     await _auto_download_imageurl(recipe, db, user.oidc_sub)
 
     if body.tags:
-        await _sync_tags(recipe.id, body.tags, db)
+        await sync_tags(recipe.id, body.tags, db)
 
     await db.commit()
     await db.refresh(recipe)
@@ -344,7 +322,7 @@ async def update_recipe(
     await _auto_download_imageurl(recipe, db, user.oidc_sub)
 
     if body.tags is not None:
-        await _sync_tags(recipe_id, body.tags, db)
+        await sync_tags(recipe_id, body.tags, db)
 
     await db.commit()
     await db.refresh(recipe)
@@ -387,6 +365,6 @@ async def set_recipe_tags(
     db: AsyncSession = Depends(get_db),
 ):
     await _get_recipe_or_404(recipe_id, db)
-    await _sync_tags(recipe_id, tags, db)
+    await sync_tags(recipe_id, tags, db)
     await db.commit()
     return await _get_tags_for_recipe(recipe_id, db)
