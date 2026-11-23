@@ -4,6 +4,7 @@ import { reactive, ref } from "vue";
 
 const store = vi.hoisted(() => ({
   settings: { role: "editor" },
+  roleKnown: true,
   userSub: "sub-1" as string | null,
 }));
 const push = vi.hoisted(() => vi.fn());
@@ -29,8 +30,9 @@ import { readStoredProfile, refreshRoleOnce } from "@/auth/role";
 import { logout } from "@/auth/oidc";
 import ProfileView from "./ProfileView.vue";
 
-function render(role: string, count = 0) {
+function render(role: string, count = 0, roleKnown = true) {
   store.settings = reactive({ role });
+  store.roleKnown = roleKnown;
   pending.count = ref(count);
   return mount(ProfileView);
 }
@@ -74,6 +76,14 @@ describe("ProfileView", () => {
     expect(w.find(".profile-email").exists()).toBe(false);
     expect(w.find(".profile-initials").exists()).toBe(false);
     expect(w.find(".profile-role").text()).toBe("Wartet auf Freigabe");
+    w.unmount();
+  });
+
+  it("vor dem Laden der Rolle keine Rolle, auch nicht der Vorgabewert", () => {
+    const w = render("readonly", 0, false);
+    expect(w.find(".profile-role").exists()).toBe(false);
+    expect(w.text()).not.toContain("Lesen");
+    expect(w.find(".profile-name").text()).toBe("Lena Neumann");
     w.unmount();
   });
 

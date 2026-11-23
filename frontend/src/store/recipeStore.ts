@@ -109,6 +109,11 @@ export const useRecipeStore = defineStore("recipe", {
   state: () => ({
     recipes: [] as Recipe[],
     settings: { ...default_settings } as Settings,
+    /**
+     * Rolle aus Server oder Cache bekannt? Bis dahin gilt der Vorgabewert
+     * `readonly` nur für die Rechte; anzeigen (Profil) erst danach.
+     */
+    roleKnown: false,
     recipe_pictures: {} as RecipePictures,
     favorites: [] as string[],
     dataSource: "none" as DataSource,
@@ -237,7 +242,10 @@ export const useRecipeStore = defineStore("recipe", {
       if (!settings && !recipes && !favorites) return;
       // Nur übernehmen, solange nichts Verbindliches geladen ist
       if (this.dataSource !== "none") return;
-      if (settings) this.settings = settings;
+      if (settings) {
+        this.settings = settings;
+        this.roleKnown = true;
+      }
       if (recipes) this.recipes = markListRows(recipes, pending);
       if (favorites) this.favorites = favorites;
       this.dataSource = "cache";
@@ -251,12 +259,15 @@ export const useRecipeStore = defineStore("recipe", {
           const { role } = await api.get<Settings>("/me/settings");
           const settings: Settings = { role };
           this.settings = settings;
+          this.roleKnown = true;
           void writeSettings(settings);
           return "api";
         } catch (e) {
           if (isClientError(e)) {
             // verbindliche Ablehnung: Standardwerte statt Cache
+            // (Vorgabewert, die Rolle selbst ist damit nicht bekannt)
             this.settings = { ...default_settings };
+            this.roleKnown = false;
             return "api";
           }
           console.warn(
@@ -268,6 +279,7 @@ export const useRecipeStore = defineStore("recipe", {
       const val = await readSettings();
       if (!val) return "none";
       this.settings = val;
+      this.roleKnown = true;
       return "cache";
     },
 
