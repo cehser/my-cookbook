@@ -109,6 +109,87 @@ describe("usePendingUsers", () => {
   });
 });
 
+describe("usePendingUsers: Auslöser", () => {
+  function setVisibility(state: DocumentVisibilityState) {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => state,
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetPendingUsers();
+    setOnline(true);
+    setVisibility("visible");
+    vi.mocked(isAuthenticated).mockResolvedValue(true);
+    store.settings = reactive({ role: "admin" });
+  });
+
+  it("gleichzeitige Auslöser beim Start ergeben einen Abruf", async () => {
+    vi.mocked(adminApi.listUsers).mockResolvedValue(users("pending"));
+    // Rolle (immediate) und Netz (immediate) lösen gleichzeitig aus,
+    // dazu zwei Komponenten (Tab und Profil)
+    const { pendingCount } = usePendingUsers();
+    usePendingUsers();
+    await flushPromises();
+    expect(adminApi.listUsers).toHaveBeenCalledTimes(1);
+    expect(pendingCount.value).toBe(1);
+  });
+
+  it("Rückkehr in den Vordergrund ruft erneut ab", async () => {
+    vi.mocked(adminApi.listUsers).mockResolvedValue(users("pending"));
+    const { pendingCount } = usePendingUsers();
+    await flushPromises();
+    expect(adminApi.listUsers).toHaveBeenCalledTimes(1);
+
+    vi.mocked(adminApi.listUsers).mockResolvedValue(
+      users("pending", "pending", "pending"),
+    );
+    setVisibility("hidden");
+    await flushPromises();
+    expect(adminApi.listUsers).toHaveBeenCalledTimes(1);
+    setVisibility("visible");
+    await flushPromises();
+    expect(adminApi.listUsers).toHaveBeenCalledTimes(2);
+    expect(pendingCount.value).toBe(3);
+  });
+
+  it("offline kein Zähler; wieder online ohne neuen Abruf, wenn schon geladen", async () => {
+    vi.mocked(adminApi.listUsers).mockResolvedValue(users("pending"));
+    const { pendingCount } = usePendingUsers();
+    await flushPromises();
+    expect(pendingCount.value).toBe(1);
+
+    setOnline(false);
+    window.dispatchEvent(new Event("offline"));
+    await flushPromises();
+    expect(pendingCount.value).toBe(0);
+
+    setOnline(true);
+    window.dispatchEvent(new Event("online"));
+    await flushPromises();
+    expect(pendingCount.value).toBe(1);
+    expect(adminApi.listUsers).toHaveBeenCalledTimes(1);
+  });
+
+  it("wieder online holt den ausstehenden Abruf nach", async () => {
+    setOnline(false);
+    vi.mocked(adminApi.listUsers).mockResolvedValue(users("pending"));
+    const { pendingCount } = usePendingUsers();
+    await flushPromises();
+    expect(adminApi.listUsers).not.toHaveBeenCalled();
+    expect(pendingCount.value).toBe(0);
+
+    setOnline(true);
+    window.dispatchEvent(new Event("online"));
+    await flushPromises();
+    expect(adminApi.listUsers).toHaveBeenCalledTimes(1);
+    expect(pendingCount.value).toBe(1);
+  });
+});
+
 describe("visiblePendingCount", () => {
   it.each([
     ["admin", true, 3, 3],

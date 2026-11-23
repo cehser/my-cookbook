@@ -9,7 +9,14 @@
  * kein Zähler, keine Meldung.
  */
 
-import { computed, effectScope, ref, watch, type ComputedRef } from "vue";
+import {
+  computed,
+  effectScope,
+  ref,
+  watch,
+  type ComputedRef,
+  type EffectScope,
+} from "vue";
 import { useDocumentVisibility, useOnline } from "@vueuse/core";
 import { adminApi } from "@/api/admin";
 import { isAuthenticated } from "@/auth/session";
@@ -61,14 +68,18 @@ export function visiblePendingCount(
   return role === "admin" && online && value ? value : 0;
 }
 
-let started = false;
+let scope: EffectScope | null = null;
 const online = ref(true);
 
-/** Auslöser einmal je Seitenaufruf einrichten (unabhängig vom Komponenten-Leben). */
+/**
+ * Auslöser einmal je Seitenaufruf einrichten (unabhängig vom Komponenten-Leben).
+ * Rolle wird admin und wieder online: Abruf, falls in diesem Seitenaufruf noch
+ * keiner lief; Rückkehr in den Vordergrund: immer neuer Abruf.
+ */
 function start(role: () => Role): void {
-  if (started) return;
-  started = true;
-  effectScope(true).run(() => {
+  if (scope) return;
+  scope = effectScope(true);
+  scope.run(() => {
     const network = useOnline();
     const visibility = useDocumentVisibility();
     watch(role, (r) => void refreshPendingUsers(r), { immediate: true });
@@ -98,8 +109,11 @@ export function usePendingUsers(): { pendingCount: ComputedRef<number> } {
   };
 }
 
-/** Nur für Tests: Modulzustand zurücksetzen. */
+/** Nur für Tests: Modulzustand samt Auslösern zurücksetzen. */
 export function resetPendingUsers(): void {
+  scope?.stop();
+  scope = null;
+  online.value = true;
   count.value = null;
   fetched = false;
   running = null;
