@@ -95,6 +95,22 @@ describe("AdminYamlImport", () => {
     w.unmount();
   });
 
+  it.each([
+    ["leer", ""],
+    ["nur Text", "hallo\n"],
+    ["Liste", "- a\n- b\n"],
+  ])("Datei %s: Meldung, nichts angelegt", async (_label, yaml) => {
+    const w = render();
+    await pick(w, yaml);
+    expect(toast).toHaveBeenCalledWith(
+      "Fehler beim Importieren: Die Datei enthält kein Rezept.",
+      "danger",
+    );
+    expect(get).not.toHaveBeenCalled();
+    expect(store.appendRecipe).not.toHaveBeenCalled();
+    w.unmount();
+  });
+
   it("Server nicht erreichbar: Meldung, nichts angelegt", async () => {
     get.mockRejectedValue(new TypeError("Failed to fetch"));
     const w = render();

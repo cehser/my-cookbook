@@ -85,14 +85,22 @@ function onFile(ev: Event) {
   const reader = new FileReader();
   reader.onload = async (e) => {
     input.value = "";
-    let recipe: Recipe;
+    let loaded: unknown;
     try {
-      recipe = jsyaml.load(e.target?.result as string) as Recipe;
+      loaded = jsyaml.load(e.target?.result as string);
     } catch (error) {
       toast("Fehler beim Importieren: " + (error as Error).message, "danger");
       return;
     }
-    await importYaml(recipe);
+    // Leere Datei (undefined), Text oder Liste statt eines Rezepts
+    if (!loaded || typeof loaded !== "object" || Array.isArray(loaded)) {
+      toast(
+        "Fehler beim Importieren: Die Datei enthält kein Rezept.",
+        "danger",
+      );
+      return;
+    }
+    await importYaml(loaded as Recipe);
   };
   reader.readAsText(file);
 }
