@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, watch } from "vue";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useRecipeStore } from "@/store/recipeStore";
 import AdminUsers from "@/components/admin/AdminUsers.vue";
@@ -46,9 +53,40 @@ async function scrollToHash() {
   const id = route.hash.slice(1);
   if (!id) return;
   await nextTick();
-  document.getElementById(id)?.scrollIntoView({ block: "start" });
+  const target = document.getElementById(id);
+  if (!target) return;
+  target.scrollIntoView({ block: "start" });
+  holdTarget(target);
 }
 
+// Die Abschnitte laden ihre Daten erst nach dem Sprung; wächst ein Abschnitt
+// darüber, rutscht das Ziel weg. Bis zur ersten Eingabe des Nutzers (oder
+// höchstens 3 s) bei jeder Größenänderung der Seite erneut zum Ziel springen.
+const page = ref<HTMLElement | null>(null);
+const HOLD_MS = 3000;
+const STOP_EVENTS = ["wheel", "touchstart", "keydown", "mousedown"] as const;
+let releaseHold: (() => void) | null = null;
+
+function holdTarget(target: HTMLElement) {
+  releaseHold?.();
+  if (!page.value || typeof ResizeObserver === "undefined") return;
+  const observer = new ResizeObserver(() =>
+    target.scrollIntoView({ block: "start" }),
+  );
+  observer.observe(page.value);
+  const timer = setTimeout(() => releaseHold?.(), HOLD_MS);
+  const release = () => {
+    observer.disconnect();
+    clearTimeout(timer);
+    for (const ev of STOP_EVENTS) window.removeEventListener(ev, release);
+    if (releaseHold === release) releaseHold = null;
+  };
+  for (const ev of STOP_EVENTS)
+    window.addEventListener(ev, release, { passive: true });
+  releaseHold = release;
+}
+
+onBeforeUnmount(() => releaseHold?.());
 onMounted(scrollToHash);
 watch(() => route.hash, scrollToHash);
 
@@ -74,7 +112,7 @@ async function jump(id: string) {
       <h1 class="view-header-title">Verwaltung</h1>
     </div>
 
-    <div v-if="isAdmin" class="admin-page">
+    <div v-if="isAdmin" ref="page" class="admin-page">
       <nav class="admin-toc" aria-label="Abschnitte">
         <a
           v-for="s in ADMIN_SECTIONS"
@@ -288,6 +326,11 @@ async function jump(id: string) {
 
 #administration .admin-btn-primary:hover:not(:disabled) {
   background: var(--color-primary-hover);
+}
+
+/* Dunkel ist das Primärgrün hell: dunkle Schrift statt Weiß (Kontrast) */
+html[data-bs-theme="dark"] #administration .admin-btn-primary {
+  color: var(--color-surface);
 }
 
 #administration .admin-btn-danger {

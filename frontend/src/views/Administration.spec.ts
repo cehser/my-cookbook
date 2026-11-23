@@ -123,6 +123,35 @@ describe("Administration", () => {
     w.unmount();
   });
 
+  it("hält das Ziel, wenn Abschnitte darüber nachladen, bis zur ersten Eingabe", async () => {
+    let onResize: (() => void) | null = null;
+    const disconnect = vi.fn();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: () => void) {
+          onResize = cb;
+        }
+        observe() {}
+        disconnect = disconnect;
+      },
+    );
+    try {
+      const w = await render({ role: "admin" }, "/administration#freigaben");
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      onResize!(); // Nutzer geladen, Seite wächst
+      expect(scrollIntoView).toHaveBeenCalledTimes(2);
+      expect(scrollIntoView.mock.contexts.at(-1)).toBe(
+        document.getElementById("freigaben"),
+      );
+      window.dispatchEvent(new Event("touchstart"));
+      expect(disconnect).toHaveBeenCalledOnce();
+      w.unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("ohne Admin-Rolle in der Oberfläche keine Abschnitte", async () => {
     const w = await render({ role: "editor" });
     expect(w.findAll("section")).toHaveLength(0);
