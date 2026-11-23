@@ -15,14 +15,9 @@ import { generateUUID } from "@/js/uuid";
 import { deepCopyJSON } from "@/js/deepCopy";
 import { saveBlob } from "@/js/download";
 import { recipeUrl, editUrl } from "@/js/slug";
-import {
-  appendedId,
-  appendToast,
-  deleteConfirmOptions,
-} from "@/js/appendFeedback";
+import { appendedId, appendToast } from "@/js/appendFeedback";
 import { canFavorite } from "@/auth/role";
 import { useRecipeDelete } from "@/composables/useRecipeDelete";
-import { useConfirm } from "@/composables/useConfirm";
 import AppMenu from "@/components/common/AppMenu.vue";
 import { recipeLookupState } from "@/js/recipeLookup";
 
@@ -34,7 +29,6 @@ const uiStore = useUIStore();
 const { toast: showToast } = useToast();
 const { trackRecipe, forgetRecipe } = useRecentRecipes();
 const { deleteRecipe: removeRecipe } = useRecipeDelete();
-const { confirm } = useConfirm();
 
 const idRef = computed(() => props.id);
 const { current_recipe, own_picture_src } = useRecipeHelper({
@@ -148,10 +142,12 @@ async function deleteRecipe() {
     showToast("Rezept konnte nicht gelöscht werden", "danger");
     return;
   }
-  const { recipe_uuid, recipe_name } = current_recipe.value;
-  if (!(await confirm(deleteConfirmOptions(recipe_name)))) return;
-  // Scheitern meldet useRecipeDelete; das Rezept bleibt geöffnet
-  if (await removeRecipe(recipe_uuid)) router.push("/");
+  const { recipe_uuid } = current_recipe.value;
+  // Erst zur Übersicht, dann löschen: Sonst meldete diese Ansicht kurz
+  // „Rezept nicht gefunden“. Toast mit Rückgängig erscheint dort.
+  // Navigation abgebrochen: nichts löschen
+  if (await router.push("/")) return;
+  await removeRecipe(recipe_uuid);
 }
 
 function shareRecipe() {

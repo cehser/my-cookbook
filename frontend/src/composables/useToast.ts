@@ -14,6 +14,13 @@ export interface ToastAction {
 
 export interface ToastOptions {
   action?: ToastAction;
+  /** Anzeigedauer in ms (Vorgabe 5 s) */
+  durationMs?: number;
+  /**
+   * Countdown beim Überfahren mit der Maus nicht anhalten: für Toasts, deren
+   * Knopf an eine feste Frist gebunden ist (Rückgängig beim Löschen, U.18)
+   */
+  noHoverPause?: boolean;
 }
 
 /** Laufender Toast: vorzeitig schließen, Ende abwarten */
@@ -31,13 +38,14 @@ export function useToast() {
     variant: ColorVariant = "primary",
     options: ToastOptions = {},
   ): ToastHandle => {
-    const { action } = options;
+    const { action, durationMs = TOAST_DURATION_MS, noHoverPause } = options;
     const toast = create({
       position: "bottom-end",
       body: message,
       variant,
       solid: true,
-      modelValue: TOAST_DURATION_MS,
+      modelValue: durationMs,
+      noHoverPause,
       slots: action
         ? {
             default: ({ hide }) =>

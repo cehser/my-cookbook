@@ -447,6 +447,11 @@ export interface TransferReport {
 export interface TransferHandlers {
   /** Rezept ist angelegt: in Liste und Cache übernehmen. */
   onCreated: (detail: RecipeDetail) => void;
+  /**
+   * Zum Löschen vorgemerkt (Rückgängig noch möglich bzw. `DELETE`
+   * ausstehend, `store/pendingDeletes.ts`): nicht anlegen.
+   */
+  held?: ReadonlySet<string>;
 }
 
 let transferInFlight: Promise<TransferReport> | null = null;
@@ -476,6 +481,7 @@ const MAX_UPDATES = 3;
 
 async function doTransfer({
   onCreated,
+  held,
 }: TransferHandlers): Promise<TransferReport> {
   const report: TransferReport = {
     transferred: 0,
@@ -500,7 +506,8 @@ async function doTransfer({
       (e) =>
         !e.deleted &&
         e.rejected === undefined &&
-        !removing.has(e.recipe.recipe_uuid),
+        !removing.has(e.recipe.recipe_uuid) &&
+        !held?.has(e.recipe.recipe_uuid),
     );
     for (const { recipe: listed } of open) {
       // Vor der Prüfung setzen: Eine Löschung danach überlässt das `DELETE`

@@ -82,16 +82,6 @@ function updateRejectedMessage(error: unknown, name?: string): string {
   return `${what} angelegt, letzte Änderung nicht übertragen: ${rejectReason(error)}.`;
 }
 
-/** Rückfrage vor dem Löschen eines Rezepts (`useConfirm().confirm`), überall gleich. */
-export function deleteConfirmOptions(name: string | undefined): ConfirmOptions {
-  return {
-    title: name ? `Rezept „${name}“ löschen?` : "Rezept löschen?",
-    confirmLabel: "Löschen",
-    cancelLabel: "Behalten",
-    danger: true,
-  };
-}
-
 /** Rückfrage vor dem Widerrufen eines Share-Links (Rezeptansicht, Verwaltung). */
 export function revokeShareConfirmOptions(
   name: string | undefined,
@@ -106,8 +96,9 @@ export function revokeShareConfirmOptions(
 }
 
 /** Fehlermeldung, wenn das Löschen scheiterte; das Rezept bleibt. */
-export function deleteFailedMessage(error: unknown): string {
-  return `Rezept nicht gelöscht: ${rejectReason(error)}.`;
+export function deleteFailedMessage(error: unknown, name?: string): string {
+  const what = name ? `Rezept „${name}“` : "Rezept";
+  return `${what} nicht gelöscht: ${rejectReason(error)}.`;
 }
 
 /** Fehlermeldung, wenn `setRecipe` bzw. `setRecipeTags` scheiterte. */

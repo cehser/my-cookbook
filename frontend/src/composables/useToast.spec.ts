@@ -52,6 +52,24 @@ describe("useToast", () => {
     expect(document.querySelector(".toast")).toBeNull();
   });
 
+  it("Hover hält den Countdown an, außer mit noHoverPause (Rückgängig, U.18)", async () => {
+    vi.useFakeTimers();
+    mountApp();
+    toast("Normal", "info");
+    toast("Rezept gelöscht.", "info", { durationMs: 3000, noHoverPause: true });
+    await flushPromises();
+    for (const el of document.querySelectorAll(".toast")) {
+      el.dispatchEvent(new MouseEvent("mouseenter"));
+    }
+    await vi.advanceTimersByTimeAsync(6000);
+    await flushPromises();
+    const texts = [...document.querySelectorAll(".toast")].map(
+      (el) => el.textContent,
+    );
+    // Der normale Toast wartet unter der Maus, der mit Frist schließt
+    expect(texts.join()).toContain("Normal");
+    expect(texts.join()).not.toContain("Rezept gelöscht.");
+  });
   it("Aktion: Knopf ruft den Handler einmal auf und schließt den Toast", async () => {
     vi.useFakeTimers();
     mountApp();
