@@ -1,3 +1,13 @@
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Gültige UUID als Rezept-ID; die Nil-UUID lehnt das Backend ab (422). */
+export function isUuid(value: unknown): value is string {
+  return (
+    typeof value === "string" && UUID_RE.test(value) && !/^[0-]+$/.test(value)
+  );
+}
+
 /**
  * Generate a UUID v4 (random UUID); without `crypto.randomUUID` a fallback
  * based on `Math.random`.
