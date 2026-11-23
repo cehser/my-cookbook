@@ -17,21 +17,20 @@ export function useIngredientEditor(recipe: Ref<Recipe | null>) {
     return [...units].sort();
   });
 
+  // Leere Zeile, der Name ist nur Platzhalter (E-14); bleibt sie leer,
+  // fällt sie beim Speichern weg (js/recipeRows.ts)
   function addIngredient(section: string) {
     recipe.value?.ingredients.push({
-      name: "Neue Zutat",
+      name: "",
       amounts: [{ amount: null, unit: "" }],
       section,
     });
   }
 
-  function deleteIngredient(index: number) {
-    recipe.value?.ingredients.splice(index, 1);
-  }
-
+  // An Ort und Stelle: Der Eintrag behält seine Identität (Zeilenschlüssel)
   function updateIngredient(index: number, ingredient: Ingredient) {
-    if (!recipe.value) return;
-    recipe.value.ingredients[index] = ingredient;
+    const target = recipe.value?.ingredients[index];
+    if (target) Object.assign(target, ingredient);
   }
 
   function reorderIngredientInSection(
@@ -83,7 +82,6 @@ export function useIngredientEditor(recipe: Ref<Recipe | null>) {
   return {
     ingredient_units,
     addIngredient,
-    deleteIngredient,
     updateIngredient,
     reorderIngredientInSection,
     crossMoveIngredient,

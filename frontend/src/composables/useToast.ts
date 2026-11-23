@@ -16,6 +16,13 @@ export interface ToastOptions {
   action?: ToastAction;
 }
 
+/** Laufender Toast: vorzeitig schließen, Ende abwarten */
+export interface ToastHandle {
+  hide: () => void;
+  /** erfüllt, sobald der Toast ausgeblendet ist */
+  closed: Promise<void>;
+}
+
 export function useToast() {
   const { create } = useBootstrapToast();
 
@@ -23,7 +30,7 @@ export function useToast() {
     message: string,
     variant: ColorVariant = "primary",
     options: ToastOptions = {},
-  ): void => {
+  ): ToastHandle => {
     const { action } = options;
     const toast = create({
       position: "bottom-end",
@@ -54,7 +61,8 @@ export function useToast() {
     });
     // show() endet mit dem Ausblenden; danach aus dem Orchestrator entfernen,
     // sonst sammeln sich ausgeblendete Toasts im Store
-    void toast.show().then(() => toast.destroy());
+    const closed = toast.show().then(() => toast.destroy());
+    return { hide: () => toast.hide(), closed };
   };
 
   return {

@@ -1,107 +1,125 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, nextTick, ref, useId } from "vue";
 import { useTextareaAutosize } from "@vueuse/core";
+import RowMenu from "@/components/edit/RowMenu.vue";
+import { textList } from "@/js/textList";
 import type { Step } from "@/types/recipe";
 
+/**
+ * Schrittzeile (Konzept Editor 4.2, 5.3): Nummer je Abschnitt (R-13),
+ * mitwachsendes Textfeld in 16 px, Zeilenumbruch erlaubt, ⋯-Menü wie bei
+ * Zutaten ohne Verarbeitung. Die Notiz erscheint sofort mit Fokus (E-15).
+ */
 const props = defineProps<{
   step: Step;
-  index: number;
   number: number;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  targetSections: string[];
 }>();
 
 const emit = defineEmits<{
-  delete: [];
   "update:step": [value: string];
   "update:notes": [value: string[]];
+  delete: [];
+  move: [direction: "up" | "down"];
+  "move-to": [section: string];
 }>();
 
+const id = useId();
+const notesRef = ref<HTMLTextAreaElement | null>(null);
 const { textarea } = useTextareaAutosize({
   input: computed(() => props.step.step),
-  onResize() {
-    // auto-handled
-  },
 });
 
-const notesText = computed(() => (props.step.notes ?? []).join("\n"));
-const hasNotes = computed(() => notesText.value.length > 0);
+// Altbestand: einzelner Text statt Liste (textList wie die Rezeptansicht)
+const notes = computed(() => textList(props.step.notes));
+const hasNotes = computed(() => notes.value.length > 0);
+const notesText = computed(() => notes.value.join("\n"));
 
-function onInput(event: Event) {
-  const value = (event.target as HTMLTextAreaElement).value;
-  emit("update:step", value);
+async function toggleNotes() {
+  const adding = !hasNotes.value;
+  emit("update:notes", adding ? [""] : []);
+  if (adding) {
+    await nextTick();
+    notesRef.value?.focus();
+  }
 }
 
-function addNote() {
-  emit("update:notes", [...(props.step.notes ?? []), ""]);
+function focus() {
+  textarea.value?.focus();
 }
 
-function updateNotes(text: string) {
-  emit("update:notes", text ? text.split("\n") : []);
-}
-
-function removeNotes() {
-  emit("update:notes", []);
-}
+defineExpose({ focus });
 </script>
 
 <template>
-  <div class="step-row-wrapper">
-    <div class="step-row">
-      <span class="drag-handle" title="Ziehen zum Verschieben">
+  <div class="step-row">
+    <div class="step-row-main">
+      <span
+        class="drag-handle"
+        title="Ziehen zum Verschieben"
+        aria-hidden="true"
+      >
         <i class="bi bi-grip-vertical"></i>
       </span>
 
-      <span class="step-number">{{ number }}.</span>
+      <label :for="`${id}-text`" class="step-number">
+        {{ number }}<span class="visually-hidden">. Schritt</span>
+      </label>
 
-      <div class="step-text">
-        <textarea
-          ref="textarea"
-          class="form-control form-control-sm"
-          placeholder="Schritt beschreiben..."
-          :value="step.step"
-          @input="onInput"
-          rows="1"
-        ></textarea>
-      </div>
+      <textarea
+        :id="`${id}-text`"
+        ref="textarea"
+        rows="1"
+        class="form-control step-text"
+        placeholder="Schritt beschreiben"
+        data-field="step"
+        :value="step.step"
+        @input="
+          emit('update:step', ($event.target as HTMLTextAreaElement).value)
+        "
+      ></textarea>
 
-      <div class="step-actions">
-        <BButton
-          v-if="!hasNotes"
-          size="sm"
-          variant="outline-secondary"
-          title="Notiz hinzufügen"
-          aria-label="Notiz hinzufügen"
-          @click="addNote"
-        >
-          <i class="bi bi-chat-square-text"></i>
-        </BButton>
-        <BButton
-          size="sm"
-          variant="outline-danger"
-          title="Schritt löschen"
-          aria-label="Schritt löschen"
-          @click="emit('delete')"
-        >
-          <i class="bi bi-trash"></i>
-        </BButton>
-      </div>
+      <RowMenu
+        :label="`Aktionen für Schritt ${number}`"
+        :has-notes="hasNotes"
+        :can-move-up="canMoveUp"
+        :can-move-down="canMoveDown"
+        :target-sections="targetSections"
+        @toggle-notes="toggleNotes"
+        @move="emit('move', $event)"
+        @move-to="emit('move-to', $event)"
+        @delete="emit('delete')"
+      />
     </div>
 
-    <!-- Inline-Notiz -->
-    <div v-if="hasNotes" class="step-notes">
+    <div v-if="hasNotes" class="step-extra row-extra">
+      <span class="row-extra-mark" aria-hidden="true">↳</span>
+      <label :for="`${id}-notes`" class="visually-hidden">Notiz</label>
       <textarea
-        class="form-control form-control-sm"
+        :id="`${id}-notes`"
+        ref="notesRef"
         rows="1"
-        placeholder="Notiz..."
+        class="form-control"
+        placeholder="Notiz"
+        data-field="notes"
         :value="notesText"
-        @input="updateNotes(($event.target as HTMLTextAreaElement).value)"
+        @input="
+          emit(
+            'update:notes',
+            ($event.target as HTMLTextAreaElement).value.split('\n'),
+          )
+        "
       ></textarea>
       <button
-        class="btn-note-remove"
+        type="button"
+        class="row-extra-remove"
         title="Notiz entfernen"
         aria-label="Notiz entfernen"
-        @click="removeNotes"
+        @click="toggleNotes"
       >
-        <i class="bi bi-x"></i>
+        <i class="bi bi-x-lg" aria-hidden="true"></i>
       </button>
     </div>
   </div>
@@ -109,100 +127,41 @@ function removeNotes() {
 
 <style scoped>
 .step-row {
+  margin-bottom: var(--space-2);
+}
+
+.step-row-main {
   display: flex;
   align-items: flex-start;
   gap: 6px;
-  margin-bottom: 2px;
-}
-
-.drag-handle {
-  cursor: grab;
-  padding: 4px;
-  color: var(--color-text-muted);
-  font-size: 1.1em;
-  min-width: 20px;
-  display: flex;
-  align-items: center;
-  margin-top: 4px;
-}
-
-.drag-handle:active {
-  cursor: grabbing;
 }
 
 .step-number {
-  font-weight: 600;
-  min-width: 24px;
+  min-width: 20px;
+  margin: 0;
+  line-height: var(--action-btn-size);
   text-align: right;
-  margin-top: 6px;
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text-muted);
+}
+
+.step-text,
+.step-row .form-control {
+  min-height: var(--action-btn-size);
+  font-size: var(--font-size-md);
 }
 
 .step-text {
   flex: 1;
   min-width: 0;
-}
-
-.step-text textarea {
   resize: none;
   overflow: hidden;
+  line-height: 1.35;
+  padding-top: 10px;
+  padding-bottom: 10px;
 }
 
-.step-actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  flex-shrink: 0;
-  margin-top: 2px;
-}
-
-.step-notes {
-  display: flex;
-  align-items: flex-start;
-  gap: 4px;
-  margin-left: 52px;
-  margin-bottom: 4px;
-}
-
-.step-notes textarea {
-  resize: none;
-  font-size: 0.82em;
-  color: var(--color-text-muted);
-  flex: 1;
-}
-
-.btn-note-remove {
-  background: none;
-  border: none;
-  color: var(--color-text-muted);
-  padding: 2px 4px;
-  cursor: pointer;
-  font-size: 0.9em;
-  line-height: 1;
-}
-
-.btn-note-remove:hover {
-  color: var(--color-danger);
-}
-
-.step-row-wrapper {
-  margin-bottom: 4px;
-}
-
-@media (max-width: 768px) {
-  .drag-handle {
-    min-width: 44px;
-    min-height: 44px;
-    justify-content: center;
-    font-size: 1.3em;
-  }
-
-  .step-number {
-    min-width: 20px;
-  }
-
-  .step-notes {
-    margin-left: 44px;
-  }
+.step-extra {
+  margin-left: 26px;
 }
 </style>

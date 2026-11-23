@@ -1,4 +1,4 @@
-/** Editor (U.5) und Ladefehler im Editor. */
+/** Editor (U.5, U.6 Zeilen) und Ladefehler im Editor. */
 
 import type { Scenario } from "../types.ts";
 import { SERVER_ID, apfelkuchen, user } from "./common.ts";
@@ -121,4 +121,121 @@ export const scenarios: Scenario[] = [
     responses: { "GET /recipes/:id": { status: 503 } },
     waitForText: "Rezept konnte nicht geladen werden",
   },
+  // U.6: Editor-Zeilen (Zutaten, ⋯-Menü, Löschen, Schritte, leeres Rezept)
+  ...editRowScenarios(),
 ];
+
+function editRowScenarios(): Scenario[] {
+  const ZEILEN_ID = "c5e1d7a2-94b3-4f08-a6e2-1b7d3c9f0e47";
+  const ragu = {
+    id: ZEILEN_ID,
+    recipe_name: "Ragù alla Bolognese",
+    data: {
+      yields: [{ unit: "Portionen", value: 4 }],
+      ingredients: [
+        {
+          name: "Rinderhackfleisch",
+          amounts: [{ amount: 400, unit: "g" }],
+          section: "",
+        },
+        {
+          name: "Zwiebel",
+          amounts: [{ amount: 1, unit: "Stück" }],
+          processing: ["fein gewürfelt"],
+          section: "",
+        },
+        {
+          name: "Rotwein, trocken",
+          amounts: [{ amount: 150, unit: "ml" }],
+          notes: ["oder Brühe"],
+          section: "",
+        },
+        { name: "Salz", amounts: [{ amount: null, unit: "" }], section: "" },
+        {
+          name: "Tomaten, passiert",
+          amounts: [{ amount: 1.5, unit: "Dosen" }],
+          section: "",
+        },
+      ],
+      steps: [
+        {
+          step: "Zwiebel, Karotte und Sellerie fein würfeln und in Olivenöl glasig dünsten.",
+          section: "",
+        },
+        {
+          step: "Hackfleisch zugeben und krümelig braten.",
+          notes: ["Bei uns 10 min länger"],
+          section: "",
+        },
+        { step: "Mit Rotwein ablöschen und einkochen lassen.", section: "" },
+      ],
+    },
+  };
+  const einzeln = {
+    id: ZEILEN_ID,
+    recipe_name: "Ragù alla Bolognese",
+    data: {
+      ingredients: [
+        {
+          name: "Rinderhackfleisch",
+          amounts: [{ amount: 400, unit: "g" }],
+          section: "",
+        },
+      ],
+      steps: [],
+    },
+  };
+  const base = {
+    route: `/edit/${ZEILEN_ID}`,
+    seed: { user, serverRecipes: [ragu] },
+    waitForText: "Zutaten",
+  };
+  const menu =
+    ".ingredient-list > .ingredient-row:nth-child(3) .row-menu-toggle";
+  return [
+    {
+      ...base,
+      name: "edit-zeilen-zutaten",
+      description:
+        "Editor (U.6): Zutatzeilen Menge | Einheit | Name | ⋯, Verarbeitung und Notiz als Zusatzzeile",
+      clicks: [{ scrollTo: ".section-ingredients .section-col-title" }],
+    },
+    {
+      ...base,
+      name: "edit-zeilen-menue",
+      description:
+        "Editor (U.6): ⋯-Menü einer Zutat mit Notiz, Verarbeitung, Verschieben, Löschen",
+      clicks: [{ scrollTo: ".section-ingredients .section-col-title" }, menu],
+    },
+    {
+      ...base,
+      name: "edit-zeilen-geloescht",
+      description: "Editor (U.6): Zutat gelöscht, Toast mit „Rückgängig“",
+      clicks: [
+        { scrollTo: ".section-ingredients .section-col-title" },
+        menu,
+        "[role=menuitem]:has-text('Löschen')",
+      ],
+    },
+    {
+      ...base,
+      name: "edit-zeilen-schritte",
+      description:
+        "Editor (U.6): Schritte mit Nummer, mitwachsendem Text und Notiz",
+      clicks: [{ scrollTo: ".section-steps .row-add" }],
+    },
+    {
+      ...base,
+      seed: { user, serverRecipes: [einzeln] },
+      name: "edit-zeilen-leer-hinweis",
+      description:
+        "Editor (U.6): letzte Zutat gelöscht, Speichern → Hinweis statt Speichern",
+      clicks: [
+        { scrollTo: ".section-ingredients .row-add" },
+        ".ingredient-row .row-menu-toggle",
+        "[role=menuitem]:has-text('Löschen')",
+        ".edit-save",
+      ],
+    },
+  ];
+}

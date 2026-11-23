@@ -1,142 +1,264 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import InlineEditField from "@/components/edit/InlineEditField.vue";
+import { computed, nextTick, ref, useId } from "vue";
+import { useTextareaAutosize } from "@vueuse/core";
+import RowMenu from "@/components/edit/RowMenu.vue";
+import { useQuantityInput } from "@/composables/useQuantityInput";
+import { textList } from "@/js/textList";
 import type { Ingredient } from "@/types/recipe";
 
+/**
+ * Zutatzeile `[Menge][Einheit][Name][⋯]` (Konzept Editor 4.2, D5 A, 5.2).
+ * „Weiter“ (Enter) springt Menge → Einheit → Name → `next` (nächste Zeile
+ * bzw. neue Zeile, das entscheidet die Liste). Notiz und Verarbeitung als
+ * Zusatzzeilen, nur wenn vorhanden; hinzufügen über das ⋯-Menü, das Feld
+ * bekommt sofort den Fokus (E-15). Die Zeile zeigt `amounts[0]`, weitere
+ * Mengen bleiben erhalten.
+ */
 const props = defineProps<{
   ingredient: Ingredient;
-  index: number;
-  ingredientUnits: string[];
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  targetSections: string[];
 }>();
 
 const emit = defineEmits<{
-  delete: [];
   update: [value: Ingredient];
+  delete: [];
+  move: [direction: "up" | "down"];
+  "move-to": [section: string];
+  /** „Weiter“ im Namensfeld */
+  next: [];
 }>();
 
-const notesText = computed(() => (props.ingredient.notes ?? []).join("\n"));
-const hasNotes = computed(() => notesText.value.length > 0);
+const id = useId();
+const amountRef = ref<HTMLInputElement | null>(null);
+const unitRef = ref<HTMLInputElement | null>(null);
+const notesRef = ref<HTMLTextAreaElement | null>(null);
+const processingRef = ref<HTMLInputElement | null>(null);
+
+// Feld vorhanden = Eintrag im Array, auch leer: Das Feld bleibt beim Leeren
+// stehen, erst ✕ oder das Menü entfernt es; leere Einträge fallen beim
+// Speichern weg (js/recipeRows.ts). Altbestand: einzelner Text statt Liste
+// (textList wie die Rezeptansicht)
+const notes = computed(() => textList(props.ingredient.notes));
+const processing = computed(() => textList(props.ingredient.processing));
+const hasNotes = computed(() => notes.value.length > 0);
+const hasProcessing = computed(() => processing.value.length > 0);
+const notesText = computed(() => notes.value.join("\n"));
+const processingText = computed(() => processing.value.join(", "));
+const name = computed(() => props.ingredient.name);
+const menuLabel = computed(() =>
+  props.ingredient.name.trim()
+    ? `Aktionen für ${props.ingredient.name.trim()}`
+    : "Aktionen für Zutat",
+);
+
+const { textarea: nameRef } = useTextareaAutosize({ input: name });
 
 function clone(): Ingredient {
-  return JSON.parse(JSON.stringify(props.ingredient));
+  const u = JSON.parse(JSON.stringify(props.ingredient)) as Ingredient;
+  if (!u.amounts?.length) u.amounts = [{ amount: null, unit: "" }];
+  return u;
 }
 
-function updateName(newName: string) {
+function patch(change: (u: Ingredient) => void) {
   const u = clone();
-  u.name = newName;
+  change(u);
   emit("update", u);
 }
 
-function updateAmount(newAmount: number) {
-  const u = clone();
-  u.amounts[0].amount = Number(newAmount);
-  emit("update", u);
+const amount = useQuantityInput(
+  () => props.ingredient.amounts?.[0]?.amount ?? null,
+  { onValue: (v) => patch((u) => (u.amounts[0]!.amount = v)) },
+);
+
+function onUnitInput(ev: Event) {
+  const value = (ev.target as HTMLInputElement).value;
+  patch((u) => (u.amounts[0]!.unit = value));
 }
 
-function updateUnit(newUnit: string) {
-  const u = clone();
-  u.amounts[0].unit = newUnit;
-  emit("update", u);
+function onNameInput(ev: Event) {
+  const el = ev.target as HTMLTextAreaElement;
+  // Kein Umbruch im Namen (Einfügen mit Zeilenumbruch)
+  const value = el.value.replace(/\s*\n\s*/g, " ");
+  if (value !== el.value) el.value = value;
+  patch((u) => (u.name = value));
 }
 
-function addNote() {
-  const u = clone();
-  u.notes = u.notes ?? [];
-  u.notes.push("");
-  emit("update", u);
+function onEnter(ev: KeyboardEvent, next: () => void) {
+  if (ev.isComposing) return;
+  ev.preventDefault();
+  next();
 }
 
-function updateNotes(text: string) {
-  const u = clone();
-  u.notes = text ? text.split("\n") : [];
-  emit("update", u);
+async function toggleNotes() {
+  const adding = !hasNotes.value;
+  patch((u) => (u.notes = adding ? [""] : []));
+  if (adding) {
+    await nextTick();
+    notesRef.value?.focus();
+  }
 }
 
-function removeNotes() {
-  const u = clone();
-  u.notes = [];
-  emit("update", u);
+async function toggleProcessing() {
+  const adding = !hasProcessing.value;
+  patch((u) => (u.processing = adding ? [""] : []));
+  if (adding) {
+    await nextTick();
+    processingRef.value?.focus();
+  }
 }
+
+function onNotesInput(ev: Event) {
+  const text = (ev.target as HTMLTextAreaElement).value;
+  patch((u) => (u.notes = text.split("\n")));
+}
+
+function onProcessingInput(ev: Event) {
+  const text = (ev.target as HTMLInputElement).value;
+  patch((u) => (u.processing = [text]));
+}
+
+function focus(field: "amount" | "name" = "amount") {
+  (field === "amount" ? amountRef.value : nameRef.value)?.focus();
+}
+
+defineExpose({ focus });
 </script>
 
 <template>
   <div class="ingredient-row">
     <div class="ingredient-row-main">
-      <span class="drag-handle" title="Ziehen zum Verschieben">
+      <span
+        class="drag-handle"
+        title="Ziehen zum Verschieben"
+        aria-hidden="true"
+      >
         <i class="bi bi-grip-vertical"></i>
       </span>
 
-      <div class="ingredient-name">
-        <InlineEditField
-          :model-value="ingredient.name"
-          placeholder="Zutatname"
-          @update:model-value="updateName"
-        />
-      </div>
+      <label :for="`${id}-amount`" class="visually-hidden">Menge</label>
+      <input
+        :id="`${id}-amount`"
+        ref="amountRef"
+        type="text"
+        inputmode="decimal"
+        enterkeyhint="next"
+        autocomplete="off"
+        class="form-control ingredient-amount"
+        :class="{ 'is-invalid': amount.error.value }"
+        placeholder="Menge"
+        data-field="amount"
+        :value="amount.text.value"
+        :aria-invalid="amount.error.value ? 'true' : undefined"
+        :aria-describedby="amount.error.value ? `${id}-hint` : undefined"
+        @input="amount.onInput"
+        @keydown.enter="onEnter($event, () => unitRef?.focus())"
+      />
 
-      <div class="ingredient-amount">
-        <input
-          type="number"
-          class="form-control form-control-sm"
-          placeholder="Menge"
-          min="0.001"
-          step="0.001"
-          :value="ingredient.amounts[0]?.amount"
-          @input="
-            updateAmount(Number(($event.target as HTMLInputElement).value))
-          "
-        />
-      </div>
+      <label :for="`${id}-unit`" class="visually-hidden">Einheit</label>
+      <input
+        :id="`${id}-unit`"
+        ref="unitRef"
+        type="text"
+        enterkeyhint="next"
+        autocomplete="off"
+        autocapitalize="none"
+        class="form-control ingredient-unit"
+        placeholder="Einheit"
+        list="ingredient-units-list"
+        data-field="unit"
+        :value="ingredient.amounts?.[0]?.unit ?? ''"
+        @input="onUnitInput"
+        @keydown.enter="onEnter($event, () => nameRef?.focus())"
+      />
 
-      <div class="ingredient-unit">
-        <input
-          class="form-control form-control-sm"
-          placeholder="Einheit"
-          list="ingredient-units-list"
-          :value="ingredient.amounts[0]?.unit"
-          @change="updateUnit(($event.target as HTMLInputElement).value)"
-        />
-      </div>
+      <label :for="`${id}-name`" class="visually-hidden">Zutat</label>
+      <textarea
+        :id="`${id}-name`"
+        ref="nameRef"
+        rows="1"
+        enterkeyhint="next"
+        class="form-control ingredient-name"
+        placeholder="Zutat"
+        data-field="name"
+        :value="ingredient.name"
+        @input="onNameInput"
+        @keydown.enter="onEnter($event, () => emit('next'))"
+      ></textarea>
 
-      <div class="ingredient-actions">
-        <BButton
-          v-if="!hasNotes"
-          size="sm"
-          variant="outline-secondary"
-          title="Notiz hinzufügen"
-          aria-label="Notiz hinzufügen"
-          @click="addNote"
-        >
-          <i class="bi bi-chat-square-text"></i>
-        </BButton>
-        <BButton
-          size="sm"
-          variant="outline-danger"
-          title="Zutat löschen"
-          aria-label="Zutat löschen"
-          @click="emit('delete')"
-        >
-          <i class="bi bi-trash"></i>
-        </BButton>
-      </div>
+      <RowMenu
+        :label="menuLabel"
+        :has-notes="hasNotes"
+        with-processing
+        :has-processing="hasProcessing"
+        :can-move-up="canMoveUp"
+        :can-move-down="canMoveDown"
+        :target-sections="targetSections"
+        @toggle-notes="toggleNotes"
+        @toggle-processing="toggleProcessing"
+        @move="emit('move', $event)"
+        @move-to="emit('move-to', $event)"
+        @delete="emit('delete')"
+      />
     </div>
 
-    <!-- Inline-Notiz: nur wenn gefüllt -->
-    <div v-if="hasNotes" class="ingredient-notes">
+    <div
+      v-if="amount.error.value"
+      :id="`${id}-hint`"
+      class="invalid-feedback d-block ingredient-extra"
+    >
+      {{ amount.error.value }}
+    </div>
+
+    <div v-if="hasProcessing" class="ingredient-extra row-extra">
+      <span class="row-extra-mark" aria-hidden="true">↳</span>
+      <label :for="`${id}-processing`" class="visually-hidden"
+        >Verarbeitung</label
+      >
+      <input
+        :id="`${id}-processing`"
+        ref="processingRef"
+        type="text"
+        autocomplete="off"
+        class="form-control"
+        placeholder="Verarbeitung, z. B. fein gewürfelt"
+        data-field="processing"
+        :value="processingText"
+        @input="onProcessingInput"
+      />
+      <button
+        type="button"
+        class="row-extra-remove"
+        title="Verarbeitung entfernen"
+        aria-label="Verarbeitung entfernen"
+        @click="toggleProcessing"
+      >
+        <i class="bi bi-x-lg" aria-hidden="true"></i>
+      </button>
+    </div>
+
+    <div v-if="hasNotes" class="ingredient-extra row-extra">
+      <span class="row-extra-mark" aria-hidden="true">↳</span>
+      <label :for="`${id}-notes`" class="visually-hidden">Notiz</label>
       <textarea
-        class="form-control form-control-sm"
+        :id="`${id}-notes`"
+        ref="notesRef"
         rows="1"
-        placeholder="Notiz..."
+        class="form-control"
+        placeholder="Notiz"
+        data-field="notes"
         :value="notesText"
-        @input="updateNotes(($event.target as HTMLTextAreaElement).value)"
+        @input="onNotesInput"
       ></textarea>
       <button
-        class="btn-note-remove"
+        type="button"
+        class="row-extra-remove"
         title="Notiz entfernen"
         aria-label="Notiz entfernen"
-        @click="removeNotes"
+        @click="toggleNotes"
       >
-        <i class="bi bi-x"></i>
+        <i class="bi bi-x-lg" aria-hidden="true"></i>
       </button>
     </div>
   </div>
@@ -144,120 +266,53 @@ function removeNotes() {
 
 <style scoped>
 .ingredient-row {
-  margin-bottom: 4px;
+  margin-bottom: var(--space-2);
 }
 
 .ingredient-row-main {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
 }
 
-.drag-handle {
-  cursor: grab;
-  padding: 4px;
-  color: var(--color-text-muted);
-  font-size: 1.1em;
-  min-width: 20px;
-  display: flex;
-  align-items: center;
+.ingredient-row .form-control {
+  min-height: var(--action-btn-size);
+  font-size: var(--font-size-md);
+  padding-left: var(--space-2);
+  padding-right: var(--space-2);
 }
 
-.drag-handle:active {
-  cursor: grabbing;
-}
-
-.ingredient-name {
-  flex: 2;
-  min-width: 0;
-}
-
+/* Konzept 4.2: Menge 64, Einheit 76, Rest für den Namen */
 .ingredient-amount {
-  width: 80px;
+  width: 64px;
   flex-shrink: 0;
 }
 
 .ingredient-unit {
-  width: 100px;
+  width: 76px;
   flex-shrink: 0;
 }
 
-.ingredient-actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  flex-shrink: 0;
+.ingredient-row .ingredient-amount,
+.ingredient-row .ingredient-unit {
+  padding-left: 6px;
+  padding-right: 6px;
 }
 
-.ingredient-notes {
-  display: flex;
-  align-items: flex-start;
-  gap: 4px;
-  margin-left: 26px;
-  margin-top: 2px;
-  margin-bottom: 4px;
-}
-
-.ingredient-notes textarea {
-  resize: none;
-  font-size: 0.82em;
-  color: var(--color-text-muted);
+/* Mitwachsend: lange Namen brechen um statt abgeschnitten zu werden */
+.ingredient-name {
   flex: 1;
+  min-width: 0;
+  resize: none;
+  overflow: hidden;
+  line-height: 1.35;
+  /* einzeilig auf Höhe der Nachbarfelder (44 pt) */
+  padding-top: 10px;
+  padding-bottom: 10px;
 }
 
-.btn-note-remove {
-  background: none;
-  border: none;
-  color: var(--color-text-muted);
-  padding: 2px 4px;
-  cursor: pointer;
-  font-size: 0.9em;
-  line-height: 1;
-}
-
-.btn-note-remove:hover {
-  color: var(--color-danger);
-}
-
-@media (max-width: 768px) {
-  .drag-handle {
-    min-width: 44px;
-    min-height: 44px;
-    justify-content: center;
-    font-size: 1.3em;
-  }
-
-  .ingredient-row-main {
-    flex-wrap: wrap;
-  }
-
-  .ingredient-name {
-    flex-basis: calc(100% - 50px);
-    order: 1;
-  }
-
-  .drag-handle {
-    order: 0;
-  }
-
-  .ingredient-amount {
-    width: auto;
-    flex: 1;
-    order: 2;
-  }
-
-  .ingredient-unit {
-    width: auto;
-    flex: 1;
-    order: 3;
-  }
-
-  .ingredient-actions {
-    order: 4;
-  }
-
-  .ingredient-notes {
-    margin-left: 44px;
-  }
+.ingredient-amount.is-invalid {
+  background-image: none;
+  padding-right: var(--space-2);
 }
 </style>
