@@ -259,6 +259,7 @@ function goBack() {
 
     <!-- Pending user hint -->
     <BContainer v-if="settings.role === 'pending'" class="mt-5">
+      <h1 class="visually-hidden">Rezept</h1>
       <div class="alert alert-info text-center">
         <i class="bi bi-hourglass-split"></i>
         Dein Account wartet auf Freigabe durch einen Admin.
@@ -273,11 +274,11 @@ function goBack() {
         aria-hidden="true"
       ></i>
       <template v-if="lookup === 'not-found'">
-        <h2>Rezept nicht gefunden</h2>
+        <h1>Rezept nicht gefunden</h1>
         <p>Es wurde gelöscht, oder der Link ist veraltet.</p>
       </template>
       <template v-else>
-        <h2>Rezept nicht verfügbar</h2>
+        <h1>Rezept nicht verfügbar</h1>
         <p>
           Es ist auf diesem Gerät nicht gespeichert und kann gerade nicht vom
           Server geladen werden. Mit Verbindung erneut öffnen.
@@ -290,6 +291,7 @@ function goBack() {
 
     <!-- Loading state -->
     <div v-else-if="!current_recipe" class="text-center mt-5">
+      <h1 class="visually-hidden">Rezept</h1>
       <div class="spinner-border" role="status">
         <span class="visually-hidden">Laden...</span>
       </div>
@@ -335,7 +337,7 @@ function goBack() {
   color: var(--color-text-muted);
 }
 
-.recipe-missing h2 {
+.recipe-missing h1 {
   margin: var(--space-3) 0 var(--space-2);
   font-size: var(--font-size-xl);
 }

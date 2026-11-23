@@ -151,6 +151,7 @@ function onAIImport() {
 
 <template>
   <div id="home-view" :class="{ 'with-fab': canEdit }">
+    <h1 class="visually-hidden">Rezepte</h1>
     <BContainer fluid>
       <!-- KI-Import: Zustand in useImportPages, überdauert das Schließen -->
       <AppSheet
@@ -168,7 +169,7 @@ function onAIImport() {
         class="alert alert-info mt-4 text-center"
       >
         <i class="bi bi-hourglass-split fs-1 d-block mb-2"></i>
-        <h5>Dein Account wartet auf Freigabe</h5>
+        <h2 class="h5">Dein Account wartet auf Freigabe</h2>
         <p class="mb-0">
           Ein Administrator muss deinen Zugang erst freischalten, bevor du
           Rezepte sehen kannst.
@@ -178,9 +179,9 @@ function onAIImport() {
       <template v-if="settings.role !== 'pending'">
         <!-- Recent Recipes -->
         <section v-if="recentRecipes.length" class="mt-3 mb-3">
-          <h6 class="section-label">
+          <h2 class="section-label">
             <i class="bi bi-clock-history"></i> Zuletzt geöffnet
-          </h6>
+          </h2>
           <div class="recent-scroll">
             <div
               v-for="recipe in recentRecipes"
@@ -204,12 +205,12 @@ function onAIImport() {
 
         <!-- Drafts -->
         <section v-if="draftRecipes.length" class="mb-3">
-          <h6 class="section-label">
+          <h2 class="section-label">
             <i class="bi bi-pencil-square"></i>
             {{ draftRecipes.length }} Entwürf{{
               draftRecipes.length === 1 ? "" : "e"
             }}
-          </h6>
+          </h2>
           <div class="draft-scroll">
             <router-link
               v-for="recipe in draftRecipes"
@@ -228,10 +229,10 @@ function onAIImport() {
           <div
             class="d-flex justify-content-between align-items-center mb-2 mt-2"
           >
-            <h6 class="section-label mb-0">
+            <h2 class="section-label mb-0">
               Alle Rezepte
               <span class="text-muted fw-normal">({{ recipes.length }})</span>
-            </h6>
+            </h2>
             <BFormSelect v-model="sortBy" size="sm" style="width: auto">
               <option value="name-asc">Name (A-Z)</option>
               <option value="name-desc">Name (Z-A)</option>

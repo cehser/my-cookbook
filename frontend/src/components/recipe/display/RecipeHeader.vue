@@ -8,14 +8,19 @@ import type { Recipe } from "@/types/recipe";
  * Mit Bild liegt der Titel über dem Bild; ohne Bild (`imageSrc` leer) ein
  * kompakter Titelblock ohne Bildfläche (R-14, U.17).
  */
-defineProps<{
-  recipe: Recipe;
-  /** Bild-URL; leer = Rezept ohne Bild */
-  imageSrc: string;
-  localStatus: "pending" | "rejected" | null;
-  portions: number | null;
-  unit: string | null;
-}>();
+withDefaults(
+  defineProps<{
+    recipe: Recipe;
+    /** Bild-URL; leer = Rezept ohne Bild */
+    imageSrc: string;
+    localStatus: "pending" | "rejected" | null;
+    portions: number | null;
+    unit: string | null;
+    /** Rezeptname als `h1` der Seite (X-09); in der Vorschau `h2` */
+    titleTag?: "h1" | "h2";
+  }>(),
+  { titleTag: "h1" },
+);
 
 defineEmits<{ info: [] }>();
 </script>
@@ -51,7 +56,9 @@ defineEmits<{ info: [] }>();
         class="title-local-badge"
         :status="localStatus"
       />
-      <h2 class="card-title">{{ recipe.recipe_name }}</h2>
+      <component :is="titleTag" class="card-title h2">{{
+        recipe.recipe_name
+      }}</component>
       <p v-if="recipe.subtitle" class="card-text">{{ recipe.subtitle }}</p>
       <RecipeInfoLine :recipe="recipe" :portions="portions" :unit="unit" />
       <div v-if="recipe.tags && recipe.tags.length" class="mt-2">

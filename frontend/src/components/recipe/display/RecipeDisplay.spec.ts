@@ -387,7 +387,7 @@ describe("RecipeDisplay: Rezeptinhalt (U.4)", () => {
     );
     const block = w.find("details.recipe-notes");
     const body = block.element.parentElement!;
-    expect(body.querySelector("h3")?.previousElementSibling).toBe(
+    expect(body.querySelector("h2")?.previousElementSibling).toBe(
       block.element,
     );
     expect(block.attributes("open")).toBeUndefined();
@@ -428,7 +428,10 @@ describe("RecipeDisplay: Rezeptinhalt (U.4)", () => {
       const w = await render(lasagne(), width);
       expect(w.find("#recipe_img").exists()).toBe(false);
       expect(w.find(".recipe-header").classes()).toContain("without-image");
-      expect(w.find("#recipe_title h2").text()).toBe("Lasagne");
+      expect(w.find("#recipe_title h1").text()).toBe("Lasagne");
+      // Seitenstruktur (X-09): genau ein h1, kein eigenes <main>
+      expect(w.findAll("h1")).toHaveLength(1);
+      expect(w.find("main").exists()).toBe(false);
       expect(w.find("button[aria-label='Informationen']").exists()).toBe(true);
 
       await w.setProps({ imageSrc: "/api/v1/images/abc" });

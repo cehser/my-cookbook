@@ -373,6 +373,7 @@ function close() {
       @preview="showPreview = true"
       @revert="revertRecipe"
     />
+    <h1 class="visually-hidden">Rezept bearbeiten</h1>
     <DraftBanner
       v-if="showBanner"
       :saved-at="restoredFrom"
@@ -448,7 +449,7 @@ function close() {
       </BRow>
 
       <!-- ===== Rezept-Inhalt: SectionCards ===== -->
-      <h3 class="mt-4 mb-3">Rezept-Inhalt</h3>
+      <h2 class="h3 mt-4 mb-3">Rezept-Inhalt</h2>
 
       <div ref="sectionContainerRef">
         <SectionCard
@@ -503,6 +504,7 @@ function close() {
         v-if="current_recipe"
         :recipe="current_recipe"
         :image-src="own_picture_src"
+        title-tag="h2"
       />
     </BModal>
   </div>

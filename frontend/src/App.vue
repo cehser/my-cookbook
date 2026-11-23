@@ -121,13 +121,13 @@ onMounted(() => {
         {{ hintText }}
       </span>
     </div>
-    <div class="app-shell" :class="{ 'has-bottom-nav': showBottomNav }">
+    <main class="app-shell" :class="{ 'has-bottom-nav': showBottomNav }">
       <router-view v-slot="{ Component }">
         <transition name="page" mode="out-in">
           <component :is="Component" />
         </transition>
       </router-view>
-    </div>
+    </main>
     <BottomNav v-if="showBottomNav" />
     <TransferNotice />
     <AppConfirmHost />

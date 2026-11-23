@@ -19,14 +19,15 @@ const { deleteRecipe: handleDeleteRecipe } = useRecipeDelete();
 
 <template>
   <div id="favorites-view">
+    <h1 class="visually-hidden">Favoriten</h1>
     <BContainer fluid>
       <template v-if="favoriteRecipes.length">
-        <h6 class="section-label mt-3 mb-2">
+        <h2 class="section-label mt-3 mb-2">
           <i class="bi bi-star-fill text-warning"></i>
           {{ favoriteRecipes.length }} Favorit{{
             favoriteRecipes.length !== 1 ? "en" : ""
           }}
-        </h6>
+        </h2>
         <RecipeGrid :recipes="favoriteRecipes" @delete="handleDeleteRecipe" />
       </template>
 

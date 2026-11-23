@@ -76,6 +76,19 @@ describe("HomeView: FAB nach Rolle", () => {
     w.unmount();
   });
 
+  it.each(["editor", "pending"])(
+    "Seitenstruktur (X-09), %s: ein verborgenes h1, Abschnitte als h2",
+    (role) => {
+      store.recipes = [{ recipe_uuid: "r1", recipe_name: "A" } as Recipe];
+      const w = render(role);
+      expect(w.findAll("h1").map((h) => h.text())).toEqual(["Rezepte"]);
+      expect(w.findAll("h2").length).toBeGreaterThan(0);
+      expect(w.find("h3, h4, h5, h6").exists()).toBe(false);
+      store.recipes = [];
+      w.unmount();
+    },
+  );
+
   it.each([
     ["editor", true],
     ["readonly", false],

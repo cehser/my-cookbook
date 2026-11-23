@@ -69,7 +69,7 @@ function formatAmount(ingredient: Ingredient) {
       :class="{ active: section.section === activeSection }"
       :data-section="section.section"
     >
-      <h5 v-if="section.section">{{ section.section }}</h5>
+      <h3 v-if="section.section" class="h5">{{ section.section }}</h3>
 
       <div
         class="row mb-2 ingredient-row"
@@ -119,7 +119,7 @@ function formatAmount(ingredient: Ingredient) {
   background: var(--color-primary-subtle);
 }
 
-.ingredients-section h5 {
+.ingredients-section h3 {
   font-size: var(--font-size-lg);
   font-weight: var(--font-weight-semibold);
   margin-bottom: var(--space-4);

@@ -165,6 +165,16 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe("Edit: Seitenstruktur (X-09)", () => {
+  it("ein verborgenes h1, Vorschau mit Rezeptname als h2", async () => {
+    const w = await render();
+    expect(w.findAll("h1").map((h) => h.text())).toEqual(["Rezept bearbeiten"]);
+    expect(w.findComponent({ name: "RecipeDisplay" }).props("titleTag")).toBe(
+      "h2",
+    );
+  });
+});
+
 describe("Edit: Speichern meldet ehrlich", () => {
   it("Erfolg: „Gespeichert.“, Entwurf verworfen, nicht mehr geändert", async () => {
     store.setRecipe.mockResolvedValue({ status: "saved" });
