@@ -94,4 +94,4 @@ Nach dem Merge von `main`:
 - `U.19` fertig
 
 ## Vorschlag Roadmap-Zeilen
-`- [x] U.19 Editor – Abschnitte nur bei Bedarf · 2026-11-23 · <sha des Bericht-Commits>`
+`- [x] U.19 Editor – Abschnitte nur bei Bedarf · 2026-11-23 · 8137f47`
