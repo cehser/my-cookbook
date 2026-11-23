@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, nextTick } from "vue";
-import { useRouter, useRoute, onBeforeRouteLeave } from "vue-router";
+import { useRouter, useRoute } from "vue-router";
 import { onKeyStroke } from "@vueuse/core";
 import SectionList from "@/components/edit/SectionList.vue";
 import EditHeader from "@/components/edit/EditHeader.vue";
@@ -13,32 +13,25 @@ import RecipeDisplay from "@/components/recipe/display/RecipeDisplay.vue";
 import SourceImages from "@/components/recipe/display/SourceImages.vue";
 import { useRecipeHelper } from "@/composables/useRecipeHelper";
 import { useToast } from "@/composables/useToast";
-import { useConfirm, type SheetAction } from "@/composables/useConfirm";
+import { useConfirm } from "@/composables/useConfirm";
+import { useEditLeave } from "@/composables/useEditLeave";
 import { useDraft, type DraftEntry } from "@/composables/useDraft";
-import {
-  useEditImages,
-  IMAGE_DRAFT_FAILED_TEXT,
-} from "@/composables/useEditImages";
+import { useEditImages } from "@/composables/useEditImages";
 import { useEditHistory } from "@/composables/useEditHistory";
-import { NEW_QUERY, useNewRecipe } from "@/composables/useNewRecipe";
+import { useNewRecipe } from "@/composables/useNewRecipe";
+import { useSessionSub } from "@/composables/useSessionSub";
 import { useRecipeStore } from "@/store/recipeStore";
-import { currentUserSub } from "@/auth/userManager";
 import { editStatus } from "@/js/editStatus";
 import { findInvalidQuantity } from "@/js/invalidQuantity";
 import { normalizeForEditor } from "@/js/recipeSections";
-import { editUrl } from "@/js/slug";
 import {
-  EMPTY_RECIPE_TEXT,
-  NEW_RECIPE_EMPTY_TEXT,
   TITLE_MISSING_TEXT,
   dropEmptyRows,
-  hasRows,
-  keepsRows,
+  saveBlockedText,
 } from "@/js/recipeRows";
 import {
   LOCAL_PENDING_TEXT,
   LOCAL_REJECTED_TEXT,
-  appendToast,
   saveFailedMessage,
 } from "@/js/appendFeedback";
 import type { Recipe } from "@/types/recipe";
@@ -49,7 +42,7 @@ const router = useRouter();
 const route = useRoute();
 const store = useRecipeStore();
 const { toast } = useToast();
-const { confirm, choose } = useConfirm();
+const { confirm } = useConfirm();
 
 const idRef = computed(() => props.id);
 const {
@@ -67,21 +60,15 @@ const {
 // Override do_recalc default
 do_recalc.value = false;
 
-// --- Nutzer: Entwürfe und Fotos gehören je einem Nutzer (`undefined`: noch nicht gelesen) ---
-const userSub = ref<string | null | undefined>(store.userSub ?? undefined);
-if (userSub.value === undefined) {
-  void currentUserSub()
-    .catch(() => null)
-    .then((sub) => (userSub.value = sub ?? null));
-}
-
-// --- Modus „neu“ (7.1): Rezept gibt es erst nach dem ersten Speichern ---
+// Entwürfe und Fotos gehören je einem Nutzer (`undefined`: noch nicht gelesen)
+const userSub = useSessionSub();
+// Modus „neu“ (7.1): Rezept gibt es erst nach dem ersten Speichern
 const newMode = useNewRecipe({
   id: props.id,
-  flagged: route.query?.[NEW_QUERY] !== undefined,
-  known: store.recipes.some((r) => r.recipe_uuid === props.id),
   current: current_recipe,
   isLoaded,
+  hasChanges: () => hasChanges.value,
+  onKnown: (listed) => void loadRecipe(listed),
 });
 const isNew = newMode.isNew;
 
@@ -119,11 +106,6 @@ const {
   putDraft,
   flushDraft,
 } = useDraft(idRef, current_recipe, hasChanges, { sub: userSub, isNew });
-const DRAFT_FAILED_TEXT =
-  "Entwurf nicht gesichert: Speicher auf diesem Gerät nicht verfügbar. Bitte speichern oder weiter bearbeiten.";
-
-const IMAGE_NOT_KEPT_TEXT =
-  "Das Foto bleibt nicht im Entwurf, es gilt nur mit Speichern.";
 
 // Banner bis zur ersten Änderung bzw. bis zum Schließen (Konzept 4.4)
 const bannerFor = ref<string | null>(null);
@@ -138,13 +120,10 @@ const normalize = () =>
 const focusTitle = () =>
   void nextTick(() => document.getElementById("v2-name")?.focus());
 
-// Erst mit bekanntem Nutzer: Der Entwurf gehört ihm
-const ready = computed(() => isLoaded.value && userSub.value !== undefined);
-
-// --- Undo / Redo (inkl. Strg/Cmd+Z/Y) ---
+// --- Undo / Redo (inkl. Strg/Cmd+Z/Y); erst mit bekanntem Nutzer (Entwurf) ---
 const { undo, redo, canUndo, canRedo, reset } = useEditHistory(
   current_recipe,
-  ready,
+  computed(() => isLoaded.value && userSub.value !== undefined),
   {
     onLoaded() {
       // Regeln 1–2 vor dem Schnappschuss: Altrezepte gelten nicht als geändert
@@ -164,10 +143,7 @@ const { undo, redo, canUndo, canRedo, reset } = useEditHistory(
       void images.restore();
       if (isNew.value && !current_recipe.value?.recipe_name) focusTitle();
       if (route.query?.draft) {
-        router.replace({
-          ...route,
-          query: isNew.value ? { [NEW_QUERY]: "1" } : {},
-        });
+        router.replace({ ...route, query: newMode.queryAfterDraft() });
       }
     },
   },
@@ -224,22 +200,12 @@ async function saveRecipe(): Promise<boolean> {
     void nextTick(() => invalid.field.focus());
     return false;
   }
-  // Ohne Titel lehnte das Backend ab (422)
-  if (!recipe.recipe_name?.trim()) {
-    toast(TITLE_MISSING_TEXT, "warning");
-    focusTitle();
-    return false;
-  }
-  // Leere Zeilen fallen vorher weg (Konzept 4.2); bliebe nichts übrig, wo
-  // vorher Inhalt war, lehnte das Backend ab (W.40): gar nicht erst senden.
-  // Ein neues Rezept entsteht erst mit Inhalt (7.1, Konzept 4.2).
+  // Ohne Titel bzw. Inhalt nicht senden (422, W.40; neues Rezept: 7.1)
   const saved = JSON.parse(loadedSnapshot.value || "null") as Recipe | null;
-  if (isNew.value && !keepsRows(recipe)) {
-    toast(NEW_RECIPE_EMPTY_TEXT, "warning");
-    return false;
-  }
-  if (!isNew.value && !keepsRows(recipe) && saved && hasRows(saved)) {
-    toast(EMPTY_RECIPE_TEXT, "warning");
+  const blocked = saveBlockedText(recipe, saved, isNew.value);
+  if (blocked) {
+    toast(blocked, "warning");
+    if (blocked === TITLE_MISSING_TEXT) focusTitle();
     return false;
   }
   dropEmptyRows(recipe);
@@ -251,48 +217,35 @@ async function saveRecipe(): Promise<boolean> {
   const uuid = recipe.recipe_uuid;
   const changes = images.current();
   const json = JSON.stringify(recipe);
-  const creating = isNew.value;
   saving.value = true;
   try {
-    if (creating) {
-      const result = await store.appendRecipe(recipe);
-      if (result.status === "failed") {
-        toast(appendToast(result, "").message, "danger");
-        return false;
-      }
-      await images.commit(uuid, changes, result.status);
-      if (currentJson.value === json) discardDraft();
-      loadedSnapshot.value = json;
-      // Ab jetzt ein normales Rezept: Route ohne Kennzeichen
-      isNew.value = false;
-      void router.replace(editUrl(uuid, recipe.recipe_name));
-      if (result.status === "local") toast(LOCAL_PENDING_TEXT, "warning");
-      else {
-        const { message, variant } = appendToast(result, "Gespeichert.");
-        toast(message, variant);
-      }
-      return true;
-    }
-    const result = await store.setRecipe(recipe);
-    if (result.status === "failed") {
-      toast(saveFailedMessage(result.error), "danger");
-      return false;
-    }
-    await images.commit(uuid, changes, result.status);
+    // Neues Rezept: anlegen (meldet selbst); sonst PUT
+    const status = isNew.value
+      ? await newMode.create(recipe)
+      : await saveExisting(recipe);
+    if (!status) return false;
+    await images.commit(uuid, changes, status);
     // Nur verwerfen, was gespeichert wurde (nicht spätere Eingaben)
     if (currentJson.value === json) discardDraft();
     loadedSnapshot.value = json;
-    if (result.status === "local") {
-      // Fremd abgelehnt: bleibt nur hier, wird nicht übertragen
-      toast(
-        result.stillRejected ? LOCAL_REJECTED_TEXT : LOCAL_PENDING_TEXT,
-        "warning",
-      );
-    } else toast("Gespeichert.", "success");
     return true;
   } finally {
     saving.value = false;
   }
+}
+
+/** PUT eines vorhandenen Rezepts mit Meldung; `null` bei `failed`. */
+async function saveExisting(recipe: Recipe) {
+  const result = await store.setRecipe(recipe);
+  if (result.status === "failed") {
+    toast(saveFailedMessage(result.error), "danger");
+    return null;
+  }
+  // Fremd abgelehnt: bleibt nur hier, wird nicht übertragen
+  if (result.status === "saved") toast("Gespeichert.", "success");
+  else if (result.stillRejected) toast(LOCAL_REJECTED_TEXT, "warning");
+  else toast(LOCAL_PENDING_TEXT, "warning");
+  return result.status;
 }
 
 /** Editor auf den gespeicherten Stand; der Verlauf (↶) behält den Schritt. */
@@ -307,29 +260,21 @@ async function revertRecipe() {
   if (!current_recipe.value || !hasChanges.value) return;
   const ok = await confirm({
     title: "Alle Änderungen verwerfen?",
-    text: isNew.value
-      ? "Das neue Rezept beginnt wieder leer."
-      : "Das Rezept springt auf den gespeicherten Stand zurück.",
+    text: newMode.revertText(),
     confirmLabel: "Verwerfen",
     cancelLabel: "Weiter bearbeiten",
     danger: true,
   });
   if (!ok) return;
   bannerFor.value = null;
-  if (isNew.value) {
-    resetToSaved();
-    discardDraft();
-    toast("Zurückgesetzt.", "info");
-    return;
-  }
-  const original = store.recipes[selected.value];
+  const original = isNew.value ? null : store.recipes[selected.value];
+  // loadRecipe: isLoaded false → true, der Verlauf beginnt neu
   if (original) {
-    // loadRecipe sets isLoaded=false → history pauses, then isLoaded=true → history resets
     images.clear();
     await loadRecipe(original);
-    discardDraft();
-    toast("Zurückgesetzt.", "info");
-  }
+  } else resetToSaved();
+  discardDraft();
+  toast("Zurückgesetzt.", "info");
 }
 
 // Banner „Verwerfen“ (D11): sofort, mit Rückgängig samt Entwurf und Fotos
@@ -353,71 +298,22 @@ function discardFromBanner() {
 }
 
 // --- Verlassen (D10): Sheet bei Änderungen, für alle Wege über den Router ---
-// Eine Rückfrage für alle Navigationen, die währenddessen eintreffen
-// (mehrfaches Zurück, Doppeltipp auf Schließen): Der Router verwirft die
-// früheren, die zuletzt gewünschte folgt der Antwort.
-let leaving: Promise<boolean> | null = null;
-onBeforeRouteLeave(() => {
-  if (!hasChanges.value || notLoadable.value) return true;
-  leaving ??= askLeave().finally(() => (leaving = null));
-  return leaving;
+useEditLeave({
+  hasChanges: () => hasChanges.value,
+  notLoadable: () => notLoadable.value,
+  recipeDirty: () => isDirty.value,
+  imageChanged: () => imageChanged.value,
+  imageLost: () => images.lost.value,
+  title: () => newMode.leaveTitle(current_recipe.value?.recipe_name?.trim()),
+  text: () => images.leaveText(isDirty.value),
+  save: saveRecipe,
+  flushDraft,
+  flushImages: images.flush,
+  discard: () => {
+    resetToSaved();
+    discardDraft();
+  },
 });
-
-async function askLeave(): Promise<boolean> {
-  const name = current_recipe.value?.recipe_name?.trim();
-  // Foto nicht im Entwurf (IndexedDB fehlt, zu groß): gilt nur mit Speichern
-  const imageLost = images.lost.value;
-  const actions: SheetAction[] = [
-    { key: "save", label: "Speichern", variant: "primary" },
-  ];
-  // „Als Entwurf behalten“ nur, wenn etwas in den Entwurf geht
-  if (isDirty.value || (imageChanged.value && !imageLost)) {
-    actions.push({ key: "keep", label: "Als Entwurf behalten" });
-  }
-  actions.push({ key: "discard", label: "Verwerfen", variant: "danger" });
-  const title = isNew.value
-    ? name
-      ? `Neues Rezept „${name}“ speichern?`
-      : "Neues Rezept speichern?"
-    : name
-      ? `Änderungen an „${name}“ speichern?`
-      : "Änderungen speichern?";
-  const choice = await choose({
-    title,
-    text: !imageLost
-      ? undefined
-      : isDirty.value
-        ? IMAGE_NOT_KEPT_TEXT
-        : "Die Änderung am Foto gilt nur mit Speichern.",
-    actions,
-    cancelLabel: "Weiter bearbeiten",
-  });
-  switch (choice) {
-    case "save":
-      return await saveRecipe();
-    case "keep": {
-      // Sofort sichern: Scheitert es, bleibt der Editor offen
-      if (!flushDraft()) {
-        toast(DRAFT_FAILED_TEXT, "danger");
-        return false;
-      }
-      // Fotos: laufendes Schreiben abwarten; neu gescheitert → melden, bleiben
-      if (!(await images.flush()) && !imageLost && imageChanged.value) {
-        toast(IMAGE_DRAFT_FAILED_TEXT, "danger");
-        return false;
-      }
-      return true;
-    }
-    case "discard":
-      resetToSaved();
-      discardDraft();
-      // Löschen der Fotos im Entwurf abwarten: nichts bleibt zurück
-      await images.flush();
-      return true;
-    default:
-      return false;
-  }
-}
 // Schließen: zurück bzw. Home; die Rückfrage kommt aus dem Route-Guard
 function close() {
   if (!window.history.state?.back) router.push("/");

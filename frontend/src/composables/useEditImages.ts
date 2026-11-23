@@ -165,7 +165,16 @@ export function useEditImages({
     }).catch(() => toast(IMAGE_FAILED_TEXT, "danger"));
   }
 
+  /** Hinweis im Verlassen-Sheet, wenn das Foto nicht im Entwurf liegt */
+  function leaveText(recipeDirty: boolean): string | undefined {
+    if (!lost.value) return undefined;
+    return recipeDirty
+      ? "Das Foto bleibt nicht im Entwurf, es gilt nur mit Speichern."
+      : "Die Änderung am Foto gilt nur mit Speichern.";
+  }
+
   return {
+    leaveText,
     file,
     deleteImage,
     sources,
