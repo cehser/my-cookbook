@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import { useRecipeStore } from "@/store/recipeStore";
 import { useDraftIndex } from "@/composables/useDraftIndex";
+import { useSessionSub } from "@/composables/useSessionSub";
 import { useRouter } from "vue-router";
 import type { Recipe } from "@/types/recipe";
 import LocalStatusBadge from "@/components/recipe/ui/LocalStatusBadge.vue";
@@ -31,7 +32,7 @@ const emit = defineEmits<{
 }>();
 
 const store = useRecipeStore();
-const { hasDraft } = useDraftIndex(computed(() => store.userSub));
+const { hasDraft } = useDraftIndex(useSessionSub());
 const router = useRouter();
 const { toast } = useToast();
 
