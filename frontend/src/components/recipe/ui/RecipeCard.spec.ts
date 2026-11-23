@@ -117,6 +117,14 @@ describe("RecipeCard", () => {
     expect(toggle(w).exists()).toBe(false);
   });
 
+  it("ohne Bild Platzhalter aus Tokens statt Bilddatei (H-07)", async () => {
+    const w = render({ role: "readonly" });
+    expect(w.find("img").attributes("src")).toBe("/bild.jpg");
+    await w.setProps({ picture_src: "" });
+    expect(w.find("img").exists()).toBe(false);
+    expect(w.find(".card-img-placeholder .bi-image").exists()).toBe(true);
+  });
+
   it("kein Stern für pending", () => {
     const w = render({ role: "pending" });
     expect(star(w).exists()).toBe(false);

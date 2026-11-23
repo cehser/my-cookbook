@@ -166,7 +166,11 @@ const menu = ref<InstanceType<typeof AppMenu> | null>(null);
 <template>
   <div class="card recipe_card_container">
     <router-link :to="recipeLink" class="recipe-card-link">
-      <img :src="picture_src" alt="" />
+      <img v-if="picture_src" :src="picture_src" alt="" />
+      <!-- Ohne Bild: gedämpfter Platzhalter aus Tokens (H-07) -->
+      <div v-else class="card-img-placeholder" aria-hidden="true">
+        <i class="bi bi-image"></i>
+      </div>
 
       <div class="card-bottom" :class="{ 'card-body-compact': compact }">
         <LocalStatusBadge
@@ -176,7 +180,7 @@ const menu = ref<InstanceType<typeof AppMenu> | null>(null);
         />
         <!-- Nur Anzeige; geändert wird über das Menü -->
         <div v-if="!compact && tags.length" class="recipe-tags-floating">
-          <span v-for="tag in tags" :key="tag" class="badge bg-secondary">{{
+          <span v-for="tag in tags" :key="tag" class="badge tag-badge">{{
             tag
           }}</span>
         </div>
@@ -204,7 +208,7 @@ const menu = ref<InstanceType<typeof AppMenu> | null>(null);
               {{ recipe.subtitle || "\u00A0" }}
             </p>
             <div v-if="displayTime" class="recipe-badges mt-1 mb-1">
-              <span class="badge bg-light text-muted me-1">
+              <span class="badge info-badge me-1">
                 <i class="bi bi-clock" aria-hidden="true"></i>
                 {{ displayTime }}
               </span>
@@ -229,7 +233,7 @@ const menu = ref<InstanceType<typeof AppMenu> | null>(null);
     >
       <i
         class="bi"
-        :class="isFavorite ? 'bi-star-fill text-warning' : 'bi-star text-white'"
+        :class="isFavorite ? 'bi-star-fill text-warning' : 'bi-star'"
         aria-hidden="true"
       ></i>
     </button>
@@ -288,6 +292,19 @@ const menu = ref<InstanceType<typeof AppMenu> | null>(null);
   margin: auto;
 }
 
+/* Platzhalter ohne Bild (H-07): Fläche und Symbol aus Tokens */
+.card-img-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  background: var(--color-placeholder-bg);
+  color: var(--color-placeholder-icon);
+  font-size: 2.5rem;
+}
+
 /* Card bottom area: tags float on image, title has overlay */
 .card-bottom {
   position: absolute;
@@ -313,12 +330,8 @@ const menu = ref<InstanceType<typeof AppMenu> | null>(null);
 
 .recipe_title {
   width: 100%;
-  background-color: rgba(230, 230, 230, 0.6);
+  background-color: var(--color-image-scrim);
   padding: var(--space-1) var(--space-2);
-}
-
-[data-bs-theme="dark"] .recipe_title {
-  background-color: rgba(30, 28, 26, 0.75);
 }
 
 .card-title {
@@ -356,7 +369,7 @@ const menu = ref<InstanceType<typeof AppMenu> | null>(null);
   border: none;
   border-radius: var(--radius-circle);
   background: transparent;
-  color: white;
+  color: var(--color-text-on-image);
   filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.85));
   cursor: pointer;
   transition: background-color var(--transition-fast);
@@ -392,7 +405,7 @@ const menu = ref<InstanceType<typeof AppMenu> | null>(null);
 .favorite-star:hover,
 .card-menu :deep(.card-menu-toggle:hover),
 .card-menu :deep(.card-menu-toggle[aria-expanded="true"]) {
-  background: rgba(255, 255, 255, 0.2);
+  background: var(--color-image-hover);
 }
 
 .recipe_title p {
@@ -422,7 +435,7 @@ const menu = ref<InstanceType<typeof AppMenu> | null>(null);
 /* Search highlighting without v-html (XSS-safe) */
 .search-highlight {
   padding: 0 !important;
-  background-color: rgba(255, 204, 0, 0.5);
+  background-color: var(--color-highlight);
   border-radius: 2px;
 }
 </style>
