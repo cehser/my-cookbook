@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { nextTick } from "vue";
+import { createMemoryHistory, createRouter } from "vue-router";
 import AppConfirmHost from "@/components/common/AppConfirmHost.vue";
 import AppActionSheet from "@/components/common/AppActionSheet.vue";
 import { useConfirm } from "./useConfirm";
@@ -61,11 +62,10 @@ describe("useConfirm", () => {
     expect(await result).toBe(false);
   });
 
-  it("zwei Aufrufe nacheinander: der zweite erscheint nach dem ersten", async () => {
+  it("zwei Stellen nacheinander: die zweite erscheint nach der ersten", async () => {
     mountHost();
-    const { confirm } = useConfirm();
-    const first = confirm({ ...DELETE, title: "Erste?" });
-    const second = confirm({ ...DELETE, title: "Zweite?" });
+    const first = useConfirm().confirm({ ...DELETE, title: "Erste?" });
+    const second = useConfirm().confirm({ ...DELETE, title: "Zweite?" });
     await nextTick();
     expect(document.querySelectorAll("[role=dialog]")).toHaveLength(1);
     expect(document.body.textContent).toContain("Erste?");
@@ -117,6 +117,58 @@ describe("useConfirm", () => {
     w.unmount();
     mounted.length = 0;
     expect(await result).toBe(false);
+  });
+});
+
+describe("useConfirm: Routenwechsel", () => {
+  function mountWithRouter() {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/recipe", component: { template: "<div />" } },
+        { path: "/", component: { template: "<div />" } },
+      ],
+    });
+    const w = mount(AppConfirmHost, {
+      attachTo: document.body,
+      global: { plugins: [router] },
+    });
+    mounted.push(w);
+    return router;
+  }
+
+  it("bricht offene und wartende Rückfragen ab, Handler löscht nicht", async () => {
+    const router = mountWithRouter();
+    await router.push("/recipe");
+    const deleted = vi.fn();
+    const handler = (async () => {
+      if (await useConfirm().confirm(DELETE)) deleted();
+    })();
+    const waiting = useConfirm().choose({
+      title: "Zweite?",
+      actions: [{ key: "a", label: "A" }],
+    });
+    await nextTick();
+    expect(document.querySelector("[role=dialog]")).not.toBeNull();
+
+    // Browser-Zurück bzw. iOS-Zurückwischen
+    await router.push("/");
+    await handler;
+    expect(deleted).not.toHaveBeenCalled();
+    expect(await waiting).toBeNull();
+    await flushPromises();
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    expect(document.body.style.overflow).toBe("");
+  });
+
+  it("nach dem Routenwechsel funktionieren neue Rückfragen", async () => {
+    const router = mountWithRouter();
+    await router.push("/recipe");
+    await router.push("/");
+    const result = useConfirm().confirm(DELETE);
+    await nextTick();
+    buttonByText("Löschen")!.click();
+    expect(await result).toBe(true);
   });
 });
 

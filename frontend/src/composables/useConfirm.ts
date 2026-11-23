@@ -3,7 +3,9 @@ import { computed, shallowRef } from "vue";
 /**
  * Rückfragen als Promise statt `window.confirm`. Eine Instanz app-weit:
  * `AppConfirmHost` in `App.vue` zeigt die jeweils erste offene Rückfrage als
- * Action-Sheet; weitere warten in der Reihe.
+ * Action-Sheet; weitere warten in der Reihe. Ein Routenwechsel bricht alle
+ * offenen Rückfragen ab (`null`/`false`): Die Aktion gehörte zur verlassenen
+ * Seite.
  *
  * ```ts
  * const { confirm, choose } = useConfirm();
@@ -49,7 +51,7 @@ const queue = shallowRef<ConfirmRequest[]>([]);
 let nextId = 1;
 let hosts = 0;
 
-function choose<K extends string>(
+function enqueue<K extends string>(
   options: ChoiceOptions<K>,
 ): Promise<K | null> {
   if (hosts === 0) {
@@ -69,8 +71,8 @@ function choose<K extends string>(
   });
 }
 
-async function confirm(options: ConfirmOptions): Promise<boolean> {
-  const key = await choose({
+function confirmOptions(options: ConfirmOptions): ChoiceOptions<"confirm"> {
+  return {
     title: options.title,
     text: options.text,
     actions: [
@@ -81,14 +83,22 @@ async function confirm(options: ConfirmOptions): Promise<boolean> {
       },
     ],
     cancelLabel: options.cancelLabel,
-  });
-  return key === "confirm";
+  };
+}
+
+function choose<K extends string>(
+  options: ChoiceOptions<K>,
+): Promise<K | null> {
+  return enqueue(options);
+}
+
+async function confirm(options: ConfirmOptions): Promise<boolean> {
+  return (await choose(confirmOptions(options))) === "confirm";
 }
 
 export function useConfirm() {
   return { confirm, choose };
 }
-
 /** Nur für `AppConfirmHost`: aktuelle Rückfrage und Antwort darauf. */
 export function useConfirmHost() {
   const current = computed(() => queue.value[0] ?? null);
@@ -98,12 +108,15 @@ export function useConfirmHost() {
     return () => {
       hosts--;
       // Abgebauter Host: offene Rückfragen als abgebrochen beenden
-      if (hosts === 0) {
-        const pending = queue.value;
-        queue.value = [];
-        pending.forEach((r) => r.resolve(null));
-      }
+      if (hosts === 0) cancelAll();
     };
+  }
+
+  /** Alle offenen und wartenden Rückfragen als abgebrochen beenden. */
+  function cancelAll() {
+    const pending = queue.value;
+    queue.value = [];
+    pending.forEach((r) => r.resolve(null));
   }
 
   function settle(id: number, key: string | null) {
@@ -113,5 +126,5 @@ export function useConfirmHost() {
     request.resolve(key);
   }
 
-  return { current, register, settle };
+  return { current, register, settle, cancelAll };
 }
