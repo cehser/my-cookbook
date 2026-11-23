@@ -132,7 +132,8 @@ const statusText = computed(() => EDIT_STATUS_TEXT[props.status]);
   background: var(--color-chrome-hover);
 }
 
-/* Status in der Mitte, 13 px, darf zweizeilig werden */
+/* Status in der Mitte, 13 px; auf schmalen Geräten eine eigene Zeile
+   unter der Leiste (Konzept 5.1), sonst bräche „Nicht gespeichert“ um */
 .edit-status {
   flex: 1;
   min-width: 0;
@@ -140,7 +141,25 @@ const statusText = computed(() => EDIT_STATUS_TEXT[props.status]);
   line-height: 1.15;
   text-align: center;
   color: var(--color-chrome-muted);
-  overflow-wrap: anywhere;
+}
+
+@media (max-width: 575.98px) {
+  .edit-header {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: var(--view-header-height);
+    row-gap: 0;
+  }
+
+  .edit-header .view-header-actions {
+    margin-left: auto;
+  }
+
+  .edit-status {
+    order: 3;
+    flex-basis: 100%;
+    padding-bottom: var(--space-1);
+  }
 }
 
 .edit-status--unsaved,
