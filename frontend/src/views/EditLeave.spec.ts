@@ -71,11 +71,13 @@ const wrappers: { unmount: () => void }[] = [];
 const body = () => new DOMWrapper(document.body);
 const dialogs = () => document.querySelectorAll("[role=dialog]").length;
 
-async function setup() {
+async function setup(before: string[] = []) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
       { path: "/", component: { template: "<div>Home</div>" } },
+      { path: "/search", component: { template: "<div>Suche</div>" } },
+      { path: "/favorites", component: { template: "<div>Favoriten</div>" } },
       { path: "/edit/:id", component: EditView, props: true },
     ],
   });
@@ -96,6 +98,7 @@ async function setup() {
     },
   });
   wrappers.push(w);
+  for (const path of before) await router.push(path);
   await router.push("/edit/r1");
   await flushPromises();
   return { router, w };
@@ -172,6 +175,68 @@ describe("Edit: Verlassen mit echtem Router", () => {
     await nav;
     await flushPromises();
     expect(router.currentRoute.value.path).toBe("/edit/r1");
+    expect(dialogs()).toBe(0);
+  });
+
+  it("zweite Navigation bei offenem Sheet: ein Sheet, die Antwort führt die letzte aus", async () => {
+    const { router } = await setup();
+    await editTitle();
+
+    const first = router.push("/search");
+    await flushPromises();
+    const second = router.push("/favorites");
+    await flushPromises();
+    // dasselbe Sheet bleibt offen, kein zweites
+    expect(dialogs()).toBe(1);
+    expect(router.currentRoute.value.path).toBe("/edit/r1");
+
+    clickAction("Verwerfen");
+    await Promise.all([first, second]);
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/favorites");
+    expect(dialogs()).toBe(0);
+    expect(localStorage.getItem("draft:r1")).toBeNull();
+  });
+
+  it("zweite Navigation, dann Speichern: speichert einmal, folgt der letzten", async () => {
+    store.setRecipe.mockResolvedValue({ status: "saved" });
+    const { router } = await setup();
+    await editTitle();
+
+    const first = router.push("/search");
+    await flushPromises();
+    const second = router.push("/favorites");
+    await flushPromises();
+    clickAction("Speichern");
+    await Promise.all([first, second]);
+    await flushPromises();
+    expect(store.setRecipe).toHaveBeenCalledOnce();
+    expect(router.currentRoute.value.path).toBe("/favorites");
+  });
+
+  it("zweimal Zurück bei offenem Sheet: Weiter bearbeiten bleibt, Verwerfen geht zurück", async () => {
+    const { router } = await setup(["/", "/search"]);
+    await editTitle();
+
+    router.back();
+    await flushPromises();
+    router.back();
+    await flushPromises();
+    expect(dialogs()).toBe(1);
+
+    clickAction("Weiter bearbeiten");
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/edit/r1");
+    expect(dialogs()).toBe(0);
+
+    router.back();
+    await flushPromises();
+    router.back();
+    await flushPromises();
+    expect(dialogs()).toBe(1);
+    clickAction("Verwerfen");
+    await flushPromises();
+    expect(router.currentRoute.value.path).not.toBe("/edit/r1");
     expect(dialogs()).toBe(0);
   });
 });
