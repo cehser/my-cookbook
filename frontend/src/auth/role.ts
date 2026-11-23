@@ -34,7 +34,7 @@ export function readStoredRole(sub: string | null): string | null {
     const stored = JSON.parse(
       localStorage.getItem(ROLE_KEY) ?? "null",
     ) as StoredRole | null;
-    return stored?.sub === sub ? stored.role : null;
+    return stored && sameUser(stored.sub, sub) ? stored.role : null;
   } catch {
     return null;
   }
