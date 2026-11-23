@@ -501,6 +501,8 @@ U.14 nennt „Tag-Bedienung in der Übersicht touch-tauglich (Abgleich PO)“. M
 
 ## 7. Entscheidungen
 
+**Entschieden 2026-11-23 (PO):** D1 ja · D2 **B** · D3 ja/ja · D4 ja · D5 **A** · D6 ja · D7 ja · D8 ja · D9 ja · D10 ja · D11 ja, **Rückgängig-Toast** · D12 ja · D13 ja · D14 ja: ein Editor, nach Bereichen geschnitten als U.5 (Rahmen und Kopf), U.6 (Zeilen), U.19 (Abschnitte); U.11 ist erledigt · D15 **vorne**. Verknüpft: **R-13 Schrittnummern je Abschnitt** (wie heute in der Ansicht; Editor und PDF gleich). **R-08 Zeiten als Minuten speichern**, Anzeige ab 60 Min. als Stunden und Minuten („1 Std. 30 Min.“), eigener Punkt U.20.
+
 | # | Frage | Empfehlung |
 |---|---|---|
 | D1 | Persona P4 „Familienmitglied, bearbeitet gelegentlich, iPhone“ als Maßstab für den Editor aufnehmen, P2 bleibt Maßstab für Tablet und Import? | **ja** |

@@ -13,19 +13,21 @@ Erledigt (Archiv): W.1, W.2, W.3, W.4, W.5, W.6, W.7, W.8, W.9, W.10, W.11, W.12
 - [~] W.47 Kleinkram nach U.8/W.46: Rollen-Cache mit `sameUser`, Tests reihenfolgeunabhängig, Rolle erst nach dem Laden zeigen, uv anheben, Doku `uv audit` · S · Opus · 2026-11-23 · [Auftrag](docs/tasks/W.47-kleinkram-nach-u8.md)
 
 ## U — UX-2
-Bewertung und Verbesserung der Bedienung in Rezeptansicht, Bearbeitung, Profil und Verwaltung. Grundlage: [Audit](docs/plans/ux-audit.md) (61 Befunde, IDs in Klammern). Reihenfolge: U.13 (Konzept, ohne Code) sofort; U.4, U.10 und U.11 frei (U.4 nicht parallel zu U.16, beide Rezeptansicht); nach U.13 U.5 → U.6; nach W.38 U.15, danach U.8 und U.9 (U.9 nach 11.1, vor 11.2); danach U.14, U.7. Touch-Ziele (X-03) je Ansicht im jeweiligen Punkt. Offene Entscheidungen beim Zuschnitt: Schrittnummern (R-13) und Zeiten als Zahl (R-08, bei U.4), Glossar (X-06, bei U.10).
+Bewertung und Verbesserung der Bedienung in Rezeptansicht, Bearbeitung, Profil und Verwaltung. Grundlage: [Audit](docs/plans/ux-audit.md) (61 Befunde, IDs in Klammern), Editor nach [Konzept](docs/plans/konzept-editor.md) (D1–D15 entschieden 2026-11-23). Reihenfolge: Editor U.5 → U.6 → U.19, danach 7.1; U.4 frei (nicht parallel zu U.16, beide Rezeptansicht; U.17 bündelbar), danach U.20 (vor 10.1); U.9 frei (nach 11.1, vor 11.2); U.10 frei; danach U.14, U.7. Touch-Ziele (X-03) je Ansicht im jeweiligen Punkt. Offene Entscheidung beim Zuschnitt: Glossar (X-06, bei U.10).
 Erledigt (Archiv): U.1, U.3, U.8, U.11, U.12, U.13, U.15 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
-- [ ] U.4 Rezeptinhalt vollständig: Notizen/Verarbeitung/HACCP (R-03), Info-Bereich statt ⓘ (R-04), Zeiten-Anzeige (R-08), unbekanntes Rezept (R-09), Schrittnummern (R-13), ohne Bild (R-14) · S–M · Opus · nach U.3
-- [ ] U.5 Editor: Verlassen mit Rückfrage (E-01), Kopfleiste (E-02), Mengen (E-04), Abschnitt löschen (E-06), Begriffe (E-07), Tag-Feld (E-08), E-09–E-11 · M · Opus · nach U.13
-- [ ] U.6 Editor mobil: Zielgrößen und Zeilenhöhe (E-03), Zutatzeile (E-05), 16-px-Eingaben (X-07) · M · Opus · nach U.5
+- [ ] U.4 Rezeptinhalt vollständig: Notizen/Verarbeitung/HACCP (R-03), Info-Bereich statt ⓘ (R-04), Zeiten ohne doppeltes „Min“ (R-08, bis U.20), unbekanntes Rezept (R-09), Schrittnummern bleiben je Abschnitt, ungenutztes `getStepNumber` entfernen (R-13), ohne Bild (R-14) · S–M · Opus · nach U.3
+- [ ] U.5 Editor: Rahmen und Kopf nach [Konzept](docs/plans/konzept-editor.md) 8.1: Kopfleiste mit Status und ⋮ (D9), Verlassen-Sheet und Route-Guard (D10), Entwurf-Banner mit Zeitstempel, Verwerfen mit Rückgängig (D11), `draftState`, Seitenreihenfolge (D12), Ergibt mit Parser (D7), Bild, Tag-Chips + `TagPicker` (D8); E-01, E-02, E-04, E-07–E-10 · M · Opus
+- [ ] U.6 Editor: Zeilen nach [Konzept](docs/plans/konzept-editor.md) 4.2: Zutatzeile Menge | Einheit | Name (D5), ⋯-Menü mit Rückgängig, Griffe nur breit (D6), Mengen-Parser (D7), Schrittzeile, Schrittnummern je Abschnitt (R-13), leere Zeilen verwerfen; E-03, E-04, E-05, E-11, E-14, E-15, X-07 · M · Opus · nach U.5
 - [ ] U.7 KI-Import glätten: Fortschritt (A-03), Seitenreihenfolge (A-04); A-02 nur abgestimmt mit 7.1 · S · Opus
 - [ ] U.9 Verwaltung nach [Konzept](docs/plans/konzept-profil-verwaltung.md) 3.2/4, Zuschnitt in 6.3 (V-02–V-07, E4–E6, E9) · S–M · Opus · nach U.15
-- [ ] U.10 Design-Tokens und Begriffe: Kontraste (X-01), Bootstrap-Farben (X-02), Glossar (X-06), `theme_color` (X-10), Platzhalter dunkel (H-07) · S–M · Opus · nach W.15
-- [ ] U.14 Karten, Tags und Semantik: Tag-Bedienung in der Übersicht touch-tauglich (Abgleich PO), Demo-Rezept (H-04), Kartenmenü/FAB (H-05), Karten barrierefrei (H-06), Seitenstruktur (X-09), Teilen-Sheet (R-12), Kopfmenü (R-15) · S–M · Opus · nach U.11
+- [ ] U.10 Design-Tokens und Begriffe: Kontraste (X-01), Bootstrap-Farben (X-02), Glossar (X-06, inkl. Editor-Begriffe Speichern/Schließen/Entwurf/Verwerfen/Abschnitt/Weitere Angaben/Ergibt und „Std.“/„Min.“), `theme_color` (X-10), Platzhalter dunkel (H-07) · S–M · Opus · nach W.15
+- [ ] U.14 Karten, Tags und Semantik: Tag-Bedienung an der Karte mit `TagPicker` aus U.5 (Inline-Tag-Editor entfällt), Demo-Rezept (H-04), Kartenmenü/FAB mit `AppMenu` (H-05), Karten barrierefrei (H-06), Seitenstruktur (X-09), Teilen-Sheet (R-12), Kopfmenü (R-15) · S–M · Opus · nach U.5
 - [ ] U.16 Wake Lock in geteilten Rezepten (`SharedRecipe.vue`, `useWakeLock` aus U.3); Entscheidung beim Zuschnitt: immer an oder eigener Schalter · XS–S · Opus · [Bericht U.3](docs/tasks/U.3.bericht.md)
 - [ ] U.17 Dunkelmodus: Bildfläche im Rezeptkopf ohne Bild bleibt hellgrau (sichtbar in `docs/plans/w40-screenshot-harness/iphone-dunkel-rezept-*.png`) · XS · Opus
 - [ ] U.18 Löschen mit Rückgängig statt Rückfrage: Rezept sofort ausblenden, Toast „Rezept gelöscht · Rückgängig“ (5 s), DELETE verzögert mit Vormerkung nach `pendingCreates`-Muster (X-08) · M · Opus · nach U.11 · [Bericht U.11](docs/tasks/U.11.bericht.md)
+- [ ] U.19 Editor: Abschnitte nur bei Bedarf nach [Konzept](docs/plans/konzept-editor.md) 4.1 (D2 B): Aufteilen-Sheet, Abschnittsmenü, Löschen mit Wahl und Rückgängig (D4), eindeutige Namen und Normalisierung (D3, Regeln 1–3, verwaiste vorne D15); E-06, E-12, E-13 · M · Opus · nach U.6
+- [ ] U.20 Zeiten als Minuten (R-08): `prep_time`/`cook_time`/`total_time`/`bake_time` als Zahl, Datenmigration des Freitext-Bestands, KI-Prompt, Editor, Anzeige ab 60 Min. als „1 Std. 30 Min.“ (gemeinsame Funktion), YAML/ZIP alt lesbar; Checkpoints nach Erkundung (Umgang mit nicht umrechenbaren Angaben) und vor Migration (Probelauf auf Dump-Kopie) · M–L · Opus · Start manuell · nach U.4, vor 10.1
 
 ## 5 — Einkaufsliste-Export
 Zutaten eines Rezepts als Einkaufsliste per Clipboard und Native Share. Plan: [ui-roadmap-2025-26.md](docs/plans/ui-roadmap-2025-26.md#sprint-5-einkaufsliste-export-1-2-tage--quick-win)
@@ -37,10 +39,10 @@ Persönliche Notizen am Rezept, auch per Spracheingabe. Plan: [ui-roadmap-2025-2
 
 - [ ] 6.1 Koch-Notizen + Spracheingabe · L · Opus
 
-## 7 — Rezept-Wizard
-Geführte Rezepterstellung in vier Schritten. Plan: [ui-roadmap-2025-26.md](docs/plans/ui-roadmap-2025-26.md#sprint-7-rezept-erstellungs-wizard-1-woche)
+## 7 — Rezept anlegen
+Ein Anlegeweg, angelegt wird erst beim Speichern; der Wizard aus [ui-roadmap-2025-26.md](docs/plans/ui-roadmap-2025-26.md#sprint-7-rezept-erstellungs-wizard-1-woche) entfällt (D13). Plan: [Konzept Editor](docs/plans/konzept-editor.md) 6.1, 8.2
 
-- [ ] 7.1 Rezept-Erstellungs-Wizard · L · Opus
+- [ ] 7.1 Anlegen erst beim Speichern, ein Anlegeweg (H-03, A-02, Duplizieren als Entwurf; Speichern erst mit Zutat oder Schritt) · M · Opus · nach U.19
 
 ## 10 — PDF-Export
 Rezepte als PDF exportieren (Drucken, Weitergeben). Ansatz offen: Print-CSS im Browser oder serverseitige Erzeugung.
