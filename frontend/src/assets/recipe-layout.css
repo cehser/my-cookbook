@@ -119,51 +119,6 @@
   display: list-item;
 }
 
-/* Quick Actions on Recipe Image */
-
-.quick-actions.desktop-actions {
-  position: absolute;
-  top: var(--space-2);
-  right: var(--space-2);
-  display: flex;
-  gap: var(--space-1);
-  z-index: var(--z-actions);
-}
-
-.quick-actions .action-btn {
-  width: var(--action-btn-size);
-  height: var(--action-btn-size);
-  padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: var(--shadow-md);
-  border: none;
-  transition: var(--transition-all-fast);
-}
-
-.quick-actions .action-btn i {
-  font-size: 1.2rem;
-}
-
-.quick-actions .action-btn:hover {
-  transform: scale(1.05);
-  box-shadow: var(--shadow-lg);
-}
-
-.quick-actions .action-btn.btn-warning {
-  background-color: #ffc107;
-  color: #000;
-}
-
-.quick-actions .action-btn.btn-light {
-  background-color: rgba(255, 255, 255, 0.9);
-}
-
-.quick-actions .action-btn.btn-light:hover {
-  background-color: #fff;
-}
-
 /* Favorite Star */
 .favorite-star {
   position: absolute;
