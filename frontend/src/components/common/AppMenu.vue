@@ -41,9 +41,30 @@ function focusItem(index: number) {
   list[(index + list.length) % list.length]!.focus();
 }
 
+/** Seitliche Verschiebung, damit die Liste im Viewport bleibt (px) */
+const shift = ref(0);
+const VIEWPORT_MARGIN = 8;
+
+/**
+ * Die Liste hängt rechtsbündig am Knopf. Steht der Knopf weit links (z. B.
+ * ⋮ einer Karte in der linken Spalte), ragte sie links hinaus: dann nach
+ * rechts schieben, ebenso umgekehrt.
+ */
+function keepInViewport() {
+  const el = menu.value;
+  if (!el) return;
+  const r = el.getBoundingClientRect();
+  if (!r.width) return; // ohne Layout (Tests)
+  const max = window.innerWidth - VIEWPORT_MARGIN;
+  if (r.left < VIEWPORT_MARGIN) shift.value = VIEWPORT_MARGIN - r.left;
+  else if (r.right > max) shift.value = max - r.right;
+}
+
 async function show(focus: "first" | "last" = "first") {
+  shift.value = 0;
   open.value = true;
   await nextTick();
+  keepInViewport();
   focusItem(focus === "first" ? 0 : -1);
 }
 
@@ -137,6 +158,7 @@ defineExpose({ open, hide });
         :id="menuId"
         ref="menu"
         class="app-menu-list"
+        :style="shift ? { right: `${-shift}px` } : undefined"
         role="menu"
         :aria-label="label"
         @keydown="onMenuKeydown"
