@@ -12,10 +12,10 @@ Erledigt (Archiv): W.1, W.2, W.3, W.4, W.5, W.6, W.7, W.8, W.9, W.10, W.11, W.12
 - [ ] W.21 PostgreSQL 16 → 19: Dump/Restore als Skript mit Zielversion als Parameter (`scripts/pg-major-upgrade.sh`: Backup, Stopp, neues Volume an `/var/lib/postgresql` – ab 18 liegt PGDATA unter `/<major>/docker`, Restore, Gegenprüfung; altes Volume als Rückweg), CI, DB-Tests, Compose-Beispiel und Doku auf 19, Probelauf mit Kopie der Produktivdaten, Checkpoint vor dem Live-Schritt · M · Opus · nach Release von 19.1 (voraussichtlich 2027-02; PG 16 hat Support bis 2028-11) · Server ohne Git-Checkout (Skript per `scp`), vorher Backup laut README
 
 ## U — UX-2
-Bewertung und Verbesserung der Bedienung in Rezeptansicht, Bearbeitung, Profil und Verwaltung. Grundlage: [Audit](docs/plans/ux-audit.md) (61 Befunde, IDs in Klammern), Editor nach [Konzept](docs/plans/konzept-editor.md) (D1–D15 entschieden 2026-11-23). Reihenfolge: 7.1 frei (Editor fertig); U.10 frei. Touch-Ziele (X-03) je Ansicht im jeweiligen Punkt. Offene Entscheidung beim Zuschnitt: Glossar (X-06, bei U.10).
+Bewertung und Verbesserung der Bedienung in Rezeptansicht, Bearbeitung, Profil und Verwaltung. Grundlage: [Audit](docs/plans/ux-audit.md) (61 Befunde, IDs in Klammern), Editor nach [Konzept](docs/plans/konzept-editor.md) (D1–D15 entschieden 2026-11-23). Reihenfolge: 7.1 frei (Editor fertig); U.10 frei. Touch-Ziele (X-03) je Ansicht im jeweiligen Punkt.
 Erledigt (Archiv): U.1, U.3, U.4, U.5, U.6, U.7, U.8, U.9, U.11, U.12, U.13, U.14, U.15, U.16, U.17, U.18, U.19, U.20, U.21 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
-- [ ] U.10 Design-Tokens und Begriffe: Kontraste (X-01), Bootstrap-Farben (X-02), Glossar (X-06, inkl. Editor-Begriffe Speichern/Schließen/Entwurf/Verwerfen/Abschnitt/Weitere Angaben/Ergibt und „Std.“/„Min.“), `theme_color` (X-10), Platzhalter dunkel (H-07), Tag-Badge in der Rezeptansicht dunkel weiß (`bg-light`, Befund U.4), `btn-primary` blau statt Olivgrün (Befund U.5) · S–M · Opus · nach W.15
+- [~] U.10 Design-Tokens, Kontraste und Glossar (X-01, X-02, X-06 freigegeben inkl. „Geteilte Links“, X-10, H-07, Befunde U.4/U.5/U.7/U.9) · M · Opus · 2026-11-23 · nach 11.2 und 10.1 · [Auftrag](docs/tasks/U.10-tokens-und-glossar.md)
 
 ## 5 — Einkaufsliste-Export
 Zutaten eines Rezepts als Einkaufsliste per Clipboard und Native Share. Plan: [ui-roadmap-2025-26.md](docs/plans/ui-roadmap-2025-26.md#sprint-5-einkaufsliste-export-1-2-tage--quick-win)
