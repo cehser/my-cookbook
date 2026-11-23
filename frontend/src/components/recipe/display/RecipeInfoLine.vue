@@ -4,8 +4,9 @@ import type { Recipe } from "@/types/recipe";
 import { formatRecipeTime } from "@/js/formatRecipeTime";
 
 /**
- * Infozeile unter dem Titel (R-04): Gesamtzeit, Portionen, Schwierigkeit,
- * nur vorhandene Werte. Einzelzeiten, Autor und Quelle bleiben im Info-Sheet.
+ * Infozeile unter dem Titel (R-04, U.21): Zeit, Portionen, Schwierigkeit,
+ * nur vorhandene Werte. Mit Gesamtzeit nur diese, sonst alle vorhandenen
+ * Einzelzeiten mit Kurzbezeichnung („Backen 45 Min.“).
  */
 const props = defineProps<{
   recipe: Recipe;
@@ -20,22 +21,58 @@ const DIFFICULTY: Record<string, string> = {
   hard: "Schwer",
 };
 
-const items = computed(() => {
-  const list: { icon: string; label: string; text: string }[] = [];
+interface Item {
+  key: string;
+  /** Icon; ohne Icon (weitere Einzelzeit) folgt der Eintrag dem ersten */
+  icon?: string;
+  /** Bezeichnung nur für Screenreader */
+  hidden?: string;
+  text: string;
+}
+
+function times(): Item[] {
   const total = formatRecipeTime(props.recipe.total_time);
-  if (total) list.push({ icon: "bi-clock", label: "Gesamtzeit", text: total });
+  if (total) {
+    return [
+      { key: "total", icon: "bi-clock", hidden: "Gesamtzeit", text: total },
+    ];
+  }
+  return (
+    [
+      ["prep", "Vorbereitung", props.recipe.prep_time],
+      ["cook", "Kochen", props.recipe.cook_time],
+      ["bake", "Backen", props.recipe.bake_time],
+    ] as const
+  )
+    .map(([key, label, value]) => ({
+      key,
+      label,
+      value: formatRecipeTime(value),
+    }))
+    .filter((t) => t.value)
+    .map((t, i) => ({
+      key: t.key,
+      icon: i === 0 ? "bi-clock" : undefined,
+      text: `${t.label} ${t.value}`,
+    }));
+}
+
+const items = computed(() => {
+  const list = times();
   if (props.portions && props.unit) {
     list.push({
+      key: "yields",
       icon: "bi-people",
-      label: "Menge",
+      hidden: "Menge",
       text: `${props.portions} ${props.unit}`,
     });
   }
   const difficulty = DIFFICULTY[props.recipe.difficulty ?? ""];
   if (difficulty) {
     list.push({
+      key: "difficulty",
       icon: "bi-bar-chart",
-      label: "Schwierigkeit",
+      hidden: "Schwierigkeit",
       text: difficulty,
     });
   }
@@ -45,9 +82,9 @@ const items = computed(() => {
 
 <template>
   <ul v-if="items.length" class="info-line">
-    <li v-for="item in items" :key="item.label">
-      <i class="bi" :class="item.icon" aria-hidden="true"></i>
-      <span class="visually-hidden">{{ item.label }}:</span>
+    <li v-for="item in items" :key="item.key">
+      <i v-if="item.icon" class="bi" :class="item.icon" aria-hidden="true"></i>
+      <span v-if="item.hidden" class="visually-hidden">{{ item.hidden }}:</span>
       {{ item.text }}
     </li>
   </ul>
@@ -64,11 +101,13 @@ const items = computed(() => {
   font-size: var(--font-size-base);
 }
 
+/* Umbruch zwischen den Einträgen; ein überlanger Eintrag bricht in sich */
 .info-line li {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .info-line i {

@@ -253,19 +253,12 @@ describe("RecipeDisplay am iPhone", () => {
     expect(bar(w).text()).toContain("7 Portionen");
   });
 
-  it("Informationen: Knopf öffnet den Dialog, Escape schließt, Fokus zurück", async () => {
-    const w = await render(lasagne({ author: "Oma" }), 390);
-    const info = w.find("button[aria-label='Informationen']");
-    (info.element as HTMLElement).focus();
-    await info.trigger("click");
-    await flushPromises();
-    expect(sheet().text()).toContain("Oma");
-    expect(sheet().element.contains(document.activeElement)).toBe(true);
-
-    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
-    await flushPromises();
-    expect(sheet().exists()).toBe(false);
-    expect(document.activeElement).toBe(info.element);
+  it("kein ⓘ und kein Info-Dialog, Autor in der Fußzeile (U.21)", async () => {
+    const w = await render(lasagne({ author: "Oma", bake_time: 45 }), 390);
+    expect(w.find("button[aria-label='Informationen']").exists()).toBe(false);
+    expect(w.find(".bi-info-circle").exists()).toBe(false);
+    expect(w.find(".recipe-source").text()).toBe("Autor: Oma");
+    expect(page().find("[role=dialog]").exists()).toBe(false);
   });
 });
 describe("RecipeDisplay: Kennzeichnung im Kopf", () => {
@@ -404,24 +397,112 @@ describe("RecipeDisplay: Rezeptinhalt (U.4)", () => {
     expect(w.find(".recipe-notes").exists()).toBe(false);
   });
 
-  it("Informationen: Minuten ab 60 als Stunden, ohne doppeltes „Min“ (R-08, U.20)", async () => {
+  const infoItems = (w: VueWrapper) =>
+    w.findAll(".info-line li").map((li) => li.text().replace(/\s+/g, " "));
+
+  it("Infozeile mit Gesamtzeit: nur diese, Einzelzeiten entfallen (U.21)", async () => {
     const w = await render(
       lasagne({ prep_time: 45, bake_time: 60, total_time: 90 }),
       390,
     );
-    await w.find("button[aria-label='Informationen']").trigger("click");
-    await flushPromises();
-    const times = page()
-      .findAll("[role=dialog] .meta-time")
-      .map((p) => p.text());
-    expect(times).toEqual([
-      "Vorbereitung: 45 Min.",
-      "Backen: 1 Std.",
-      "Gesamt: 1 Std. 30 Min.",
+    expect(infoItems(w)).toEqual([
+      "Gesamtzeit: 1 Std. 30 Min.",
+      "Menge: 6 Portionen",
     ]);
-    expect(page().find("[role=dialog]").text()).not.toMatch(
-      /Min\s+Min|Minuten Min/,
+    expect(w.find(".info-line").text()).not.toMatch(/Min\s+Min|Minuten Min/);
+  });
+
+  it("Infozeile ohne Gesamtzeit: alle Einzelzeiten mit Kurzbezeichnung (U.21)", async () => {
+    const w = await render(
+      lasagne({ prep_time: 20, cook_time: null, bake_time: 75 }),
     );
+    expect(infoItems(w)).toEqual([
+      "Vorbereitung 20 Min.",
+      "Backen 1 Std. 15 Min.",
+      "Menge: 6 Portionen",
+    ]);
+    // Uhr nur einmal, vor der ersten Zeit
+    expect(w.findAll(".info-line .bi-clock")).toHaveLength(1);
+
+    await w.setProps({
+      recipe: lasagne({
+        bake_time: 45,
+        yields: [{ value: 12, unit: "Stück" }],
+      }),
+    });
+    expect(infoItems(w)).toEqual(["Backen 45 Min.", "Menge: 12 Stück"]);
+  });
+
+  it("Infozeile ganz ohne Zeiten: keine Uhr", async () => {
+    const w = await render(lasagne({ difficulty: "easy" }));
+    expect(infoItems(w)).toEqual([
+      "Menge: 6 Portionen",
+      "Schwierigkeit: Einfach",
+    ]);
+    expect(w.find(".info-line .bi-clock").exists()).toBe(false);
+  });
+
+  describe("Fußzeile mit Autor und Quelle (U.21)", () => {
+    const footer = (w: VueWrapper) => w.find(".recipe-source");
+    const text = (w: VueWrapper) => footer(w).text().replace(/\s+/g, " ");
+
+    it.each([1024, 390])(
+      "Breite %i: unter der Zubereitung, Quelle als Link in neuem Tab",
+      async (width) => {
+        const w = await render(
+          lasagne({
+            author: "Oma Erna",
+            source_url: "https://www.chefkoch.de/rezepte/123",
+          }),
+          width,
+        );
+        expect(text(w)).toBe("Quelle: chefkoch.de · Autor: Oma Erna");
+        const a = footer(w).find("a");
+        expect(a.attributes("href")).toBe(
+          "https://www.chefkoch.de/rezepte/123",
+        );
+        expect(a.attributes("target")).toBe("_blank");
+        expect(a.attributes("rel")).toContain("noopener");
+        // nach dem letzten Schritt
+        const last = w.findAll(".step-item").at(-1)!.element;
+        expect(
+          last.compareDocumentPosition(footer(w).element) &
+            Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+      },
+    );
+
+    it("nur Autor", async () => {
+      const w = await render(lasagne({ author: "Oma" }));
+      expect(text(w)).toBe("Autor: Oma");
+    });
+
+    it("Buch als Quelle, mit Link zusammen", async () => {
+      const w = await render(lasagne({ source_book: "Dr. Oetker Backbuch" }));
+      expect(text(w)).toBe("Quelle: Dr. Oetker Backbuch");
+      expect(footer(w).find("a").exists()).toBe(false);
+
+      await w.setProps({
+        recipe: lasagne({
+          source_url: "https://example.org/x",
+          source_book: "Backbuch",
+        }),
+      });
+      expect(text(w)).toBe("Quelle: example.org, Backbuch");
+    });
+
+    it("kein Link für andere Protokolle, Text unverändert", async () => {
+      const w = await render(lasagne({ source_url: "javascript:alert(1)" }));
+      expect(footer(w).find("a").exists()).toBe(false);
+      expect(text(w)).toBe("Quelle: javascript:alert(1)");
+    });
+
+    it("ohne Autor und Quelle keine Fußzeile", async () => {
+      const w = await render(
+        lasagne({ author: " ", source_url: null, source_book: "" }),
+      );
+      expect(footer(w).exists()).toBe(false);
+    });
   });
 
   it.each([1024, 390])(
@@ -434,7 +515,7 @@ describe("RecipeDisplay: Rezeptinhalt (U.4)", () => {
       // Seitenstruktur (X-09): genau ein h1, kein eigenes <main>
       expect(w.findAll("h1")).toHaveLength(1);
       expect(w.find("main").exists()).toBe(false);
-      expect(w.find("button[aria-label='Informationen']").exists()).toBe(true);
+      expect(w.find("button[aria-label='Informationen']").exists()).toBe(false);
 
       await w.setProps({ imageSrc: "/api/v1/images/abc" });
       expect(w.find("#recipe_img").attributes("src")).toBe(
