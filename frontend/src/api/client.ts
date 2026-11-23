@@ -9,7 +9,8 @@
  * Every request is aborted after DEFAULT_TIMEOUT_MS (hanging connection while
  * `navigator.onLine` is true) and fails with ApiTimeoutError. Long-running
  * calls pass `timeoutMs: 0`. Image uploads use their own fetch; the AI import
- * goes through this client with its own timeout (see api/ai.ts).
+ * goes through this client with its own timeout (see api/ai.ts). Uploads
+ * that show progress (ZIP import) use `postFormWithProgress` (XHR).
  */
 
 import { getAccessToken, renewAfterUnauthorized } from "@/auth/session";
@@ -181,6 +182,48 @@ export function isClientError(e: unknown): boolean {
     e.status < 500 &&
     !TRANSIENT_CLIENT_STATUS.has(e.status)
   );
+}
+
+/** Upload progress: bytes sent of total (`total` 0 when unknown). */
+export type UploadProgress = (loaded: number, total: number) => void;
+
+/**
+ * POST of a FormData with upload progress (fetch has none) via
+ * XMLHttpRequest, JSON answer. Same errors as `apiFetch`: `ApiError` for
+ * non-2xx (after one token renewal on 401), `ApiTimeoutError` after
+ * `timeoutMs` (0 = none), `TypeError` on a network error.
+ */
+export async function postFormWithProgress<T>(
+  path: string,
+  body: FormData,
+  options: { timeoutMs: number; onProgress?: UploadProgress },
+  _isRetry = false,
+): Promise<T> {
+  const token = await getAccessToken();
+  const result = await new Promise<{ status: number; text: string }>(
+    (resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `${API_BASE}${path}`);
+      if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+      xhr.timeout = options.timeoutMs;
+      xhr.upload.onprogress = (e) =>
+        options.onProgress?.(e.loaded, e.lengthComputable ? e.total : 0);
+      xhr.onload = () =>
+        resolve({ status: xhr.status, text: xhr.responseText });
+      xhr.onerror = () => reject(new TypeError("Network request failed"));
+      xhr.ontimeout = () => reject(new ApiTimeoutError(options.timeoutMs));
+      xhr.send(body);
+    },
+  );
+  if (result.status === 401 && token && !_isRetry) {
+    if (await renewAfterUnauthorized(token)) {
+      return postFormWithProgress<T>(path, body, options, true);
+    }
+  }
+  if (result.status < 200 || result.status >= 300) {
+    throw new ApiError(result.status, result.text);
+  }
+  return JSON.parse(result.text) as T;
 }
 
 export const api = {

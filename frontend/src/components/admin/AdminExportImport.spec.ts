@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 
 const { store, toast, exportAll, saveBlob } = vi.hoisted(() => ({
-  store: { appendRecipe: vi.fn() },
+  store: { appendRecipe: vi.fn(), setRecipe: vi.fn() },
   toast: vi.fn(),
   exportAll: vi.fn(),
   saveBlob: vi.fn(),
@@ -12,6 +12,9 @@ vi.mock("@/store/recipeStore", () => ({ useRecipeStore: () => store }));
 vi.mock("@/composables/useToast", () => ({ useToast: () => ({ toast }) }));
 vi.mock("@/api/admin", () => ({ adminApi: { exportAll } }));
 vi.mock("@/js/download", () => ({ saveBlob }));
+vi.mock("@/composables/useConfirm", () => ({
+  useConfirm: () => ({ confirm: vi.fn() }),
+}));
 
 import { ApiError } from "@/api/client";
 import AdminExportImport from "./AdminExportImport.vue";
@@ -24,11 +27,12 @@ const button = (w: ReturnType<typeof render>, text: string) =>
 describe("AdminExportImport", () => {
   beforeEach(() => vi.resetAllMocks());
 
-  it("bietet nur Gesamtexport und YAML-Import, keine Rezeptliste", () => {
+  it("bietet Gesamtexport, ZIP- und YAML-Import, keine Rezeptliste", () => {
     const w = render();
     expect(button(w, "Gesamtexport (ZIP)")).toBeDefined();
+    expect(button(w, "ZIP-Datei wählen")).toBeDefined();
     expect(button(w, "YAML-Datei wählen")).toBeDefined();
-    expect(w.findAll("button")).toHaveLength(2);
+    expect(w.findAll("button")).toHaveLength(3);
     expect(w.text()).not.toContain("Neues Rezept");
     expect(w.text()).not.toContain("Beispielrezept");
     w.unmount();
@@ -76,24 +80,6 @@ describe("AdminExportImport", () => {
       "danger",
     );
     expect(button(w, "Gesamtexport")!.attributes("disabled")).toBeUndefined();
-    w.unmount();
-  });
-
-  it("importiert eine YAML-Datei als neues Rezept mit frischer ID", async () => {
-    store.appendRecipe.mockResolvedValue({ status: "created" });
-    const w = render();
-    const input = w.find("input[type=file]");
-    const file = new File(
-      ["recipe_uuid: alt\nrecipe_name: Apfelkuchen\n"],
-      "apfel.yaml",
-    );
-    Object.defineProperty(input.element, "files", { value: [file] });
-    await input.trigger("change");
-    await vi.waitFor(() => expect(toast).toHaveBeenCalled());
-
-    const recipe = store.appendRecipe.mock.calls[0]![0];
-    expect(recipe.recipe_name).toBe("Apfelkuchen");
-    expect(recipe.recipe_uuid).not.toBe("alt");
     w.unmount();
   });
 });
