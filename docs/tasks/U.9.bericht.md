@@ -1,6 +1,6 @@
 # Bericht U.9: Verwaltung nach Konzept
 
-> Branch `U.9-verwaltung` · Basis `1ca3aa6` (HEAD-Start `e851670`, dazwischen nur Doku-Commits des Masters) · Stand siehe letzter Commit · 2026-11-23 · Dauer: 17:06 – 17:33 (27 min, davon Warten an Checkpoints 0 min) · Status: fertig
+> Branch `U.9-verwaltung` · Basis `1ca3aa6` (HEAD-Start `e851670`, dazwischen nur Doku-Commits des Masters) · Stand siehe letzter Commit · 2026-11-23 · Dauer: 17:06 – 17:32 (26 min, davon Warten an Checkpoints 0 min) · Status: fertig
 
 ## Ergebnis
 Die Verwaltung ist eine Seite mit Kopfzeile (Zurück zum Profil), Sprungleiste und fünf Abschnitten mit Anker: Nutzer, Freigaben, Export und Import, KI-Import, Wartung. Profilzeile und Zähler führen zu `#nutzer`. Wartende stehen oben mit „Freischalten als …“, die Mitglieder als Liste mit deutschen Rollen. Die Rolle wird sofort gespeichert; bei Herabstufung und beim eigenen Konto kommt vorher eine Rückfrage. Freigaben erscheinen als Karten mit „Link kopieren“/„Widerrufen“, inaktive eingeklappt, dazu die Max. Laufzeit (sofort, 1–365). Der KI-Import hat „Speichern und prüfen“ mit Ergebnis je Modell. Die Wartung fragt vor jeder Aktion nach, zeigt das Ergebnis und die Anzahl verlinkter Bilder (neuer lesender Endpunkt); bei 0 fehlt der Knopf. Rezeptliste, „Neues Rezept“, „Beispielrezept“, IndexedDB-„Speichern“/Strg+S und der YAML-Export je Rezept sind entfernt.
@@ -36,7 +36,7 @@ Die Verwaltung ist eine Seite mit Kopfzeile (Zurück zum Profil), Sprungleiste u
 - Prüfskripte: wiederholbar als Shots-Szenarien `verwaltung-nutzer`, `verwaltung-freigaben`, `verwaltung-ki` in `frontend/scripts/shots/scenarios.ts`
 
 ## Struktur und Doku
-- `Administration.vue` 357 Zeilen, davon ~210 CSS: die gemeinsamen Bausteine der Abschnitte (`admin-card`, `admin-row`, `admin-btn` …) als ungescopte Styles unter `#administration`, damit die fünf Komponenten sie nicht je kopieren. `AdminShares.vue` 277 Zeilen (davon ~60 CSS), `AdminUsers.vue` 190, `AdminAi.vue` ~190, `AdminMaintenance.vue` ~180.
+- `Administration.vue` 357 Zeilen, davon ~210 CSS: die gemeinsamen Bausteine der Abschnitte (`admin-card`, `admin-row`, `admin-btn` …) als ungescopte Styles unter `#administration`, damit die fünf Komponenten sie nicht je kopieren. `AdminShares.vue` 277 Zeilen (davon ~60 CSS), `AdminUsers.vue` 190, `AdminAi.vue` 192, `AdminMaintenance.vue` 171.
 - Neues Modul `components/admin/apiDetail.ts` (aus `AdminSettings.vue` herausgelöst, jetzt von `AdminAi` und `AdminShares` genutzt). Keine Duplikate.
 - Umbenannt per `git mv`: `AdminSettings.vue` → `AdminAi.vue`, `AdminRecipes.vue` → `AdminExportImport.vue` (Ablage verlangt Umbau statt neuer Komponenten; die Namen passen zum neuen Inhalt).
 - Rule `frontend.md`: neuer Punkt „Verwaltung“ (Anker, Sprung und Nachführen, Styles, Speichermodell, eigene Herabstufung); Rechte-Absatz um entfallene Elemente bereinigt. README: neuer Endpunkt in der API-Tabelle. `docs/plans/export-import.md`: Ort und Dateiname nachgeführt.
@@ -76,4 +76,4 @@ Die Verwaltung ist eine Seite mit Kopfzeile (Zurück zum Profil), Sprungleiste u
 - `U.9` fertig
 
 ## Vorschlag Roadmap-Zeilen
-`- [x] U.9 Verwaltung nach Konzept · 2026-11-23 · <sha Bericht>`
+`- [x] U.9 Verwaltung nach Konzept · 2026-11-23 · a154b0a`
