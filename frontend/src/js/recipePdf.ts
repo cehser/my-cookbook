@@ -141,7 +141,7 @@ function ingredientBlock(ingredient: Ingredient, factor: number): PdfContent {
     unbreakable: true,
     margin: [0, 0, 0, 4],
     columns: [
-      { width: 52, text: amount, bold: true },
+      { width: 60, text: amount, bold: true },
       {
         width: "*",
         stack: [{ text: name }, ...notesBlock(cleanList(ingredient.notes))],
