@@ -511,3 +511,43 @@ async def test_put_only_tags_is_allowed(db_client: httpx.AsyncClient, as_db_user
     assert r.json()["data"] == created["data"]
 
     await db_client.delete(f"/api/v1/recipes/{created['id']}")
+
+
+async def test_put_from_old_client_with_text_times(
+    db_client: httpx.AsyncClient, as_db_user
+) -> None:
+    # Alter PWA-Stand (vor U.20) schickt Zeiten als Text: 200, gespeichert als Minuten
+    created = await _create_full(db_client, as_db_user, [])
+
+    r = await db_client.put(
+        f"/api/v1/recipes/{created['id']}",
+        json={
+            "data": {
+                **_FULL_DATA,
+                "prep_time": "15 Minuten",
+                "total_time": "1h 30 Min.",
+                "bake_time": "130°–150° ca. 25 Min Umluft",
+                "cook_time": "",
+            }
+        },
+    )
+    assert r.status_code == 200
+    stored = (await db_client.get(f"/api/v1/recipes/{created['id']}")).json()["data"]
+    assert stored["prep_time"] == 15
+    assert stored["total_time"] == 90
+    assert stored["bake_time"] is None
+    assert stored["cook_time"] is None
+    assert stored["notes"] == "Backzeit: 130°–150° ca. 25 Min Umluft"
+
+    await db_client.delete(f"/api/v1/recipes/{created['id']}")
+
+
+async def test_create_with_minutes(db_client: httpx.AsyncClient, as_db_user) -> None:
+    await as_db_user("editor")
+    r = await db_client.post(
+        "/api/v1/recipes",
+        json={"recipe_name": "CI-Minuten", "data": {**_FULL_DATA, "bake_time": 45}},
+    )
+    assert r.status_code == 201
+    assert r.json()["data"]["bake_time"] == 45
+    await db_client.delete(f"/api/v1/recipes/{r.json()['id']}")
