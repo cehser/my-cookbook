@@ -9,7 +9,7 @@ describe("useImportPages", () => {
 
   beforeEach(() => {
     // Modulzustand: vor jedem Test leeren, sonst hängen die Tests voneinander ab
-    useImportPages().clearPages();
+    useImportPages().resetImport();
     created = 0;
     vi.spyOn(URL, "createObjectURL").mockImplementation(
       () => `blob:test/${++created}`,
@@ -58,6 +58,20 @@ describe("useImportPages", () => {
     removePage(9999);
     expect(pages.value).toHaveLength(1);
     expect(revoke).not.toHaveBeenCalled();
+  });
+
+  it("verschiebt eine Seite innerhalb der Grenzen", () => {
+    const { pages, addPage, movePage } = useImportPages();
+    const [a, b, c] = [blob("a"), blob("b"), blob("c")];
+    [a, b, c].forEach((x) => addPage(x, blob("t")));
+    const order = () => pages.value.map((p) => p.blob);
+
+    movePage(pages.value[0].id, 2);
+    expect(order()).toEqual([b, c, a]);
+    movePage(pages.value[2].id, -5);
+    expect(order()).toEqual([a, b, c]);
+    movePage(9999, 0);
+    expect(order()).toEqual([a, b, c]);
   });
 
   it("leert alle Seiten und gibt alle URLs frei", () => {

@@ -52,6 +52,16 @@ export interface MockResponse {
  */
 export type MockResponses = Record<string, MockResponse>;
 
+/**
+ * Schritt vor dem Foto: CSS-Selektor = anklicken; `upload` = Dateifeld, das
+ * je Eintrag in `images` ein erzeugtes Seitenbild (PNG mit dieser Überschrift)
+ * bekommt, danach auf `waitFor` warten; `scrollTo` = Element in den Blick holen.
+ */
+export type Step =
+  | string
+  | { upload: string; images: string[]; waitFor?: string }
+  | { scrollTo: string };
+
 export type DeviceName = "iphone" | "desktop";
 export type Theme = "hell" | "dunkel";
 
@@ -69,8 +79,11 @@ export interface Scenario {
   themes?: Theme[];
   /** Erst fotografieren, wenn dieser Text sichtbar ist */
   waitForText?: string;
-  /** Danach diese Elemente der Reihe nach anklicken (CSS-Selektoren), z. B. ein Menü öffnen */
-  clicks?: string[];
+  /**
+   * Danach der Reihe nach: Selektor anklicken (z. B. ein Menü öffnen),
+   * Bilder in ein Dateifeld legen oder zu einem Element scrollen.
+   */
+  clicks?: Step[];
   /** Ganze Seite statt nur Viewport */
   fullPage?: boolean;
 }

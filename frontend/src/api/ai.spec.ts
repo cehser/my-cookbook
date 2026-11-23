@@ -24,7 +24,7 @@ const page = () => new Blob(["x"], { type: "image/jpeg" });
 describe("aiErrorMessage", () => {
   it.each([
     [401, "", "Die Sitzung ist abgelaufen. Bitte neu anmelden."],
-    [403, "", "Für den AI-Import fehlt die Berechtigung (Rolle Editor nötig)."],
+    [403, "", "Für den KI-Import fehlt die Berechtigung (Rolle Editor nötig)."],
     [
       413,
       "",
@@ -35,11 +35,11 @@ describe("aiErrorMessage", () => {
     [
       502,
       "<html>Bad Gateway</html>",
-      "Der Server ist für den AI-Import nicht erreichbar. Bitte später erneut versuchen.",
+      "Der Server ist für den KI-Import nicht erreichbar. Bitte später erneut versuchen.",
     ],
     [504, '{"detail":"OpenAI antwortet nicht"}', "OpenAI antwortet nicht"],
     [422, '{"detail":[{"loc":["body"]}]}', "Ungültige Anfrage."],
-    [500, "", "Der AI-Import ist fehlgeschlagen (Fehler 500)."],
+    [500, "", "Der KI-Import ist fehlgeschlagen (Fehler 500)."],
   ])("Status %i mit %j", (status, detail, expected) => {
     expect(aiErrorMessage(new ApiError(status, detail))).toBe(expected);
   });

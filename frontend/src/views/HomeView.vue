@@ -18,6 +18,7 @@ import { useUIStore } from "@/store/uiStore";
 import RecipeCard from "@/components/recipe/ui/RecipeCard.vue";
 import RecipeGrid from "@/components/recipe/ui/RecipeGrid.vue";
 import AIRecipeImport from "@/components/features/AIRecipeImport.vue";
+import AppSheet from "@/components/common/AppSheet.vue";
 import {
   loadNewRecipe as createNewRecipe,
   loadSample as createSampleRecipe,
@@ -149,10 +150,8 @@ function loadSample() {
   void append(createSampleRecipe(), "Beispielrezept geladen.");
 }
 
-/** Die Komponente öffnet danach selbst die Bearbeitung des neuen Rezepts. */
-function onAIImport(recipe: { recipe_name: string }, warnings: string[]) {
-  toast(`Rezept "${recipe.recipe_name}" importiert.`, "success");
-  warnings.forEach((w) => toast(w, "warning"));
+/** Meldungen und Navigation in den Editor kommen aus `useRecipeImport`. */
+function onAIImport() {
   showAIImport.value = false;
 }
 </script>
@@ -160,15 +159,15 @@ function onAIImport(recipe: { recipe_name: string }, warnings: string[]) {
 <template>
   <div id="home-view">
     <BContainer fluid>
-      <!-- AI Import Modal -->
-      <BModal
-        v-model="showAIImport"
-        title="AI-Rezept-Import"
-        size="xl"
-        no-footer
+      <!-- KI-Import: Zustand in useImportPages, überdauert das Schließen -->
+      <AppSheet
+        v-if="canEdit"
+        v-model:open="showAIImport"
+        title="KI-Import"
+        icon="bi-robot"
       >
-        <AIRecipeImport v-if="canEdit" @imported="onAIImport" />
-      </BModal>
+        <AIRecipeImport @imported="onAIImport" />
+      </AppSheet>
 
       <!-- Pending User Alert -->
       <div
@@ -274,7 +273,7 @@ function onAIImport(recipe: { recipe_name: string }, warnings: string[]) {
               fabOpen = false;
             "
           >
-            <i class="bi bi-robot"></i> AI-Import
+            <i class="bi bi-robot"></i> KI-Import
           </button>
           <button
             class="fab-menu-item"

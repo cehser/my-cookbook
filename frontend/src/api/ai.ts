@@ -54,7 +54,7 @@ export function aiErrorMessage(e: unknown): string {
       case 401:
         return "Die Sitzung ist abgelaufen. Bitte neu anmelden.";
       case 403:
-        return "Für den AI-Import fehlt die Berechtigung (Rolle Editor nötig).";
+        return "Für den KI-Import fehlt die Berechtigung (Rolle Editor nötig).";
       case 413:
         return `Die Bilder sind zu groß. Maximum: ${MAX_IMAGE_MB} MB je Bild, ${MAX_TOTAL_MB} MB gesamt.`;
       case 429:
@@ -67,11 +67,11 @@ export function aiErrorMessage(e: unknown): string {
         // Vom Backend formulierte Meldung; nginx-Fehlerseiten haben keine.
         return (
           detail ||
-          "Der Server ist für den AI-Import nicht erreichbar. Bitte später erneut versuchen."
+          "Der Server ist für den KI-Import nicht erreichbar. Bitte später erneut versuchen."
         );
       default:
         return (
-          detail || `Der AI-Import ist fehlgeschlagen (Fehler ${e.status}).`
+          detail || `Der KI-Import ist fehlgeschlagen (Fehler ${e.status}).`
         );
     }
   }
@@ -81,17 +81,25 @@ export function aiErrorMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+/** `signal`: Abbrechen im Dialog (der Backend-Aufruf läuft dabei weiter). */
+export interface AIImportOptions {
+  signal?: AbortSignal;
+}
+
 export const aiApi = {
   /** Extract recipe from text, or from a web page if the text is a single URL. */
-  importText: (text: string) =>
+  importText: (text: string, { signal }: AIImportOptions = {}) =>
     api.post<AIImportResponse>(
       "/ai/import",
       { text },
-      { timeoutMs: AI_TIMEOUT_MS },
+      { timeoutMs: AI_TIMEOUT_MS, signal },
     ),
 
   /** Extract one recipe from 1–MAX_PAGES page images (Vision), in reading order. */
-  importImages(pages: Blob[]): Promise<AIImportResponse> {
+  importImages(
+    pages: Blob[],
+    { signal }: AIImportOptions = {},
+  ): Promise<AIImportResponse> {
     if (pages.length === 0) {
       return Promise.reject(new AiImportError("Kein Bild ausgewählt."));
     }
@@ -119,6 +127,7 @@ export const aiApi = {
     );
     return api.post<AIImportResponse>("/ai/import/image", formData, {
       timeoutMs: AI_TIMEOUT_MS,
+      signal,
     });
   },
 };

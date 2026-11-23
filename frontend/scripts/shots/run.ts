@@ -17,11 +17,11 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, type Browser } from "playwright-core";
+import { chromium, type Browser, type Page } from "playwright-core";
 import { createMockApi } from "./mockApi.ts";
 import { scenarios } from "./scenarios.ts";
 import { applySeed, type BrowserSeed } from "./seed.ts";
-import type { DeviceName, Scenario, Seed, Theme } from "./types.ts";
+import type { DeviceName, Scenario, Seed, Step, Theme } from "./types.ts";
 
 const FRONTEND = resolve(fileURLToPath(import.meta.url), "../../..");
 const DIST = join(FRONTEND, "dist");
@@ -94,7 +94,9 @@ async function startServer(
           path.slice("/api/v1".length),
           body,
         );
+        // unref: lange Verzögerungen („läuft noch“) halten den Lauf nicht auf
         setTimeout(() => {
+          if (res.destroyed) return;
           if (result.body === undefined) {
             res.writeHead(result.status).end();
           } else {
@@ -102,7 +104,7 @@ async function startServer(
               .writeHead(result.status, { "Content-Type": "application/json" })
               .end(JSON.stringify(result.body));
           }
-        }, result.delayMs);
+        }, result.delayMs).unref();
       });
       return;
     }
@@ -200,6 +202,46 @@ function listFromEnv<T extends string>(
   return values;
 }
 
+/** Seitenbild für Datei-Uploads: Papier, Überschrift, ein paar Textzeilen. */
+async function pageImage(page: Page, heading: string): Promise<Buffer> {
+  const dataUrl = await page.evaluate((text) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 600;
+    canvas.height = 800;
+    const g = canvas.getContext("2d");
+    if (!g) throw new Error("Canvas ohne 2D-Kontext");
+    g.fillStyle = "#f7f2e6";
+    g.fillRect(0, 0, 600, 800);
+    g.fillStyle = "#3a3a3a";
+    g.font = "bold 56px serif";
+    g.fillText(text, 40, 100);
+    g.fillStyle = "#9a948a";
+    for (let y = 170; y < 760; y += 40)
+      g.fillRect(40, y, 520 - (y % 7) * 30, 10);
+    return canvas.toDataURL("image/png");
+  }, heading);
+  return Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
+}
+
+async function runStep(page: Page, step: Step): Promise<void> {
+  if (typeof step === "string") {
+    await page.locator(step).first().click();
+  } else if ("upload" in step) {
+    const files = [];
+    for (const [i, heading] of step.images.entries()) {
+      files.push({
+        name: `seite-${i + 1}.png`,
+        mimeType: "image/png",
+        buffer: await pageImage(page, heading),
+      });
+    }
+    await page.locator(step.upload).first().setInputFiles(files);
+    if (step.waitFor) await page.locator(step.waitFor).first().waitFor();
+  } else {
+    await page.locator(step.scrollTo).first().scrollIntoViewIfNeeded();
+  }
+}
+
 async function shoot(
   browser: Browser,
   scenario: Scenario,
@@ -235,9 +277,7 @@ async function shoot(
               .waitFor({ timeout: 15_000 });
           }
           await page.waitForLoadState("networkidle");
-          for (const selector of scenario.clicks ?? []) {
-            await page.locator(selector).first().click();
-          }
+          for (const step of scenario.clicks ?? []) await runStep(page, step);
           // Übergänge abklingen lassen
           await page.waitForTimeout(500);
           const file = join(outDir, `${device}-${theme}-${scenario.name}.png`);

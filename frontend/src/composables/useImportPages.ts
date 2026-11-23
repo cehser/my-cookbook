@@ -1,13 +1,25 @@
 /**
- * Seiten des AI-Foto-Imports (verkleinerte Blobs + Vorschau).
+ * Zustand des KI-Imports: Seiten des Foto-Wegs (verkleinerte Blobs + Vorschau),
+ * Texteingabe, laufende Erkennung, Ergebnis und Meldungen.
  *
- * Der Zustand liegt auf Modulebene, damit er einen Routenwechsel übersteht: Verlässt
- * man die Startseite, wird `AIRecipeImport` abgebaut, die Aufnahmen bleiben. (Das
- * Schließen des Dialogs allein baut nichts ab: `BModal` ohne `lazy` behält seinen
- * Inhalt.) Geleert wird er erst durch `clearPages` (Import, „Neu“).
+ * Der Zustand liegt auf Modulebene: Das `AppSheet` mountet `AIRecipeImport` nur
+ * bei offenem Dialog, ein Routenwechsel baut die Startseite ab. Seiten, Eingabe
+ * und Ergebnis überdauern beides. Eine laufende Erkennung läuft beim Schließen
+ * weiter; ihr Ergebnis (oder ihr Fehler) steht beim nächsten Öffnen da.
+ * Geleert werden die Seiten erst durch `clearPages` (Import, „Neu“), alles
+ * zusammen durch `resetImport` (Tests).
  */
 
 import { ref } from "vue";
+import {
+  aiApi,
+  aiErrorMessage,
+  MAX_PAGES,
+  type AIImportResponse,
+} from "@/api/ai";
+import { ImageResizeError, resizeImage } from "@/js/imageResize";
+import { initRecipe } from "@/js/recipes";
+import type { Recipe } from "@/types/recipe";
 
 export interface ImportPage {
   id: number;
@@ -17,8 +29,27 @@ export interface ImportPage {
   url: string;
 }
 
+/** Herkunft des Ergebnisses: nur der Foto-Weg speichert die Seiten als Vorlage. */
+export type ImportSource = "images" | "text";
+
 const pages = ref<ImportPage[]>([]);
 let nextId = 1;
+
+/** Aktiver Reiter: 0 = Fotos, 1 = Text oder Link. */
+const tab = ref(0);
+const textInput = ref("");
+const preparing = ref(false);
+/** Fortschritt beim Vorbereiten: fertige Seiten von Gesamtzahl der Auswahl. */
+const preparingProgress = ref({ done: 0, total: 0 });
+/** Hinweise zur letzten Auswahl (fehlgeschlagene Dateien, Kürzung auf 10 Seiten). */
+const notices = ref<string[]>([]);
+const recognizing = ref(false);
+const result = ref<Recipe | null>(null);
+const resultFrom = ref<ImportSource | null>(null);
+const rawJson = ref<string | null>(null);
+const error = ref<string | null>(null);
+/** Laufende Erkennung; `null` nach Ende oder Abbruch. */
+let controller: AbortController | null = null;
 
 export function useImportPages() {
   const addPage = (blob: Blob, thumbnail: Blob) => {
@@ -35,10 +66,150 @@ export function useImportPages() {
     pages.value = pages.value.filter((p) => p.id !== id);
   };
 
+  /** Verschiebt die Seite an Position `to` (Grenzen werden eingehalten). */
+  const movePage = (id: number, to: number) => {
+    const from = pages.value.findIndex((p) => p.id === id);
+    if (from < 0) return;
+    const target = Math.min(Math.max(to, 0), pages.value.length - 1);
+    if (target === from) return;
+    const next = [...pages.value];
+    const [page] = next.splice(from, 1);
+    next.splice(target, 0, page);
+    pages.value = next;
+  };
+
   const clearPages = () => {
     pages.value.forEach((p) => URL.revokeObjectURL(p.url));
     pages.value = [];
   };
 
-  return { pages, addPage, removePage, clearPages };
+  /** Ein alter Befund oder ein altes Ergebnis passt nicht mehr zur geänderten Eingabe. */
+  const resetFeedback = () => {
+    error.value = null;
+    result.value = null;
+    resultFrom.value = null;
+    rawJson.value = null;
+    notices.value = [];
+  };
+
+  /**
+   * Nimmt die gewählten Bilder nacheinander auf und verkleinert sie (iOS-Speicher).
+   * Scheitert eine Datei, werden die übrigen trotzdem verarbeitet; Fehler und
+   * Kürzung über `MAX_PAGES` werden am Ende gesammelt in `notices` gemeldet.
+   */
+  const addFiles = async (files: File[]) => {
+    if (files.length === 0) return;
+    resetFeedback();
+    const free = Math.max(MAX_PAGES - pages.value.length, 0);
+    const accepted = files.slice(0, free);
+    const rejected = files.length - accepted.length;
+    const messages: string[] = [];
+
+    preparing.value = true;
+    preparingProgress.value = { done: 0, total: accepted.length };
+    try {
+      for (const file of accepted) {
+        try {
+          const { blob, thumbnail } = await resizeImage(file);
+          addPage(blob, thumbnail);
+        } catch (err: unknown) {
+          messages.push(
+            err instanceof ImageResizeError ? err.message : aiErrorMessage(err),
+          );
+        }
+        preparingProgress.value.done++;
+      }
+    } finally {
+      preparing.value = false;
+    }
+    if (rejected > 0) {
+      messages.push(
+        `Höchstens ${MAX_PAGES} Seiten je Import: ${rejected} Bild${rejected === 1 ? " wurde" : "er wurden"} nicht übernommen.`,
+      );
+    }
+    notices.value = messages;
+  };
+
+  /**
+   * Erkennt das Rezept aus den Seiten bzw. dem Text. Ergebnis oder Fehler
+   * landen im Zustand; nach `cancelRecognition` wird die Antwort verworfen.
+   */
+  const recognize = async (from: ImportSource) => {
+    if (recognizing.value) return;
+    if (from === "images" && pages.value.length === 0) return;
+    const blobs = pages.value.map((p) => p.blob);
+    const text = textInput.value;
+    const call = (signal: AbortSignal): Promise<AIImportResponse> =>
+      from === "images"
+        ? aiApi.importImages(blobs, { signal })
+        : aiApi.importText(text, { signal });
+
+    const own = new AbortController();
+    controller = own;
+    recognizing.value = true;
+    error.value = null;
+    result.value = null;
+    resultFrom.value = null;
+    rawJson.value = null;
+    try {
+      const data = await call(own.signal);
+      if (controller !== own) return;
+      rawJson.value = JSON.stringify(data.recipe, null, 2);
+      result.value = initRecipe(data.recipe);
+      resultFrom.value = from;
+    } catch (err: unknown) {
+      if (controller !== own) return;
+      error.value = aiErrorMessage(err);
+    } finally {
+      if (controller === own) {
+        controller = null;
+        recognizing.value = false;
+      }
+    }
+  };
+
+  /**
+   * Bricht die Anfrage im Client ab: zurück zum Stand vor der Erkennung,
+   * Seiten und Text bleiben. Das Backend rechnet weiter (kein Abbruch dort).
+   */
+  const cancelRecognition = () => {
+    if (!controller) return;
+    controller.abort();
+    controller = null;
+    recognizing.value = false;
+  };
+
+  /** Alles zurücksetzen (Tests: Modulzustand je Test frisch). */
+  const resetImport = () => {
+    cancelRecognition();
+    clearPages();
+    resetFeedback();
+    tab.value = 0;
+    textInput.value = "";
+    preparing.value = false;
+    preparingProgress.value = { done: 0, total: 0 };
+  };
+
+  return {
+    pages,
+    tab,
+    textInput,
+    preparing,
+    preparingProgress,
+    notices,
+    recognizing,
+    result,
+    resultFrom,
+    rawJson,
+    error,
+    addPage,
+    removePage,
+    movePage,
+    clearPages,
+    resetFeedback,
+    addFiles,
+    recognize,
+    cancelRecognition,
+    resetImport,
+  };
 }
