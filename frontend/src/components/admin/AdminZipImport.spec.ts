@@ -13,7 +13,7 @@ vi.mock("@/composables/useConfirm", () => ({
   useConfirm: () => ({ confirm }),
 }));
 
-import { ApiError } from "@/api/client";
+import { ApiError, ApiTimeoutError } from "@/api/client";
 import type { ImportSummary } from "@/api/admin";
 import AdminZipImport from "./AdminZipImport.vue";
 
@@ -103,6 +103,41 @@ describe("AdminZipImport", () => {
       expect.any(Function),
     );
     expect(w.find("details").exists()).toBe(false);
+    w.unmount();
+  });
+
+  const RUNNING =
+    "Keine Antwort vom Server. Der Import läuft möglicherweise noch: " +
+    "Rezeptliste später neu laden und prüfen, nicht erneut mit „Überschreiben“ starten.";
+
+  it.each([
+    ["504 vom Proxy", new ApiError(504, "Gateway Time-out")],
+    ["Timeout nach dem Upload", new ApiTimeoutError(1800_000)],
+    ["Verbindung weg nach dem Upload", new TypeError("Network request failed")],
+  ])("%s: Import läuft womöglich weiter", async (_label, err) => {
+    importAll.mockImplementation(async (_f, _c, onProgress) => {
+      onProgress(100, 100);
+      throw err;
+    });
+    const w = render();
+    await pick(w);
+    await flushPromises();
+    expect(w.find("[role=alert]").text()).toBe(RUNNING);
+    expect(w.find("button").attributes("disabled")).toBeUndefined();
+    w.unmount();
+  });
+
+  it("Verbindung weg während des Uploads: normaler Fehler", async () => {
+    importAll.mockImplementation(async (_f, _c, onProgress) => {
+      onProgress(40, 100);
+      throw new TypeError("Network request failed");
+    });
+    const w = render();
+    await pick(w);
+    await flushPromises();
+    expect(w.find("[role=alert]").text()).toBe(
+      "Import fehlgeschlagen: keine Verbindung zum Server",
+    );
     w.unmount();
   });
 

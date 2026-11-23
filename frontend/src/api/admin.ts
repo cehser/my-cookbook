@@ -15,7 +15,7 @@ export const EXPORT_TIMEOUT_MS = 15 * 60_000;
 
 /**
  * Gesamtimport: Upload (bis 1 GiB) plus Bildverarbeitung im Backend (200
- * Bilder: Minuten). nginx wartet nach dem Upload bis 600 s auf die Antwort.
+ * Bilder: Minuten). nginx wartet gleich lange (`proxy_read_timeout 1800s`).
  */
 export const IMPORT_TIMEOUT_MS = 30 * 60_000;
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { adminApi, type ImportConflict, type ImportSummary } from "@/api/admin";
-import { ApiTimeoutError } from "@/api/client";
+import { ApiError, ApiTimeoutError } from "@/api/client";
 import { useConfirm } from "@/composables/useConfirm";
 import { useRecipeStore } from "@/store/recipeStore";
 import { apiDetail } from "./apiDetail";
@@ -29,6 +29,21 @@ const summaryText = computed(() => {
   parts.push(`${s.overwritten} überschrieben`, `${s.failed} Fehler`);
   return parts.join(", ") + ` (${s.images} Bilder).`;
 });
+
+/**
+ * Antwort ausgeblieben, nachdem der Upload durch war (Timeout, Verbindung weg,
+ * 504 eines Proxys): Das Backend importiert dann vermutlich weiter.
+ */
+const POSSIBLY_RUNNING_TEXT =
+  "Keine Antwort vom Server. Der Import läuft möglicherweise noch: " +
+  "Rezeptliste später neu laden und prüfen, nicht erneut mit „Überschreiben“ starten.";
+
+function possiblyRunning(e: unknown): boolean {
+  if (e instanceof ApiError) return e.status === 504;
+  const lost = e instanceof ApiTimeoutError || e instanceof TypeError;
+  // Vor dem Ende des Uploads hat das Backend nichts angefangen
+  return lost && percent.value !== 0 && (percent.value ?? 100) >= 100;
+}
 
 function errorText(e: unknown): string {
   if (e instanceof ApiTimeoutError) return "Zeitüberschreitung";
@@ -71,7 +86,9 @@ async function onFile(ev: Event) {
       void store.loadRecipesFromApi();
     }
   } catch (e) {
-    error.value = "Import fehlgeschlagen: " + errorText(e);
+    error.value = possiblyRunning(e)
+      ? POSSIBLY_RUNNING_TEXT
+      : "Import fehlgeschlagen: " + errorText(e);
   } finally {
     running.value = false;
   }
