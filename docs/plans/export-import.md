@@ -31,6 +31,7 @@ Dateiname `my-cookbook-export-<JJJJ-MM-TT>.zip` (Datum UTC). Pfade im ZIP nur au
   - `recipe_count`, `image_count` (exportierte Bilddateien)
   - `missing_images`: `[{recipe_id, image_id, kind}]` für Bilder, deren Datei fehlt
 - `recipes/<recipe_id>.json`: `id`, `recipe_name`, `data` (JSONB unverändert), `tags` (sortiert), `created_at`, `updated_at` (ISO 8601 mit Offset), `created_by`, `updated_by` (`sub` oder `null`), `images: [{id, kind, sort_order, filename, mime_type, file}]`. Reihenfolge der Bilder: `kind`, dann `sort_order`. `file` ist der Pfad im ZIP, `null` bei fehlender Datei. `mime_type` ist der DB-Wert (immer `image/webp`, die optimierte Fassung); das Format der Datei ergibt sich aus der Endung von `file`. `filename` ist der Name beim Upload (vom Client, ungeprüft).
+- **Zeiten** (seit U.20): `prep_time`, `cook_time`, `bake_time`, `total_time` in `data` sind ganze Minuten oder `null` (Migration 008). Exporte davor enthalten Freitext („45 Min.“). Das Format bleibt Version 1: Wer `data` einliest, nimmt beides an, weil `RecipeData` Text über `app/recipe_time.py` in Minuten umrechnet; nicht Umrechenbares (Spanne, „ca.“, Temperatur) wird geleert und als „Backzeit: <Text>“ an `notes` gehängt. Der Einzel-Export (YAML) schreibt ebenfalls Minuten, der YAML-Import (`initRecipe`) liest alte Dateien mit Text über `src/js/recipeTime.ts`.
 - `images/<image_id>.<ext>`: das Original (`originals/<id>.<ext>`, die Endung stammt aus dem Dateinamen des Uploads; ungewöhnliche Endungen werden `.bin`), sonst die optimierte WebP-Fassung. Bei einem WebP-Upload überschreibt die Verarbeitung das Original mit der optimierten Fassung; dann gibt es nur diese.
 
 Messung (lokal, Windows, Test-DB `postgres:16-alpine`): 200 Rezepte mit je Foto (1,0 MiB) und Vorlage (0,7 MiB) → 5,7 s, 341 MiB. Unter dem nginx-Timeout von 60 s bis zum ersten Byte; der Client wartet bis 15 min, weil der Timeout den Body einschließt.
@@ -42,3 +43,4 @@ Messung (lokal, Windows, Test-DB `postgres:16-alpine`): 200 Rezepte mit je Foto 
 - Original-Endung kommt aus dem Client-Dateinamen, nicht aus `mime_type`: Beim Import das Bild über den Upload-Pfad neu verarbeiten, nicht der Endung vertrauen.
 - Import transaktional je Rezept (ein fehlerhaftes Rezept bricht nicht den ganzen Import ab).
 - `created_by` beim Import: importierender Admin oder Wert aus dem Export, falls der User existiert.
+- `data` über `RecipeData` validieren (nicht roh speichern): Nur so werden Zeiten alter Exporte (Text, vor U.20) in Minuten umgerechnet.
