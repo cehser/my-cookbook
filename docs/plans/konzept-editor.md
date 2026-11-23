@@ -560,7 +560,8 @@ Falls U.6 als zu groß gilt, geht ein Schnitt sauber: **U.6a** Zeilen (Zutaten, 
 
 **U.19 umgesetzt** (2026-11-23, Abschnitte; Screenshots `docs/plans/u19-editor/`). E-06, E-12 und E-13 erledigt. Abweichungen und Festlegungen:
 - **Regel 1** entfernt zusätzlich doppelte Einträge in `sections` (Altbestand aus E-13; die Ansicht zeigte sie doppelt) und setzt fehlendes `section` an Einträgen auf `""`.
-- **Regel 2** vergleicht ohne Rücksicht auf Groß-/Kleinschreibung („Teig“ = „teig“).
+- **Regel 1 an drei Stellen:** Editor beim Laden, `parseDraft` für Entwürfe (zählt nicht als Änderung) und `initRecipe` für KI-Import und YAML. `initRecipe` setzte verwaiste Abschnitte vorher hinten an und legte ohne Angabe einen leeren Abschnitt daneben.
+- **Regel 2** vergleicht ohne Rücksicht auf Groß-/Kleinschreibung („Teig“ = „teig“). Ein Name nur aus Leerzeichen gilt in der Anzeige als „Ohne Überschrift“.
 - **Gegliedert** heißt: mehrere Abschnitte oder ein einzelner mit Namen (Altbestand). Ein einzelner benannter zeigt seine Überschrift samt Menü (ohne Löschen); Umbenennen auf leer entfernt sie.
 - **Letzter Abschnitt wird unbenannt ohne eigene Rückfrage:** Das Lösch-Sheet sagt es vorher („Danach bleibt nur „Teig“, die Gliederung entfällt.“), Rückgängig holt den Namen zurück. Eine zweite Rückfrage nach der ersten widerspräche 4.1 („wird wieder unbenannt“).
 - **Übernommener Inhalt** steht als Block hinter dem des Ziels, beim ersten Abschnitt vor dem des nächsten.
