@@ -37,3 +37,4 @@ cookbook.dump
 .claude/worktrees/
 .claude/settings.local.json
 .claude/eingang/
+.claude/fliessband/
