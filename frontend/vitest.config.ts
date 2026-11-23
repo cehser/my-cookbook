@@ -44,6 +44,10 @@ export default defineConfig({
     environment: "happy-dom",
     environmentOptions: { happyDOM: { url: "http://localhost/" } },
     include: ["src/**/*.spec.ts"],
+    // Dateien und Tests immer in zufälliger Reihenfolge: Specs dürfen keinen
+    // Zustand teilen. Der Seed steht im Kopf jedes Laufs („Running tests with
+    // seed …“), wiederholen mit `npx vitest run --sequence.seed=<seed>`.
+    sequence: { shuffle: true },
     ...(lowerDriveLetter ? { pool: "vmThreads" as const } : {}),
   },
 });
