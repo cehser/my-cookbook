@@ -55,18 +55,30 @@ export function parseMinutes(value: unknown): number | null {
   return Math.round(h * 60) + (minutes ? Number(minutes) : 0);
 }
 
-function appendNote(recipe: Recipe, line: string): void {
+/**
+ * Zeile an die Notizen hängen; `false`, wenn das nicht geht. Text: neue
+ * Zeile; Liste (fremde Datei): neuer Eintrag; fehlend: neuer Text. Steht die
+ * Zeile schon da, nicht doppelt. Andere Typen bleiben unangetastet.
+ */
+function appendNote(recipe: Recipe, line: string): boolean {
   const notes: unknown = recipe.notes;
-  if (notes !== undefined && notes !== null && typeof notes !== "string") {
-    return;
+  if (notes === undefined || notes === null) {
+    recipe.notes = line;
+  } else if (typeof notes === "string") {
+    if (notes.split("\n").some((n) => n.trim() === line)) return true;
+    recipe.notes = notes.trim() ? `${notes.trimEnd()}\n${line}` : line;
+  } else if (Array.isArray(notes)) {
+    if (!notes.includes(line)) notes.push(line);
+  } else {
+    return false;
   }
-  if (notes?.split("\n").some((n) => n.trim() === line)) return;
-  recipe.notes = notes?.trim() ? `${notes.trimEnd()}\n${line}` : line;
+  return true;
 }
 
 /**
  * Zeitfelder in-place auf Minuten bringen (Text alter Stände), Rezept
- * zurückgeben. Fehlende Felder bleiben fehlend; idempotent.
+ * zurückgeben. Fehlende Felder bleiben fehlend; idempotent. Sind die
+ * Notizen weder Text noch Liste, bleibt ein nicht umrechenbares Feld stehen.
  */
 export function normalizeRecipeTimes<T extends Recipe>(recipe: T): T {
   if (!recipe || typeof recipe !== "object") return recipe;
@@ -85,7 +97,8 @@ export function normalizeRecipeTimes<T extends Recipe>(recipe: T): T {
           : typeof value === "number"
             ? String(value)
             : "";
-      if (text) appendNote(recipe, `${label}: ${text}`);
+      // Notiz nicht anhängbar: Feld unverändert lassen, Text nicht verlieren
+      if (text && !appendNote(recipe, `${label}: ${text}`)) continue;
     }
     recipe[field] = minutes;
   }

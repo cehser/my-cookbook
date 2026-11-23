@@ -135,3 +135,39 @@ describe("YAML-Import alter Dateien", () => {
     expect(r.notes).toBeUndefined();
   });
 });
+
+describe("Rundung und Notizen anderer Form (Nacharbeit 1)", () => {
+  it.each([
+    [2.5, 3],
+    [0.5, 1],
+    [1.5, 2],
+    ["0,025 h", 2],
+  ])("%s → %s (0,5 auf, wie das Backend)", (value, minutes) => {
+    expect(parseMinutes(value)).toBe(minutes);
+  });
+
+  it("Notizen als Liste bekommen einen Eintrag, nicht doppelt", () => {
+    const r = normalizeRecipeTimes(
+      recipe({ bake_time: "ca. 25 Min", notes: ["Alt"] }),
+    );
+    expect(r.bake_time).toBeNull();
+    expect(r.notes).toEqual(["Alt", "Backzeit: ca. 25 Min"]);
+    normalizeRecipeTimes(
+      Object.assign(r, { bake_time: "ca. 25 Min" }) as unknown as Recipe,
+    );
+    expect(r.notes).toEqual(["Alt", "Backzeit: ca. 25 Min"]);
+  });
+
+  it("nicht anhängbare Notizen: Zeittext bleibt stehen", () => {
+    const r = normalizeRecipeTimes(
+      recipe({
+        bake_time: "ca. 25 Min",
+        cook_time: "20 Min.",
+        notes: { x: 1 },
+      }),
+    );
+    expect(r.bake_time).toBe("ca. 25 Min");
+    expect(r.cook_time).toBe(20);
+    expect(r.notes).toEqual({ x: 1 });
+  });
+});
