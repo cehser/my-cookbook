@@ -27,7 +27,7 @@ export interface PendingSeed {
 
 export interface Seed {
   /** Angemeldeter Nutzer; `null` = ohne Sitzung */
-  user?: { sub: string; name: string; role: string } | null;
+  user?: { sub: string; name: string; email?: string; role: string } | null;
   /** Rezepte auf dem Server (Liste, Detail-GET), nicht im Cache */
   serverRecipes?: ServerRecipe[];
   /** Vormerkung lokal angelegter Rezepte */

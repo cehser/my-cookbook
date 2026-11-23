@@ -51,6 +51,25 @@ const user = {
   role: "editor",
 };
 
+const profileUser = {
+  ...user,
+  name: "Lena Neumann",
+  email: "lena@example.org",
+};
+
+function adminUser(name: string, role: string) {
+  return {
+    oidc_sub: crypto.randomUUID(),
+    display_name: name,
+    email: null,
+    given_name: null,
+    family_name: null,
+    role,
+    created_at: "2026-11-01T10:00:00Z",
+    last_login: null,
+  };
+}
+
 export const scenarios: Scenario[] = [
   {
     name: "rezept-nur-auf-geraet",
@@ -99,5 +118,43 @@ export const scenarios: Scenario[] = [
     seed: { user, serverRecipes: [apfelkuchen] },
     waitForText: "Äpfel schälen.",
     clicks: ["button[title='Menü']"],
+  },
+  {
+    name: "profil-editor",
+    description:
+      "Profil als editor (U.8): Name, E-Mail, Rolle „Bearbeiten“, Darstellung „nur dieses Gerät“",
+    route: "/settings",
+    seed: { user: profileUser },
+    themes: ["hell"],
+    waitForText: "lena@example.org",
+  },
+  {
+    name: "profil-admin",
+    description:
+      "Profil als admin (U.8): Zeile „Verwaltung“ mit Untertitel, Zähler 2 an Zeile und Profil-Tab",
+    route: "/settings",
+    seed: { user: { ...profileUser, role: "admin" } },
+    responses: {
+      "GET /admin/users": {
+        status: 200,
+        body: [
+          adminUser("Lena Neumann", "admin"),
+          adminUser("Max Neumann", "pending"),
+          adminUser("Oma", "pending"),
+          adminUser("Tom", "editor"),
+        ],
+      },
+    },
+    themes: ["hell"],
+    waitForText: "Nutzer, KI, Freigaben, Wartung",
+  },
+  {
+    name: "profil-pending",
+    description:
+      "Profil als pending (U.8): Rolle „Wartet auf Freigabe“, keine Verwaltung",
+    route: "/settings",
+    seed: { user: { ...profileUser, role: "pending" } },
+    themes: ["hell"],
+    waitForText: "Wartet auf Freigabe",
   },
 ];
