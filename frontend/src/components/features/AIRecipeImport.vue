@@ -2,7 +2,6 @@
 import { ref, computed } from "vue";
 import { useRecipeStore } from "@/store/recipeStore";
 import { MAX_PAGES } from "@/api/ai";
-import type { Recipe } from "@/types/recipe";
 import { useImportPages } from "@/composables/useImportPages";
 import { useRecipeImport } from "@/composables/useRecipeImport";
 import ImportPageList from "@/components/features/ImportPageList.vue";
@@ -10,11 +9,12 @@ import ImportStatus from "@/components/features/ImportStatus.vue";
 
 /**
  * Inhalt des KI-Import-Dialogs (Hülle: `AppSheet` in `HomeView`). Der Zustand
- * liegt in `useImportPages` und überdauert Schließen und Wiederöffnen.
+ * liegt in `useImportPages` bzw. `useRecipeImport` und überdauert Schließen
+ * und Wiederöffnen.
  */
 const emit = defineEmits<{
-  /** `warnings`: Hinweise (nur lokal gespeichert, Vorlage), sonst leer. */
-  imported: [recipe: Recipe, warnings: string[]];
+  /** Rezept angelegt, gleich folgt die Navigation (Dialog schließen). */
+  imported: [];
 }>();
 
 const store = useRecipeStore();
@@ -43,17 +43,9 @@ const {
   recognize,
   cancelRecognition,
 } = useImportPages();
-const {
-  importing,
-  uploadProgress,
-  importRecipe: runImport,
-} = useRecipeImport({
-  onImported: (recipe, warnings) => {
-    emit("imported", recipe, warnings);
-    resetFeedback();
-    textInput.value = "";
-    downloadImage.value = true;
-  },
+// Meldungen und Zurücksetzen im Composable: die Komponente kann abgebaut sein
+const { importing, uploadProgress, importRecipe } = useRecipeImport({
+  onImported: () => emit("imported"),
 });
 const downloadImage = ref(true);
 const downloadingImage = ref(false);
@@ -102,13 +94,7 @@ const onNew = () => {
 const discard = () => {
   result.value = null;
   resultFrom.value = null;
-};
-
-/** Anlegen, Vorlage, Navigation: `useRecipeImport`. Abgelehnt → Meldung, Seiten bleiben. */
-const importRecipe = async () => {
-  if (!result.value || !resultFrom.value) return;
-  const message = await runImport(result.value, resultFrom.value);
-  if (message) error.value = message;
+  rawJson.value = null;
 };
 </script>
 

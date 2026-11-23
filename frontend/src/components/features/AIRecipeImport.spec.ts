@@ -15,6 +15,8 @@ const push = vi.hoisted(() => vi.fn());
 vi.mock("@/store/recipeStore", () => ({ useRecipeStore: () => store }));
 vi.mock("vue-router", () => ({ useRouter: () => ({ push }) }));
 vi.mock("@/api/images", () => ({ imageApi: { upload: vi.fn() } }));
+const toast = vi.hoisted(() => vi.fn());
+vi.mock("@/composables/useToast", () => ({ useToast: () => ({ toast }) }));
 vi.mock("@/api/ai", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/ai")>();
   return {
@@ -299,10 +301,67 @@ describe("AIRecipeImport: Rezept importieren", () => {
       ["neu-1", blobs[0], "source"],
       ["neu-1", blobs[1], "source"],
     ]);
-    expect(w.emitted("imported")?.[0]?.[1]).toEqual([]);
+    expect(w.emitted("imported")).toHaveLength(1);
+    expect(toast).toHaveBeenCalledWith(
+      'Rezept "Apfelkuchen" importiert.',
+      "success",
+    );
     expect(push).toHaveBeenCalledWith("/edit/neu-1/apfelkuchen");
     expect(useImportPages().pages.value).toEqual([]);
     expect(w.text()).not.toContain("Rezept erkannt");
+    w.unmount();
+  });
+
+  it("geschlossen während des Speicherns: kein zweiter POST, Meldung kommt, danach leer", async () => {
+    addPages("1");
+    vi.mocked(aiApi.importImages).mockResolvedValue(aiRecipe);
+    vi.mocked(imageApi.upload).mockResolvedValue({} as never);
+    let resolve!: (v: unknown) => void;
+    store.appendRecipe.mockImplementation(
+      () => new Promise((res) => (resolve = res)),
+    );
+    const first = mount(AIRecipeImport);
+    await button(pane(first, 0), "Erkennen").trigger("click");
+    await flushPromises();
+    await button(first, "Rezept importieren").trigger("click");
+    first.unmount(); // Sheet zu
+
+    const again = mount(AIRecipeImport); // Sheet wieder auf
+    expect(again.find("[role=status]").text()).toContain("gespeichert");
+    const importButton = button(again, "Rezept importieren");
+    expect(importButton.attributes("disabled")).toBeDefined();
+    await importButton.trigger("click");
+    again.unmount(); // und wieder zu
+
+    resolve(created("neu-5"));
+    await flushPromises();
+
+    expect(store.appendRecipe).toHaveBeenCalledOnce();
+    expect(toast).toHaveBeenCalledWith(
+      'Rezept "Apfelkuchen" importiert.',
+      "success",
+    );
+    expect(push).toHaveBeenCalledWith("/edit/neu-5/apfelkuchen");
+
+    const after = mount(AIRecipeImport);
+    expect(after.find(".recipe-preview").exists()).toBe(false);
+    expect(after.findAll(".page-item")).toHaveLength(0);
+    after.unmount();
+  });
+
+  it("Verwerfen leert Ergebnis und Rohantwort", async () => {
+    addPages("1");
+    vi.mocked(aiApi.importImages).mockResolvedValue(aiRecipe);
+    const w = mount(AIRecipeImport);
+    await button(pane(w, 0), "Erkennen").trigger("click");
+    await flushPromises();
+
+    await button(w, "Verwerfen").trigger("click");
+
+    const state = useImportPages();
+    expect(state.result.value).toBeNull();
+    expect(state.rawJson.value).toBeNull();
+    expect(state.pages.value).toHaveLength(1);
     w.unmount();
   });
 

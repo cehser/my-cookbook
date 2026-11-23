@@ -150,10 +150,8 @@ function loadSample() {
   void append(createSampleRecipe(), "Beispielrezept geladen.");
 }
 
-/** Die Komponente öffnet danach selbst die Bearbeitung des neuen Rezepts. */
-function onAIImport(recipe: { recipe_name: string }, warnings: string[]) {
-  toast(`Rezept "${recipe.recipe_name}" importiert.`, "success");
-  warnings.forEach((w) => toast(w, "warning"));
+/** Meldungen und Navigation in den Editor kommen aus `useRecipeImport`. */
+function onAIImport() {
   showAIImport.value = false;
 }
 </script>

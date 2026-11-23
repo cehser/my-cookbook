@@ -111,7 +111,7 @@ describe("HomeView: KI-Import als AppSheet", () => {
           "button",
           {
             id: "stub-import",
-            onClick: () => emit("imported", { recipe_name: "Apfelkuchen" }, []),
+            onClick: () => emit("imported"),
           },
           "Import",
         ),
