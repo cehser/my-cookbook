@@ -12,6 +12,7 @@ import shutil
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
+from typing import BinaryIO
 
 import httpx
 from PIL import Image as PILImage
@@ -33,6 +34,9 @@ MIME_EXTENSIONS = {
     "image/webp": ".webp",
     "image/gif": ".gif",
 }
+# Pillow-Format → Endung des Originals (Import erkennt das Format am Inhalt)
+FORMAT_EXTENSIONS = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp", "GIF": ".gif"}
+COPY_CHUNK = 1024 * 1024
 
 # Thumbnail / optimised sizes
 THUMB_SIZE = (400, 400)
@@ -71,23 +75,56 @@ class StoredImage:
     thumbnail_path: str
 
 
+def _recipe_dirs(recipe_id: uuid.UUID) -> tuple[Path, Path]:
+    base = UPLOAD_DIR / str(recipe_id)
+    originals_dir = base / "originals"
+    thumbs_dir = base / "thumbnails"
+    originals_dir.mkdir(parents=True, exist_ok=True)
+    thumbs_dir.mkdir(parents=True, exist_ok=True)
+    return originals_dir, thumbs_dir
+
+
 def store_image_files(recipe_id: uuid.UUID, content: bytes, ext: str) -> StoredImage:
     """Original speichern und WebP-Fassungen erzeugen.
 
     Scheitert die Verarbeitung, werden die Dateien entfernt und der Fehler weitergereicht.
     """
     image_id = uuid.uuid4()
-    base_name = f"{image_id}{ext}"
-
-    base = UPLOAD_DIR / str(recipe_id)
-    originals_dir = base / "originals"
-    thumbs_dir = base / "thumbnails"
-    originals_dir.mkdir(parents=True, exist_ok=True)
-    thumbs_dir.mkdir(parents=True, exist_ok=True)
-
-    original_path = originals_dir / base_name
+    originals_dir, _ = _recipe_dirs(recipe_id)
+    original_path = originals_dir / f"{image_id}{ext}"
     original_path.write_bytes(content)
+    return _process_original(recipe_id, image_id, original_path)
 
+
+def store_image_stream(recipe_id: uuid.UUID, image_id: uuid.UUID, src: BinaryIO) -> StoredImage:
+    """Bild aus einem Datenstrom ablegen (Import), Endung nach dem erkannten Format.
+
+    Der Strom wird blockweise kopiert, nie ganz in den Speicher gelesen. Die Endung kommt
+    aus dem Inhalt (Pillow), nicht aus einem Dateinamen; andere Formate als
+    ``ALLOWED_MIME`` werden abgelehnt (``ValueError``). Scheitert etwas, bleiben keine
+    Dateien zurück.
+    """
+    originals_dir, _ = _recipe_dirs(recipe_id)
+    staging = originals_dir / f"{image_id}.import"
+    try:
+        with staging.open("wb") as out:
+            shutil.copyfileobj(src, out, COPY_CHUNK)
+        with PILImage.open(staging) as probe:
+            fmt = (probe.format or "").upper()
+        if fmt not in FORMAT_EXTENSIONS:
+            raise ValueError(f"Bildformat nicht unterstützt: {fmt or 'unbekannt'}")
+        original_path = staging.replace(originals_dir / f"{image_id}{FORMAT_EXTENSIONS[fmt]}")
+    except BaseException:
+        _unlink(staging)
+        raise
+    return _process_original(recipe_id, image_id, original_path)
+
+
+def _process_original(
+    recipe_id: uuid.UUID, image_id: uuid.UUID, original_path: Path
+) -> StoredImage:
+    """WebP-Fassung und Thumbnail zum abgelegten Original erzeugen."""
+    originals_dir, thumbs_dir = _recipe_dirs(recipe_id)
     webp_name = f"{image_id}.webp"
     thumb_path = thumbs_dir / webp_name
     optimised_path = originals_dir / webp_name
@@ -101,7 +138,7 @@ def store_image_files(recipe_id: uuid.UUID, content: bytes, ext: str) -> StoredI
 
     return StoredImage(
         image_id=image_id,
-        base_name=base_name,
+        base_name=original_path.name,
         file_path=str(optimised_path.relative_to(UPLOAD_DIR)),
         thumbnail_path=str(thumb_path.relative_to(UPLOAD_DIR)),
     )
