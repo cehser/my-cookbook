@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { haccpEntries } from "@/js/recipeLabels";
 
 /**
  * HACCP-Hinweis am Schritt (R-03). Gespeichert als Objekt
@@ -8,21 +9,7 @@ import { computed } from "vue";
  */
 const props = defineProps<{ haccp?: unknown }>();
 
-const LABELS: Record<string, string> = {
-  control_point: "Kontrollpunkt",
-  critical_control_point: "Kritischer Kontrollpunkt",
-};
-
-const entries = computed(() => {
-  const h = props.haccp;
-  if (typeof h === "string")
-    return h.trim() ? [{ label: "", text: h.trim() }] : [];
-  if (!h || typeof h !== "object") return [];
-  return Object.entries(h as Record<string, unknown>)
-    .filter(([, v]) => ["string", "number"].includes(typeof v))
-    .map(([k, v]) => ({ label: LABELS[k] ?? "", text: String(v).trim() }))
-    .filter((e) => e.text);
-});
+const entries = computed(() => haccpEntries(props.haccp));
 </script>
 
 <template>

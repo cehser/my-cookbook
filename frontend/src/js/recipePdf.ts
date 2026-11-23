@@ -1,6 +1,7 @@
 import type { Ingredient, Recipe, Step } from "@/types/recipe";
 import { effectiveSections } from "./recipeSections";
-import { formatRecipeTime } from "./formatRecipeTime";
+import { infoTimes } from "./formatRecipeTime";
+import { DIFFICULTY_LABELS, haccpEntries } from "./recipeLabels";
 import { formatScaledAmount } from "./quantity";
 import { textList } from "./textList";
 
@@ -66,43 +67,13 @@ const PAGE_MARGIN_X = 48;
 const CONTENT_WIDTH = 595 - 2 * PAGE_MARGIN_X;
 const IMAGE_MAX_HEIGHT = 220;
 
-const DIFFICULTY: Record<string, string> = {
-  easy: "Einfach",
-  medium: "Mittel",
-  hard: "Schwer",
-};
-
-const HACCP_LABELS: Record<string, string> = {
-  control_point: "Kontrollpunkt",
-  critical_control_point: "Kritischer Kontrollpunkt",
-};
-
-/**
- * Zeiten der Infozeile (Regel aus U.21): mit Gesamtzeit nur diese, sonst
- * alle vorhandenen Einzelzeiten mit Kurzbezeichnung.
- */
-export function infoTimes(recipe: Recipe): string[] {
-  const total = formatRecipeTime(recipe.total_time);
-  if (total) return [`Gesamtzeit ${total}`];
-  return (
-    [
-      ["Vorbereitung", recipe.prep_time],
-      ["Kochen", recipe.cook_time],
-      ["Backen", recipe.bake_time],
-    ] as const
-  )
-    .map(([label, value]) => [label, formatRecipeTime(value)] as const)
-    .filter(([, text]) => text)
-    .map(([label, text]) => `${label} ${text}`);
-}
-
 /** Infozeile: Zeiten, Portionen, Schwierigkeit; nur vorhandene Werte */
 export function infoLine(recipe: Recipe, scaling: PdfScaling): string {
-  const items = infoTimes(recipe);
+  const items = infoTimes(recipe).map((t) => `${t.label} ${t.text}`);
   if (scaling.portions && scaling.unit) {
     items.push(`${scaling.portions} ${scaling.unit}`);
   }
-  const difficulty = DIFFICULTY[recipe.difficulty ?? ""];
+  const difficulty = DIFFICULTY_LABELS[recipe.difficulty ?? ""];
   if (difficulty) items.push(difficulty);
   return items.join("  ·  ");
 }
@@ -111,17 +82,6 @@ function cleanList(value: unknown): string[] {
   return textList(value)
     .map((x) => x.trim())
     .filter(Boolean);
-}
-
-function haccpEntries(haccp: unknown): { label: string; text: string }[] {
-  if (typeof haccp === "string") {
-    return haccp.trim() ? [{ label: "", text: haccp.trim() }] : [];
-  }
-  if (!haccp || typeof haccp !== "object") return [];
-  return Object.entries(haccp as Record<string, unknown>)
-    .filter(([, v]) => ["string", "number"].includes(typeof v))
-    .map(([k, v]) => ({ label: HACCP_LABELS[k] ?? "", text: String(v).trim() }))
-    .filter((e) => e.text);
 }
 
 function notesBlock(notes: string[]): PdfContent[] {
