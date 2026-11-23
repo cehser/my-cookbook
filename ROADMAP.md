@@ -15,7 +15,7 @@ Erledigt (Archiv): W.1, W.2, W.3, W.4, W.5, W.6, W.7, W.8, W.9, W.10, W.11, W.12
 Bewertung und Verbesserung der Bedienung in Rezeptansicht, Bearbeitung, Profil und Verwaltung. Grundlage: [Audit](docs/plans/ux-audit.md) (61 Befunde, IDs in Klammern), Editor nach [Konzept](docs/plans/konzept-editor.md) (D1–D15 entschieden 2026-11-23). Reihenfolge: 7.1 frei (Editor fertig); U.10 frei. Touch-Ziele (X-03) je Ansicht im jeweiligen Punkt.
 Erledigt (Archiv): U.1, U.3, U.4, U.5, U.6, U.7, U.8, U.9, U.11, U.12, U.13, U.14, U.15, U.16, U.17, U.18, U.19, U.20, U.21 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
-- [~] U.10 Design-Tokens, Kontraste und Glossar (X-01, X-02, X-06 freigegeben inkl. „Geteilte Links“, X-10, H-07, Befunde U.4/U.5/U.7/U.9) · M · Opus · 2026-11-23 · nach 10.1 · [Auftrag](docs/tasks/U.10-tokens-und-glossar.md)
+- [~] U.10 Design-Tokens, Kontraste und Glossar (X-01, X-02, X-06 freigegeben inkl. „Geteilte Links“, X-10, H-07, Befunde U.4/U.5/U.7/U.9) · M · Opus · 2026-11-23 · [Auftrag](docs/tasks/U.10-tokens-und-glossar.md)
 
 ## 5 — Einkaufsliste-Export
 Zutaten eines Rezepts als Einkaufsliste per Clipboard und Native Share. Plan: [ui-roadmap-2025-26.md](docs/plans/ui-roadmap-2025-26.md#sprint-5-einkaufsliste-export-1-2-tage--quick-win)
@@ -35,7 +35,7 @@ Ein Anlegeweg, angelegt wird erst beim Speichern; der Wizard aus [ui-roadmap-202
 ## 10 — PDF-Export
 Einzelne Rezepte als PDF mit festem Layout aus der App teilen. Ansatz (2026-11-23): PDF im Browser mit pdfmake (nachgeladen, offline), kein Druck-CSS, keine Erzeugung auf dem Server.
 
-- [~] 10.1 PDF-Export eines Rezepts: ⋮ → „Als PDF teilen“, A4 mit eingebetteter Schrift, Portionen übernommen · M · Opus · 2026-11-23 · [Auftrag](docs/tasks/10.1-pdf-export.md)
+Erledigt (Archiv): 10.1 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
 ## 11 — Export/Import
 Admins exportieren den Rezeptbestand samt Bildern als ZIP und spielen ihn wieder ein. Plan: [export-import.md](docs/plans/export-import.md)
