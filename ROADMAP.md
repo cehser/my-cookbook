@@ -15,7 +15,7 @@ Erledigt (Archiv): W.1, W.2, W.3, W.4, W.5, W.6, W.7, W.8, W.9, W.10, W.11, W.12
 
 ## U — UX-2
 Bewertung und Verbesserung der Bedienung in Rezeptansicht, Bearbeitung, Profil und Verwaltung. Grundlage: [Audit](docs/plans/ux-audit.md) (61 Befunde, IDs in Klammern). Reihenfolge: U.13 (Konzept, ohne Code) sofort; U.4, U.10 und U.11 frei (U.4 nicht parallel zu U.16, beide Rezeptansicht); nach U.13 U.5 → U.6; nach W.38 U.15, danach U.8 und U.9 (U.9 nach 11.1, vor 11.2); danach U.14, U.7. Touch-Ziele (X-03) je Ansicht im jeweiligen Punkt. Offene Entscheidungen beim Zuschnitt: Schrittnummern (R-13) und Zeiten als Zahl (R-08, bei U.4), Glossar (X-06, bei U.10).
-Erledigt (Archiv): U.1, U.3, U.8, U.12, U.13, U.15 → [roadmap-archiv.md](docs/roadmap-archiv.md)
+Erledigt (Archiv): U.1, U.3, U.8, U.11, U.12, U.13, U.15 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
 - [ ] U.4 Rezeptinhalt vollständig: Notizen/Verarbeitung/HACCP (R-03), Info-Bereich statt ⓘ (R-04), Zeiten-Anzeige (R-08), unbekanntes Rezept (R-09), Schrittnummern (R-13), ohne Bild (R-14) · S–M · Opus · nach U.3
 - [ ] U.5 Editor: Verlassen mit Rückfrage (E-01), Kopfleiste (E-02), Mengen (E-04), Abschnitt löschen (E-06), Begriffe (E-07), Tag-Feld (E-08), E-09–E-11 · M · Opus · nach U.13
@@ -23,7 +23,6 @@ Erledigt (Archiv): U.1, U.3, U.8, U.12, U.13, U.15 → [roadmap-archiv.md](docs/
 - [ ] U.7 KI-Import glätten: Fortschritt (A-03), Seitenreihenfolge (A-04); A-02 nur abgestimmt mit 7.1 · S · Opus
 - [ ] U.9 Verwaltung nach [Konzept](docs/plans/konzept-profil-verwaltung.md) 3.2/4, Zuschnitt in 6.3 (V-02–V-07, E4–E6, E9) · S–M · Opus · nach U.15
 - [ ] U.10 Design-Tokens und Begriffe: Kontraste (X-01), Bootstrap-Farben (X-02), Glossar (X-06), `theme_color` (X-10), Platzhalter dunkel (H-07) · S–M · Opus · nach W.15
-- [~] U.11 Gemeinsame Dialog- und Sheet-Komponente (X-04), Bestätigung statt `confirm()` (X-08) · M · Opus · 2026-11-23 · [Auftrag](docs/tasks/U.11-dialog-und-sheet.md)
 - [ ] U.14 Karten, Tags und Semantik: Tag-Bedienung in der Übersicht touch-tauglich (Abgleich PO), Demo-Rezept (H-04), Kartenmenü/FAB (H-05), Karten barrierefrei (H-06), Seitenstruktur (X-09), Teilen-Sheet (R-12), Kopfmenü (R-15) · S–M · Opus · nach U.11
 - [ ] U.16 Wake Lock in geteilten Rezepten (`SharedRecipe.vue`, `useWakeLock` aus U.3); Entscheidung beim Zuschnitt: immer an oder eigener Schalter · XS–S · Opus · [Bericht U.3](docs/tasks/U.3.bericht.md)
 - [ ] U.17 Dunkelmodus: Bildfläche im Rezeptkopf ohne Bild bleibt hellgrau (sichtbar in `docs/plans/w40-screenshot-harness/iphone-dunkel-rezept-*.png`) · XS · Opus
