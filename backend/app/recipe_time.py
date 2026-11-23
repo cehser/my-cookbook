@@ -4,8 +4,9 @@ Die vier Zeitfelder eines Rezepts (``TIME_FIELDS``) sind ganze Minuten oder ``No
 Clients sowie alte YAML- und ZIP-Dateien liefern Freitext. ``parse_minutes`` rechnet ihn nur um,
 wenn die ganze Angabe eine Dauer ist; alles andere (Spannen, „ca.“, Temperaturen) gibt ``None``.
 ``normalize_times`` leert solche Felder und hängt den Text an die Rezept-Notizen an, damit nichts
-verloren geht. Dieselben Regeln nutzen Schema (``RecipeData``) und Migration 008; das Frontend
-spiegelt sie in ``src/js/recipeTime.ts``.
+verloren geht. Das Schema (``RecipeData``) nutzt dieses Modul; Migration 008 enthält eine
+eingefrorene Kopie (Migrationen importieren keinen App-Code). Das Frontend spiegelt die Regeln
+in ``src/js/recipeTime.ts``.
 """
 
 from __future__ import annotations
@@ -39,10 +40,15 @@ def _to_float(text: str) -> float:
     return float(text.replace(",", "."))
 
 
+def _round(value: float) -> int:
+    """Kaufmännisch runden (0,5 auf), wie ``Math.round`` im Frontend; ``round`` rundet 2,5 auf 2."""
+    return math.floor(value + 0.5)
+
+
 def parse_minutes(value: Any) -> int | None:
     """Minuten aus einer Zahl oder einem eindeutigen Text, sonst ``None``.
 
-    Zahlen gelten als Minuten (gerundet, nicht negativ). Text: ``45``, ``45 Min.``,
+    Zahlen gelten als Minuten (kaufmännisch gerundet, nicht negativ). Text: ``45``, ``45 Min.``,
     ``15 Minuten``, ``2 Std.``, ``1,5 h``, ``1 Std. 30 Min.``, ``1h30``, ``1:30``. Eine Zahl ohne
     Einheit nach Stunden zählt als Minuten (``1h30``); eine Zahl mit Komma ohne Einheit ist
     nicht eindeutig.
@@ -52,7 +58,7 @@ def parse_minutes(value: Any) -> int | None:
     if isinstance(value, (int, float)):
         if not math.isfinite(value) or value < 0:
             return None
-        return round(value)
+        return _round(value)
     if not isinstance(value, str):
         return None
     text = value.strip()
@@ -69,40 +75,49 @@ def parse_minutes(value: Any) -> int | None:
         return None  # reine Zahl ist oben schon erledigt; hier fehlte die Einheit
     hours = _to_float(match["h"]) if match["h"] else 0.0
     minutes = int(match["m"]) if match["m"] else 0
-    return round(hours * 60) + minutes
+    return _round(hours * 60) + minutes
 
 
-def _append_note(data: dict, line: str) -> None:
-    """Zeile an die Notizen hängen; steht sie schon da, nicht doppelt.
+def _append_note(data: dict, line: str) -> bool:
+    """Zeile an die Notizen hängen; ``False``, wenn das nicht geht.
 
-    Schickt ein alter Client denselben Text samt der schon ergänzten Notizen erneut, entsteht
-    keine zweite Zeile.
+    Text: neue Zeile; Liste (Altbestand oder fremde Datei): neuer Eintrag; fehlend: neuer Text.
+    Steht die Zeile schon da, nicht doppelt (ein alter Client schickt denselben Text samt der
+    ergänzten Notizen erneut). Andere Typen bleiben unangetastet.
     """
     notes = data.get("notes")
-    if notes is not None and not isinstance(notes, str):
-        return  # ungültige Notizen nicht überschreiben; das Schema lehnt sie ab
-    if isinstance(notes, str) and line in (n.strip() for n in notes.splitlines()):
-        return
-    if isinstance(notes, str) and notes.strip():
-        data["notes"] = f"{notes.rstrip()}\n{line}"
-    else:
+    if notes is None:
         data["notes"] = line
+    elif isinstance(notes, str):
+        if line in (n.strip() for n in notes.splitlines()):
+            return True
+        data["notes"] = f"{notes.rstrip()}\n{line}" if notes.strip() else line
+    elif isinstance(notes, list):
+        if line not in notes:
+            notes.append(line)
+    else:
+        return False
+    return True
 
 
 def normalize_times(data: dict) -> dict:
     """Zeitfelder in-place auf Minuten bringen und ``data`` zurückgeben.
 
     Leer bzw. ohne Angabe → ``None``. Nicht umrechenbarer Text → ``None`` und als
-    „<Bezeichnung>: <Text>“ in die Notizen. Idempotent: Minuten bleiben unverändert.
+    „<Bezeichnung>: <Text>“ in die Notizen. Lässt sich die Notiz nicht anhängen (``notes`` weder
+    Text noch Liste), bleibt das Feld unverändert: kein Datenverlust, das Schema lehnt es ab.
+    Idempotent: Minuten bleiben unverändert.
     """
     for field, label in TIME_FIELDS.items():
         if field not in data:
             continue
         value = data[field]
         minutes = parse_minutes(value)
-        if minutes is None and isinstance(value, str) and value.strip():
-            _append_note(data, f"{label}: {value.strip()}")
-        elif minutes is None and isinstance(value, (int, float)) and not isinstance(value, bool):
-            _append_note(data, f"{label}: {value}")
+        if minutes is None and not isinstance(value, bool):
+            text = value.strip() if isinstance(value, str) else None
+            if isinstance(value, (int, float)):
+                text = str(value)
+            if text and not _append_note(data, f"{label}: {text}"):
+                continue
         data[field] = minutes
     return data

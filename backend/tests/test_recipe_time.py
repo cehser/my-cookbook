@@ -140,3 +140,27 @@ def test_notes_of_wrong_type_still_fail_validation() -> None:
     # Die Notiz-Ergänzung ändert die übrige Validierung nicht
     with pytest.raises(ValidationError):
         RecipeData.model_validate({"bake_time": "ca. 5 Min", "notes": ["x"]})
+
+
+@pytest.mark.parametrize(("value", "minutes"), [(2.5, 3), (0.5, 1), (1.5, 2), ("0,025 h", 2)])
+def test_rounding_half_up_like_frontend(value: object, minutes: int) -> None:
+    # Python ``round`` rundet 2,5 auf 2; Frontend ``Math.round`` auf 3: eine Regel für beide
+    assert parse_minutes(value) == minutes
+
+
+def test_notes_as_list_get_an_entry() -> None:
+    data = {"bake_time": "ca. 25 Min", "notes": ["Alt"]}
+    normalize_times(data)
+    assert data["bake_time"] is None
+    assert data["notes"] == ["Alt", "Backzeit: ca. 25 Min"]
+    normalize_times({**data, "bake_time": "ca. 25 Min"})
+    assert data["notes"] == ["Alt", "Backzeit: ca. 25 Min"]
+
+
+def test_unappendable_notes_keep_the_time_text() -> None:
+    # Notiz nicht anhängbar: Zeitfeld bleibt, nichts geht verloren
+    data = {"bake_time": "ca. 25 Min", "cook_time": "20 Min.", "notes": {"x": 1}}
+    normalize_times(data)
+    assert data["bake_time"] == "ca. 25 Min"
+    assert data["cook_time"] == 20
+    assert data["notes"] == {"x": 1}
