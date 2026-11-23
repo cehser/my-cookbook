@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { Recipe } from "@/types/recipe";
-import { formatRecipeTime } from "@/js/formatRecipeTime";
+import { infoTimes } from "@/js/formatRecipeTime";
+import { DIFFICULTY_LABELS } from "@/js/recipeLabels";
 
 /**
  * Infozeile unter dem Titel (R-04, U.21): Zeit, Portionen, Schwierigkeit,
@@ -15,12 +16,6 @@ const props = defineProps<{
   unit: string | null;
 }>();
 
-const DIFFICULTY: Record<string, string> = {
-  easy: "Einfach",
-  medium: "Mittel",
-  hard: "Schwer",
-};
-
 interface Item {
   key: string;
   /** Icon; ohne Icon (weitere Einzelzeit) folgt der Eintrag dem ersten */
@@ -31,30 +26,15 @@ interface Item {
 }
 
 function times(): Item[] {
-  const total = formatRecipeTime(props.recipe.total_time);
-  if (total) {
-    return [
-      { key: "total", icon: "bi-clock", hidden: "Gesamtzeit", text: total },
-    ];
-  }
-  return (
-    [
-      ["prep", "Vorbereitung", props.recipe.prep_time],
-      ["cook", "Kochen", props.recipe.cook_time],
-      ["bake", "Backen", props.recipe.bake_time],
-    ] as const
-  )
-    .map(([key, label, value]) => ({
-      key,
-      label,
-      value: formatRecipeTime(value),
-    }))
-    .filter((t) => t.value)
-    .map((t, i) => ({
-      key: t.key,
-      icon: i === 0 ? "bi-clock" : undefined,
-      text: `${t.label} ${t.value}`,
-    }));
+  return infoTimes(props.recipe).map((t, i) =>
+    t.key === "total"
+      ? { key: t.key, icon: "bi-clock", hidden: t.label, text: t.text }
+      : {
+          key: t.key,
+          icon: i === 0 ? "bi-clock" : undefined,
+          text: `${t.label} ${t.text}`,
+        },
+  );
 }
 
 const items = computed(() => {
@@ -67,7 +47,7 @@ const items = computed(() => {
       text: `${props.portions} ${props.unit}`,
     });
   }
-  const difficulty = DIFFICULTY[props.recipe.difficulty ?? ""];
+  const difficulty = DIFFICULTY_LABELS[props.recipe.difficulty ?? ""];
   if (difficulty) {
     list.push({
       key: "difficulty",

@@ -6,6 +6,7 @@ import { VitePWA } from "vite-plugin-pwa";
 import basicSsl from "@vitejs/plugin-basic-ssl";
 import Components from "unplugin-vue-components/vite";
 import { BootstrapVueNextResolver } from "bootstrap-vue-next";
+import { assetCacheWillUpdate } from "./src/js/assetCacheGuard.ts";
 
 // https://vitejs.dev/config/
 let commitHash = process.env.COMMIT_HASH || "dev";
@@ -34,9 +35,28 @@ export default defineConfig({
       registerType: "prompt",
       workbox: {
         globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2}"],
-        // config.js ist Laufzeitkonfiguration (Container-Env): nicht einfrieren
-        globIgnores: ["config.js"],
+        // config.js ist Laufzeitkonfiguration (Container-Env): nicht einfrieren.
+        // PDF-Export (10.1): pdfmake-Chunk erst beim ersten Gebrauch laden
+        // (Schriften *.ttf erfasst globPatterns ohnehin nicht)
+        globIgnores: ["config.js", "**/pdfRenderer-*.js"],
         runtimeCaching: [
+          {
+            // PDF-Export: pdfmake und Schriften, Dateinamen mit Hash →
+            // CacheFirst, danach offline nutzbar
+            urlPattern: ({ url }) =>
+              /^\/assets\/(pdfRenderer-[^/]+\.js|Inter-[^/]+\.ttf)$/.test(
+                url.pathname,
+              ),
+            handler: "CacheFirst",
+            options: {
+              cacheName: "pdf-export",
+              // alte Hash-Stände nach Updates verdrängen
+              expiration: { maxEntries: 6 },
+              cacheableResponse: { statuses: [200] },
+              // nie index.html (SPA-Fallback) unter einer Chunk-URL cachen
+              plugins: [{ cacheWillUpdate: assetCacheWillUpdate }],
+            },
+          },
           {
             // config.js: NetworkFirst mit kurzem Timeout, offline aus dem Cache
             urlPattern: ({ url }) => url.pathname === "/config.js",
