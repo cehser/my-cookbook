@@ -291,3 +291,151 @@ describe("RecipeDisplay: Kennzeichnung im Kopf", () => {
     expect(w.find(".local-badge").exists()).toBe(false);
   });
 });
+
+describe("RecipeDisplay: Rezeptinhalt (U.4)", () => {
+  const page = () => new DOMWrapper(document.body);
+
+  function withContent(extra: Partial<Recipe> = {}): Recipe {
+    const r = lasagne(extra);
+    r.ingredients[0] = {
+      ...r.ingredients[0],
+      processing: ["fein gewürfelt"],
+      notes: ["vom Metzger"],
+    };
+    r.steps[0] = {
+      ...r.steps[0],
+      notes: ["Wird es zu dick, etwas Wasser angießen."],
+      haccp: { critical_control_point: "Kerntemperatur mindestens 75 °C" },
+    };
+    return r;
+  }
+
+  it.each([1024, 390])(
+    "Breite %i: Schritt-Notiz und HACCP unter dem Schritt, außerhalb des Knopfs",
+    async (width) => {
+      const w = await render(withContent(), width);
+      const first = w.findAll(".step-item")[0];
+      expect(first.find(".item-notes").text()).toBe(
+        "Wird es zu dick, etwas Wasser angießen.",
+      );
+      const haccp = first.find(".haccp-hint");
+      expect(haccp.attributes("role")).toBe("note");
+      expect(haccp.text()).toContain("HACCP");
+      expect(haccp.text()).toContain(
+        "Kritischer Kontrollpunkt: Kerntemperatur mindestens 75 °C",
+      );
+      // Name des Knopfs bleibt der Schritt; Antippen markiert weiter
+      expect(stepButtons(w)[0].text()).toBe("Ragù schmoren");
+      await stepButtons(w)[0].trigger("click");
+      expect(first.classes()).toContain("step-active");
+    },
+  );
+
+  it("leeres HACCP-Objekt und leere Notizen zeigen nichts, Text-HACCP aus Altbestand schon", async () => {
+    const r = lasagne();
+    r.steps[0] = { ...r.steps[0], haccp: {}, notes: [] };
+    r.steps[1] = {
+      ...r.steps[1],
+      haccp: "Hände waschen" as unknown as Record<string, string>,
+    };
+    const w = await render(r);
+    const items = w.findAll(".step-item");
+    expect(items[0].find(".haccp-hint").exists()).toBe(false);
+    expect(items[0].find(".item-notes").exists()).toBe(false);
+    expect(items[1].find(".haccp-hint").text()).toContain("Hände waschen");
+  });
+
+  it("Tablet: Verarbeitung hinter dem Namen, Zutat-Notiz darunter", async () => {
+    const w = await render(withContent());
+    const name = w.findAll(".ingredient-name")[0];
+    expect(name.text()).toMatch(/^Hackfleisch, fein gewürfelt/);
+    expect(name.find(".item-notes").text()).toBe("vom Metzger");
+  });
+
+  it("iPhone: Zutaten-Sheet mit „Nur aktuell“ zeigt Verarbeitung und Notiz", async () => {
+    const w = await render(withContent(), 390);
+    await stepButtons(w)[0].trigger("click");
+    await w.find(".bottom-bar-collapsed").trigger("click");
+    await flushPromises();
+    const sheet = page().find("[role=dialog]");
+    expect(shownSections(sheet)).toEqual(["Ragù"]);
+    expect(sheet.find(".ingredient-processing").text()).toBe(
+      ", fein gewürfelt",
+    );
+    expect(sheet.find(".item-notes").text()).toBe("vom Metzger");
+  });
+
+  it("Infozeile nur mit vorhandenen Werten", async () => {
+    const w = await render(
+      lasagne({ total_time: "3 Stunden", difficulty: "medium" }),
+    );
+    const items = () =>
+      w.findAll(".info-line li").map((li) => li.text().replace(/\s+/g, " "));
+    expect(items()).toEqual([
+      "Gesamtzeit: 3 Stunden",
+      "Menge: 6 Portionen",
+      "Schwierigkeit: Mittel",
+    ]);
+
+    await w.setProps({ recipe: lasagne({ yields: undefined }) });
+    expect(w.find(".info-line").exists()).toBe(false);
+  });
+
+  it("Notizen als aufklappbarer Block vor „Zubereitung“, zugeklappt mit erster Zeile", async () => {
+    const w = await render(
+      lasagne({ notes: "Ragù am Vortag kochen.\nSchmeckt aufgewärmt besser." }),
+    );
+    const block = w.find("details.recipe-notes");
+    const body = block.element.parentElement!;
+    expect(body.querySelector("h3")?.previousElementSibling).toBe(
+      block.element,
+    );
+    expect(block.attributes("open")).toBeUndefined();
+    expect(block.find(".notes-preview").text()).toBe("Ragù am Vortag kochen.");
+
+    (block.element as HTMLDetailsElement).open = true;
+    await block.trigger("toggle");
+    expect(block.find(".notes-preview").exists()).toBe(false);
+    expect(block.find(".notes-text").text()).toContain(
+      "Schmeckt aufgewärmt besser.",
+    );
+  });
+
+  it("ohne Notizen kein Block", async () => {
+    const w = await render(lasagne({ notes: "  " }));
+    expect(w.find(".recipe-notes").exists()).toBe(false);
+  });
+
+  it("Informationen: Zeiten wie gespeichert, ohne angehängtes „Min“ (R-08)", async () => {
+    const w = await render(
+      lasagne({ prep_time: "45 Minuten", total_time: "1h 30 Min." }),
+      390,
+    );
+    await w.find("button[aria-label='Informationen']").trigger("click");
+    await flushPromises();
+    const times = page()
+      .findAll("[role=dialog] .meta-time")
+      .map((p) => p.text());
+    expect(times).toEqual(["Vorbereitung: 45 Minuten", "Gesamt: 1h 30 Min."]);
+    expect(page().find("[role=dialog]").text()).not.toMatch(
+      /Min\s+Min|Minuten Min/,
+    );
+  });
+
+  it.each([1024, 390])(
+    "Breite %i: ohne Bild kompakter Kopf ohne Bildfläche, mit Bild wie bisher",
+    async (width) => {
+      const w = await render(lasagne(), width);
+      expect(w.find("#recipe_img").exists()).toBe(false);
+      expect(w.find(".recipe-header").classes()).toContain("without-image");
+      expect(w.find("#recipe_title h2").text()).toBe("Lasagne");
+      expect(w.find("button[aria-label='Informationen']").exists()).toBe(true);
+
+      await w.setProps({ imageSrc: "/api/v1/images/abc" });
+      expect(w.find("#recipe_img").attributes("src")).toBe(
+        "/api/v1/images/abc",
+      );
+      expect(w.find(".recipe-header").classes()).toContain("with-image");
+    },
+  );
+});

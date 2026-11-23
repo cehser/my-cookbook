@@ -117,6 +117,12 @@ export const useRecipeStore = defineStore("recipe", {
     recipe_pictures: {} as RecipePictures,
     favorites: [] as string[],
     dataSource: "none" as DataSource,
+    /**
+     * Quelle der zuletzt verbindlich geladenen Rezeptliste (nach `loadRecipes`
+     * in `loadAllOnce`, nicht der vorläufige Cache-Stand); `null` bis dahin.
+     * Erst damit darf die Ansicht „Rezept nicht gefunden“ melden (R-09).
+     */
+    recipeListSource: null as DataSource | null,
     /** Ergebnis der letzten Übertragung vorgemerkter Rezepte (für Toasts) */
     transferReport: null as TransferReport | null,
     /** IDs der vorgemerkten (nur auf diesem Gerät gespeicherten) Rezepte */
@@ -223,6 +229,7 @@ export const useRecipeStore = defineStore("recipe", {
         this.loadRecipes(useApi),
         this.loadFavorites(useApi),
       ]);
+      this.recipeListSource = sources[1];
       this.dataSource = sources.every((s) => s === "api")
         ? "api"
         : sources.includes("cache")
