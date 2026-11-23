@@ -11,7 +11,8 @@ function recipe(name = "A"): Recipe {
     lastUpdated: "",
     ingredients: [],
     steps: [],
-    sections: [],
+    // wie im Editor (Regel 1): nie ohne Abschnitt
+    sections: [{ section: "" }],
   };
 }
 
@@ -307,5 +308,26 @@ describe("parseDraft: Zeiten älterer Entwürfe (U.20)", () => {
       expect(r.bake_time).toBeNull();
       expect(r.notes).toBe("Backzeit: ca. 5 Min");
     }
+  });
+});
+
+describe("parseDraft: Abschnitte älterer Entwürfe (U.19)", () => {
+  it("verwaiste vorne, doppeltes „“ entfällt, neues und altes Format", () => {
+    const old = {
+      ...recipe(),
+      sections: [{ section: "" }, { section: "" }],
+      ingredients: [
+        { name: "Mehl", amounts: [], section: "" },
+        { name: "Perlen", amounts: [], section: "Deko" },
+      ],
+      steps: [{ step: "Backen" }],
+    };
+    const wrapped = parseDraft(JSON.stringify({ savedAt: "t", recipe: old }))!;
+    const bare = parseDraft(JSON.stringify(old))!;
+    for (const { recipe: r } of [wrapped, bare]) {
+      expect(r.sections).toEqual([{ section: "Deko" }, { section: "" }]);
+      expect(r.steps[0]!.section).toBe("");
+    }
+    expect(wrapped.savedAt).toBe("t");
   });
 });

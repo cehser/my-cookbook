@@ -237,6 +237,25 @@ describe("⋯-Menü der Zeile", () => {
     ]);
   });
 
+  it("Altname aus Leerzeichen: Überschrift und Ziel „Ohne Überschrift“", async () => {
+    const w = render({
+      sections: [{ section: " " }, { section: "Teig" }],
+      section: { section: "Teig" },
+      ingredients: [ing("Mehl", 1, "", "Teig")],
+    });
+    await openMenu(w, ".ingredient-row");
+    expect(menuItem(w, "In Abschnitt „Ohne Überschrift“")).toBeDefined();
+
+    const blank = render({
+      sections: [{ section: " " }, { section: "Teig" }],
+      ingredients: [],
+    });
+    expect(blank.find(".section-title").text()).toBe("Ohne Überschrift");
+    expect(blank.find(".section-title").classes()).toContain(
+      "section-title-unnamed",
+    );
+  });
+
   it("Löschen meldet den Index; Schritt ohne Verarbeitung im Menü", async () => {
     const w = render({ steps: [{ step: "Rühren", section: "" }] });
     await openMenu(w, ".ingredient-row", 1);

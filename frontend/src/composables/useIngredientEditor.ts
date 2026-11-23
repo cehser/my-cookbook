@@ -1,8 +1,9 @@
-import { computed, type Ref } from "vue";
+import { computed } from "vue";
+import type { RecipeRef } from "@/composables/useUndoToast";
 import { useRecipeStore } from "@/store/recipeStore";
-import type { Ingredient, Recipe } from "@/types/recipe";
+import type { Ingredient } from "@/types/recipe";
 
-export function useIngredientEditor(recipe: Ref<Recipe | null>) {
+export function useIngredientEditor(recipe: RecipeRef) {
   const store = useRecipeStore();
 
   const ingredient_units = computed(() => {

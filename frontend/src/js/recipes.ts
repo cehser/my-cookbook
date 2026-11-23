@@ -1,6 +1,7 @@
 import * as yaml from "js-yaml";
 import { generateUUID } from "./uuid";
 import { normalizeRecipeTimes } from "./recipeTime";
+import { normalizeSections } from "./recipeSections";
 import type { Recipe } from "@/types/recipe";
 
 const new_recipe_de = `
@@ -72,10 +73,8 @@ function toNumber(val: unknown): number | null {
 export function initRecipe(recipe: Partial<Recipe>): Recipe {
   // Set default values
   const initialized: Recipe = {
-    sections:
-      recipe.sections && recipe.sections.length > 0
-        ? recipe.sections
-        : [{ section: "" }],
+    // ohne Angabe ergänzt normalizeSections (unten) aus den Einträgen
+    sections: recipe.sections ?? [],
     steps: recipe.steps || [],
     ingredients: recipe.ingredients || [],
     recipe_uuid: recipe.recipe_uuid || generateUUID(),
@@ -114,27 +113,14 @@ export function initRecipe(recipe: Partial<Recipe>): Recipe {
     step.section = step.section || "";
   });
 
-  // Ensure sections list contains all sections referenced by ingredients/steps
-  const existingSections = new Set(initialized.sections.map((s) => s.section));
-  const referencedSections = new Set<string>();
-  for (const ing of initialized.ingredients) {
-    if (ing.section) referencedSections.add(ing.section);
-  }
-  for (const step of initialized.steps) {
-    if (step.section) referencedSections.add(step.section);
-  }
-  for (const name of referencedSections) {
-    if (!existingSections.has(name)) {
-      initialized.sections.push({ section: name });
-    }
-  }
-  // If any items have section '' but no '' section exists, ensure one at the start
-  const hasEmptySection =
-    initialized.ingredients.some((i) => i.section === "") ||
-    initialized.steps.some((s) => s.section === "");
-  if (hasEmptySection && !existingSections.has("")) {
-    initialized.sections.unshift({ section: "" });
-  }
+  // Abschnitte wie im Editor (Regeln 1–2, D15): verwaiste vorne in der
+  // Reihenfolge des ersten Auftretens, doppelte entfallen, nie ohne Abschnitt
+  initialized.sections =
+    normalizeSections(
+      initialized.sections,
+      initialized.ingredients,
+      initialized.steps,
+    ) ?? initialized.sections;
 
   // Coerce yields values to numbers
   if (initialized.yields) {
