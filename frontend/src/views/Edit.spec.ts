@@ -85,6 +85,8 @@ vi.mock("vue-router", () => ({
 
 import { ApiError, OfflineError } from "@/api/client";
 import { LOCAL_PENDING_TEXT, LOCAL_REJECTED_TEXT } from "@/js/appendFeedback";
+import { initRecipe } from "@/js/recipes";
+import { deepCopyJSON } from "@/js/deepCopy";
 import EditView from "./Edit.vue";
 
 const ORIGINAL = {
@@ -1116,6 +1118,74 @@ describe("Edit: Abschnitte (U.19)", () => {
     );
   });
 
+  /** Altbestand: Abschnitt „Deko“ fehlt in `sections`, „“ doppelt */
+  const legacy = {
+    sections: [{ section: "" }, { section: "" }],
+    ingredients: [ing("Mehl", ""), ing("Perlen", "Deko")],
+    steps: [{ step: "Backen", section: "" }],
+  } as Partial<Recipe>;
+
+  it("alter Entwurf: normalisiert, Zeitpunkt bleibt, Status „Entwurf gesichert“", async () => {
+    const stored = {
+      savedAt: "2026-11-16T08:00:00Z",
+      recipe: { ...ORIGINAL, ...legacy, recipe_name: "Entwurf" },
+    };
+    localStorage.setItem("draft:r1", JSON.stringify(stored));
+    const w = await render(legacy, false, "", true);
+    expect(headers(w)).toEqual(["Deko", "Ohne Überschrift"]);
+    expect(rowNames(w, "Deko")).toEqual(["Perlen"]);
+    expect(w.find("[data-testid=draft-banner]").exists()).toBe(true);
+    expect(statusText(w)).toBe("Entwurf gesichert");
+    await new Promise((r) => setTimeout(r, 0));
+    w.unmount();
+    // nichts neu geschrieben: Normalisierung zählt nicht als Änderung
+    expect(draft()!.savedAt).toBe("2026-11-16T08:00:00Z");
+  });
+
+  it("alter Entwurf, der nur durch die Normalisierung abweicht: „Gespeichert“", async () => {
+    localStorage.setItem(
+      "draft:r1",
+      JSON.stringify({
+        savedAt: "2026-11-16T08:00:00Z",
+        recipe: { ...ORIGINAL, ...legacy },
+      }),
+    );
+    const w = await render(legacy, false, "", true);
+    expect(headers(w)).toEqual(["Deko", "Ohne Überschrift"]);
+    expect(statusText(w)).toBe("Gespeichert");
+    expect(saveButton(w).attributes("disabled")).toBeDefined();
+  });
+
+  it("KI-Import: Ergebnis (initRecipe) mit verwaistem Abschnitt, nicht geändert", async () => {
+    // wie useImportPages: initRecipe(data.recipe), dann /edit
+    const imported = initRecipe({
+      recipe_uuid: "r1",
+      recipe_name: "Lasagne",
+      sections: [{ section: "Ragù" }],
+      ingredients: [
+        ing("Hack", "Ragù"),
+        ing("Milch", "Béchamel"),
+      ] as Recipe["ingredients"],
+      steps: [{ step: "Schichten", section: "Schichten" }],
+    });
+    const w = await render(imported, false, "", true);
+    expect(headers(w)).toEqual(["Béchamel", "Schichten", "Ragù"]);
+    expect(rowNames(w, "Béchamel")).toEqual(["Milch"]);
+    expect(statusText(w)).toBe("Gespeichert");
+  });
+
+  it("Duplikat (Kopie mit neuer ID) eines Altrezepts: normalisiert, nicht geändert", async () => {
+    // wie Recipe.vue copyRecipe: deepCopyJSON, neue UUID, dann /edit
+    const copy = deepCopyJSON({ ...ORIGINAL, ...legacy }) as Recipe;
+    copy.recipe_uuid = "r1";
+    const w = await render(copy, false, "", true);
+    expect(headers(w)).toEqual(["Deko", "Ohne Überschrift"]);
+    expect(vmOf(w).current_recipe.sections).toEqual([
+      { section: "Deko" },
+      { section: "" },
+    ]);
+    expect(statusText(w)).toBe("Gespeichert");
+  });
   it("Speichern und Laden: Einträge bleiben in ihrem Abschnitt", async () => {
     store.setRecipe.mockResolvedValue({ status: "saved" });
     const w = await render(plain, false, "", true);

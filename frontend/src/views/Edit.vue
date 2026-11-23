@@ -109,9 +109,9 @@ const { undo, redo, canUndo, canRedo, reset } = useEditHistory(
       loadedSnapshot.value = JSON.stringify(current_recipe.value);
       // Nur die Listenzeile: kein Editor, also auch keinen Entwurf darüber
       if (loadFailed.value) return;
-      // Entwurf übernehmen, nicht rückgängig zu machen
+      // Entwurf übernehmen, nicht rückgängig zu machen (normalisiert schon
+      // parseDraft, damit er als unverändert gilt und seine Zeit behält)
       if (restoreDraft()) {
-        normalize();
         reset();
         bannerFor.value = JSON.stringify(current_recipe.value);
       }

@@ -77,8 +77,9 @@ export function normalizeSections(
 
 /**
  * Rezept für den Editor normalisieren (an Ort und Stelle, vor dem
- * Schnappschuss für `isDirty`): fehlendes `section` an Einträgen wird `""`,
- * dann `normalizeSections`. `true`, wenn sich etwas geändert hat.
+ * Schnappschuss für `isDirty`; Entwürfe beim Lesen, `parseDraft`): fehlende
+ * Listen werden leer, fehlendes `section` an Einträgen wird `""`, dann
+ * `normalizeSections`. `true`, wenn sich etwas geändert hat.
  */
 export function normalizeForEditor(recipe: {
   sections: Section[];
@@ -86,6 +87,13 @@ export function normalizeForEditor(recipe: {
   steps: { section: string }[];
 }): boolean {
   let changed = false;
+  // Entwürfe und Altbestand: Listen können fehlen
+  for (const kind of ["ingredients", "steps"] as const) {
+    if (!Array.isArray(recipe[kind])) {
+      recipe[kind] = [];
+      changed = true;
+    }
+  }
   for (const item of [...recipe.ingredients, ...recipe.steps]) {
     if (typeof item.section !== "string") {
       item.section = "";

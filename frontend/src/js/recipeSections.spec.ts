@@ -63,6 +63,15 @@ describe("normalizeSections (Regeln 1 und 2)", () => {
     expect(recipe.sections).toEqual([{ section: "" }, { section: "Teig" }]);
     expect(normalizeForEditor(recipe)).toBe(false);
   });
+
+  it("normalizeForEditor: fehlende Listen (Entwurf, Altbestand) werden leer", () => {
+    const recipe = { sections: [{ section: "" }] } as unknown as Parameters<
+      typeof normalizeForEditor
+    >[0];
+    expect(normalizeForEditor(recipe)).toBe(true);
+    expect(recipe.ingredients).toEqual([]);
+    expect(recipe.steps).toEqual([]);
+  });
 });
 
 describe("sectionNameError, isStructured", () => {
