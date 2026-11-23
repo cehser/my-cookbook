@@ -101,6 +101,23 @@ async function renderJpeg(
   }
 }
 
+/**
+ * Verkleinert ein Bild auf ein einzelnes JPEG (lange Kante `maxEdge`), z. B.
+ * für das PDF. Wirft `ImageResizeError` mit deutscher Meldung.
+ */
+export async function shrinkImage(
+  file: Blob,
+  maxEdge: number,
+  quality: number,
+): Promise<Blob> {
+  const bitmap = await decode(file, "Bild");
+  try {
+    return await renderJpeg(bitmap, maxEdge, quality, "Bild");
+  } finally {
+    bitmap.close();
+  }
+}
+
 /** Verkleinert ein Bild auf ein JPEG samt Vorschau. Wirft `ImageResizeError` mit deutscher Meldung. */
 export async function resizeImage(file: File | Blob): Promise<ResizedImage> {
   const name = file instanceof File ? file.name : "Bild";

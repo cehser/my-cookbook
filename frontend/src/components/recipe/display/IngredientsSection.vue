@@ -3,6 +3,7 @@ import { computed } from "vue";
 import type { Ingredient, Section } from "@/types/recipe";
 import { currentSectionOnly, effectiveSections } from "@/js/recipeSections";
 import { textList } from "@/js/textList";
+import { formatScaledAmount } from "@/js/quantity";
 import ItemNotes from "./ItemNotes.vue";
 
 const props = withDefaults(
@@ -40,15 +41,9 @@ function processingText(ingredient: Ingredient) {
     .join(", ");
 }
 
+// Rundung auf 2 signifikante Stellen (Sprint 9), wie im PDF
 function formatAmount(ingredient: Ingredient) {
-  const amount = ingredient.amounts?.[0]?.amount;
-  if (typeof amount !== "number") return amount;
-  // Rundung auf 2 signifikante Stellen (Sprint 9)
-  const rounded = parseFloat((amount * props.factor).toPrecision(2));
-  return rounded.toLocaleString("de-DE", {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
-  });
+  return formatScaledAmount(ingredient.amounts?.[0]?.amount, props.factor);
 }
 </script>
 

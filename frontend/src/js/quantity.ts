@@ -52,6 +52,23 @@ export function parseQuantity(input: string): ParsedQuantity {
   return { ok: false };
 }
 
+/**
+ * Umgerechnete Menge für die Anzeige (Rezeptansicht, PDF): auf zwei
+ * signifikante Stellen gerundet, deutsches Format („1,5“, „1.200“). Keine
+ * Zahl → unverändert (leer).
+ */
+export function formatScaledAmount(
+  amount: number | null | undefined,
+  factor = 1,
+): string {
+  if (typeof amount !== "number" || !Number.isFinite(amount)) return "";
+  const rounded = parseFloat((amount * factor).toPrecision(2));
+  return rounded.toLocaleString("de-DE", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  });
+}
+
 /** Zahl für ein Eingabefeld: Komma als Trenner, höchstens drei Nachkommastellen. */
 export function formatQuantity(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) {
