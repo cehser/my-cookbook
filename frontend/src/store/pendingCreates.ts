@@ -125,7 +125,10 @@ export async function listPending(): Promise<PendingCreate[]> {
  * derselben ID). Wirft `NotSignedInError` ohne `sub` und `LocalSaveError`,
  * wenn die Sitzung nicht lesbar ist oder die IndexedDB scheitert.
  */
-export async function addPending(recipe: Recipe): Promise<void> {
+export async function addPending(
+  recipe: Recipe,
+  { onlyNew = false }: { onlyNew?: boolean } = {},
+): Promise<void> {
   const copy = deepCopyJSON(recipe);
   let sub: string | null;
   try {
@@ -140,7 +143,9 @@ export async function addPending(recipe: Recipe): Promise<void> {
       const rest = entries.filter(
         (e) => e.recipe.recipe_uuid !== copy.recipe_uuid,
       );
-      await writePendingCreates([...rest, { recipe: copy, sub }]);
+      const entry: PendingCreate = { recipe: copy, sub };
+      if (onlyNew) entry.onlyNew = true;
+      await writePendingCreates([...rest, entry]);
     });
   } catch (e) {
     throw new LocalSaveError(e);
@@ -323,13 +328,13 @@ function markRejected(uuid: string, status: number): Promise<void> {
  * ein älterer Schnappschuss: Ein dazwischen gelöschtes Rezept (`DELETE` →
  * 404, Eintrag entfernt) darf nicht doch noch angelegt werden.
  */
-function stillOpen(uuid: string): Promise<Recipe | null> {
+function stillOpen(uuid: string): Promise<PendingCreate | null> {
   return locked(async () => {
     const entry = (await readPendingCreates()).find(
       (e) => e.recipe.recipe_uuid === uuid,
     );
     if (!entry || entry.deleted || entry.rejected !== undefined) return null;
-    return entry.recipe;
+    return entry;
   });
 }
 
@@ -401,9 +406,16 @@ async function pushUpdate(recipe: Recipe): Promise<CreateOutcome> {
  * Lehnt das Backend den PUT ab, ist das Rezept trotzdem angelegt
  * (`created` mit `updateError`). Ausfälle (offline, Timeout, 5xx, 401) wirft
  * die Funktion weiter.
+ *
+ * `onlyNew` (neues Rezept aus dem Editor, 7.1): Ein 409 wird nie als eigenes
+ * Rezept überschrieben. Nur eine Wiederholung mit unverändertem Stand
+ * (verlorene Antwort) gilt als angelegt, ohne zu schreiben; sonst `rejected`
+ * mit dem 409. So überschreibt ein `?neu=1` mit der ID eines vorhandenen
+ * Rezepts dieses nie.
  */
 export async function createWithClientId(
   recipe: Recipe,
+  { onlyNew = false }: { onlyNew?: boolean } = {},
 ): Promise<CreateOutcome> {
   try {
     const detail = await recipeApi.create(
@@ -423,6 +435,7 @@ export async function createWithClientId(
       deepCopyJSON(recipeToPayload(recipe)),
     );
     if (unchanged) return { status: "created", detail: existing };
+    if (onlyNew) return { status: "rejected", error: e };
     const updated = await pushUpdate(recipe);
     return updated.status === "rejected"
       ? { status: "created", detail: existing, updateError: updated.error }
@@ -514,8 +527,10 @@ async function doTransfer({
       // diesem Lauf (`deleteOnServer`)
       transferring = listed.recipe_uuid;
       const outcome = await stillOpen(listed.recipe_uuid)
-        .then((recipe) =>
-          recipe ? transferOne(recipe, onCreated) : ("skipped" as const),
+        .then((entry) =>
+          entry
+            ? transferOne(entry.recipe, onCreated, entry.onlyNew === true)
+            : ("skipped" as const),
         )
         .finally(() => {
           transferring = null;
@@ -554,13 +569,14 @@ async function finishDeletion(entry: PendingCreate): Promise<boolean> {
 async function transferOne(
   recipe: Recipe,
   onCreated: (detail: RecipeDetail) => void,
+  onlyNew: boolean,
 ): Promise<
   | "transferred"
   | "skipped"
   | { kind: "rejected" | "updateRejected"; item: TransferItem }
 > {
   let sent = recipe;
-  const created = await createWithClientId(sent);
+  const created = await createWithClientId(sent, { onlyNew });
   if (created.status === "rejected") {
     const status =
       created.error instanceof ApiError ? created.error.status : 400;

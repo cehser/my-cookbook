@@ -324,6 +324,33 @@ describe("recipeStore.appendRecipe", () => {
     expect(pending()).toEqual([]);
   });
 
+  it("7.1 onlyNew: 409 eines eigenen Rezepts mit anderem Stand überschreibt nie (failed, kein PUT)", async () => {
+    const conflict = new ApiError(409, "da");
+    vi.mocked(recipeApi.create).mockRejectedValue(conflict);
+    vi.mocked(recipeApi.get).mockResolvedValue(
+      detail("lokal-1", "Vorhandenes Rezept"),
+    );
+    const store = useRecipeStore();
+
+    const result = await store.appendRecipe(newRecipe(), { onlyNew: true });
+
+    expect(result).toEqual({ status: "failed", error: conflict });
+    expect(recipeApi.update).not.toHaveBeenCalled();
+    expect(store.recipes).toEqual([]);
+    expect(pending()).toEqual([]);
+  });
+
+  it("7.1 onlyNew: Wiederholung mit gleichem Stand (verlorene Antwort) gilt als angelegt, ohne PUT", async () => {
+    vi.mocked(recipeApi.create).mockRejectedValue(new ApiError(409, "da"));
+    vi.mocked(recipeApi.get).mockResolvedValue(detail("lokal-1"));
+    const store = useRecipeStore();
+
+    const result = await store.appendRecipe(newRecipe(), { onlyNew: true });
+
+    expect(result).toEqual({ status: "created", detail: detail("lokal-1") });
+    expect(recipeApi.update).not.toHaveBeenCalled();
+  });
+
   it("angelegt während eines laufenden Listenabrufs: bleibt, kein Duplikat", async () => {
     const store = useRecipeStore();
     const oldList = deferred<RecipeListItem[]>();
@@ -456,9 +483,9 @@ describe("recipeStore: vorgemerkte Rezepte", () => {
   });
 
   /** Offline anlegen, danach „App neu starten“ (neuer Store, gleiche IDB). */
-  async function createOfflineAndRestart() {
+  async function createOfflineAndRestart(onlyNew = false) {
     session("offline");
-    await useRecipeStore().appendRecipe(newRecipe());
+    await useRecipeStore().appendRecipe(newRecipe(), { onlyNew });
     const cached = useRecipeStore().recipes.map((r) => ({ ...r }));
     setActivePinia(createPinia());
     vi.mocked(readRecipes).mockResolvedValue(cached);
@@ -818,6 +845,24 @@ describe("recipeStore: vorgemerkte Rezepte", () => {
     await store.loadAll();
     expect(pending()).toEqual([]);
     expect(store.transferReport?.transferred).toBe(1);
+  });
+
+  it("7.1 onlyNew offline vorgemerkt: Übertragung mit 409 eines eigenen Rezepts überschreibt nicht, abgelehnt", async () => {
+    const store = await createOfflineAndRestart(true);
+    expect((idb.pending as PendingCreate[])[0].onlyNew).toBe(true);
+    session("valid");
+    vi.mocked(recipeApi.create).mockRejectedValue(new ApiError(409, "da"));
+    vi.mocked(recipeApi.get).mockResolvedValue(
+      detail("lokal-1", "Vorhandenes Rezept"),
+    );
+    store.dataSource = "none";
+    await store.loadAll();
+
+    expect(recipeApi.update).not.toHaveBeenCalled();
+    expect(pending()).toEqual([
+      { uuid: "lokal-1", name: "Apfelkuchen", rejected: 409 },
+    ]);
+    expect(store.transferReport?.rejected).toHaveLength(1);
   });
 
   it("während der Übertragung bearbeitet: neuerer Stand per PUT", async () => {

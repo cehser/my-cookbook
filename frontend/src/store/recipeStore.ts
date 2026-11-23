@@ -527,9 +527,14 @@ export const useRecipeStore = defineStore("recipe", {
      * siehe `AppendResult`. Nach dem Anlegen kommt das Rezept aus der Antwort
      * direkt in die Liste (kein Neuladen). Nur Ausfälle (offline, Timeout,
      * 5xx) merken das Rezept zur Übertragung vor; eine Ablehnung (4xx) oder
-     * eine abgelaufene Sitzung (Login folgt) speichert nichts.
+     * eine abgelaufene Sitzung (Login folgt) speichert nichts. `onlyNew`
+     * (neues Rezept im Editor, 7.1): ein 409 überschreibt nie ein vorhandenes
+     * Rezept, auch nicht bei der späteren Übertragung.
      */
-    async appendRecipe(recipe: Recipe): Promise<AppendResult> {
+    async appendRecipe(
+      recipe: Recipe,
+      { onlyNew = false }: { onlyNew?: boolean } = {},
+    ): Promise<AppendResult> {
       // Kopie einer Listenzeile (Duplizieren, Export) wäre ein leeres Rezept
       if (recipe.listOnly) {
         return { status: "failed", error: new IncompleteRecipeError() };
@@ -541,7 +546,7 @@ export const useRecipeStore = defineStore("recipe", {
       if (loginFollows(auth)) return sessionExpired();
       if (auth === "valid") {
         try {
-          const outcome = await createWithClientId(recipeCopy);
+          const outcome = await createWithClientId(recipeCopy, { onlyNew });
           if (outcome.status === "rejected") {
             console.warn("Recipe rejected by API, not saved", outcome.error);
             return { status: "failed", error: outcome.error };
@@ -561,7 +566,7 @@ export const useRecipeStore = defineStore("recipe", {
         }
       }
       try {
-        await addPending(recipeCopy);
+        await addPending(recipeCopy, { onlyNew });
       } catch (e) {
         // Ohne Nutzer oder IndexedDB gescheitert: nicht als „gespeichert“
         return { status: "failed", error: e };
