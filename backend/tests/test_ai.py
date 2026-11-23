@@ -28,7 +28,10 @@ RECIPE_JSON = {
     "author": None,
     "source_url": None,
     "source_book": None,
+    "prep_time": 10,
+    "cook_time": None,
     "bake_time": None,
+    "total_time": 90,
     "yields": [{"unit": "Portionen", "value": 4}],
     "ingredients": [
         {"name": "Mehl", "amounts": [{"amount": 250, "unit": "g"}], "section": ""},
@@ -221,6 +224,9 @@ async def test_import_text_uses_admin_model_and_returns_recipe(
     assert body["model"] == "text-model"
     assert body["recipe"]["ingredients"][0]["amounts"][0]["amount"] == 250
     assert body["recipe"]["ingredients"][1]["amounts"][0]["amount"] is None
+    assert body["recipe"]["prep_time"] == 10  # Zeiten als Minuten (U.20)
+    assert body["recipe"]["total_time"] == 90
+    assert body["recipe"]["bake_time"] is None
     assert fake.calls[0]["model"] == "text-model"  # Modell im Body wird ignoriert
     assert "tools" not in fake.calls[0]
     assert "sk-test-secret" not in response.text
@@ -344,6 +350,10 @@ def test_recipe_schema_is_strict_compatible() -> None:
     amount = schema["$defs"]["AIAmount"]["properties"]["amount"]
     assert {t["type"] for t in amount["anyOf"]} == {"number", "null"}
     assert schema["$defs"]["AIYield"]["properties"]["value"]["type"] == "number"
+    # Zeiten: ganze Minuten oder null, ohne Grenzen (minimum o. Ä. nicht nötig)
+    for field in ("prep_time", "cook_time", "bake_time", "total_time"):
+        prop = schema["properties"][field]
+        assert prop["anyOf"] == [{"type": "integer"}, {"type": "null"}], field
 
 
 async def test_import_image_pages_in_order_one_call_detail_high(

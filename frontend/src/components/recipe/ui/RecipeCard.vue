@@ -12,6 +12,7 @@ import { canFavorite } from "@/auth/role";
 import { useToast } from "@/composables/useToast";
 import { deleteConfirmOptions, saveFailedMessage } from "@/js/appendFeedback";
 import { useConfirm } from "@/composables/useConfirm";
+import { formatRecipeTime } from "@/js/formatRecipeTime";
 
 /**
  * Rezeptkarte (H-05, H-06): Der Link umfasst nur Bild und Titel; Stern und
@@ -84,14 +85,12 @@ const recipeLink = computed(() =>
 
 const isDraft = computed(() => hasDraft(props.recipe.recipe_uuid));
 
-const displayTime = computed(() => {
-  return (
-    props.recipe.total_time ||
-    props.recipe.cook_time ||
-    props.recipe.prep_time ||
-    null
-  );
-});
+// Minuten (U.20), Anzeige über formatRecipeTime („1 Std. 30 Min.“)
+const displayTime = computed(() =>
+  formatRecipeTime(
+    props.recipe.total_time ?? props.recipe.cook_time ?? props.recipe.prep_time,
+  ),
+);
 
 const toggleFavorite = () => {
   if (isFavorite.value) {

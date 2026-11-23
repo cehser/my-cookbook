@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, reactive, watch } from "vue";
 import type { Recipe } from "@/types/recipe";
+import { TIME_FIELDS, parseMinutes, type TimeField } from "@/js/recipeTime";
+import { formatRecipeTime } from "@/js/formatRecipeTime";
 
 /**
  * „Weitere Angaben“ am Ende des Editors, zugeklappt (Konzept 5.6, D12,
@@ -23,12 +25,70 @@ const source = computed({
   },
 });
 
+// Zeiten als ganze Minuten (U.20); ab 60 Min. zeigt ein Hinweis die Umrechnung
 const TIMES = [
-  { key: "prep_time", label: "Vorbereitung", placeholder: "15 Min." },
-  { key: "cook_time", label: "Koch-/Bratzeit", placeholder: "30 Min." },
-  { key: "bake_time", label: "Backzeit", placeholder: "45 Min." },
-  { key: "total_time", label: "Gesamtzeit", placeholder: "1 Std. 30 Min." },
+  { key: "prep_time", label: TIME_FIELDS.prep_time, placeholder: "15" },
+  { key: "cook_time", label: TIME_FIELDS.cook_time, placeholder: "30" },
+  { key: "bake_time", label: TIME_FIELDS.bake_time, placeholder: "45" },
+  { key: "total_time", label: TIME_FIELDS.total_time, placeholder: "90" },
 ] as const;
+
+const TIME_INPUT_HINT = "Minuten als Zahl, z. B. 90 oder 1:30";
+
+const asText = (minutes: number | null | undefined) =>
+  typeof minutes === "number" ? String(minutes) : "";
+
+/**
+ * Zeitfelder als Text wie die Mengenfelder (U.6): `parseMinutes` liest „90“,
+ * „1:30“, „1,5 h“; leer heißt `null`. Unlesbares (auch negativ) wird rot
+ * markiert und nicht übernommen, der Text bleibt bis zur Korrektur; solange
+ * sperrt `Edit.vue` das Speichern (`findInvalidQuantity`, Fokus aufs Feld).
+ */
+const texts = reactive(
+  Object.fromEntries(
+    TIMES.map((t) => [t.key, asText(props.recipe[t.key])]),
+  ) as Record<TimeField, string>,
+);
+const errors = reactive(
+  Object.fromEntries(TIMES.map((t) => [t.key, ""])) as Record<
+    TimeField,
+    string
+  >,
+);
+
+// Von außen geändert (Rückgängig, Verwerfen, Entwurf): Feld zieht nach,
+// sofern es nicht schon denselben Wert zeigt
+for (const { key } of TIMES) {
+  watch(
+    () => props.recipe[key],
+    (value) => {
+      if (parseMinutes(texts[key]) !== (value ?? null)) {
+        texts[key] = asText(value);
+        errors[key] = "";
+      }
+    },
+  );
+}
+
+function onTimeInput(key: TimeField, event: Event) {
+  const text = (event.target as HTMLInputElement).value;
+  texts[key] = text;
+  const minutes = text.trim() ? parseMinutes(text) : null;
+  if (text.trim() && minutes === null) {
+    errors[key] = TIME_INPUT_HINT;
+    return;
+  }
+  errors[key] = "";
+  if (minutes !== (props.recipe[key] ?? null)) props.recipe[key] = minutes;
+}
+
+/** „= 1 Std. 30 Min.“ unter dem Feld, nur ab einer Stunde */
+function timeHint(key: TimeField): string {
+  const minutes = props.recipe[key];
+  return !errors[key] && typeof minutes === "number" && minutes >= 60
+    ? `= ${formatRecipeTime(minutes)}`
+    : "";
+}
 </script>
 
 <template>
@@ -60,13 +120,39 @@ const TIMES = [
         />
       </div>
       <div v-for="t in TIMES" :key="t.key" class="col-6 col-lg-3">
-        <label :for="`v2-${t.key}`" class="form-label">{{ t.label }}</label>
+        <label :for="`v2-${t.key}`" class="form-label"
+          >{{ t.label }} (Min.)</label
+        >
         <input
           :id="`v2-${t.key}`"
-          v-model="recipe[t.key]"
+          :value="texts[t.key]"
+          type="text"
+          inputmode="numeric"
+          autocomplete="off"
           class="form-control"
+          :class="{ 'is-invalid': errors[t.key] }"
           :placeholder="t.placeholder"
+          :aria-invalid="errors[t.key] ? 'true' : undefined"
+          :data-invalid-message="`${t.label} korrigieren (${TIME_INPUT_HINT}).`"
+          :aria-describedby="
+            errors[t.key] || timeHint(t.key) ? `v2-${t.key}-hint` : undefined
+          "
+          @input="onTimeInput(t.key, $event)"
         />
+        <div
+          v-if="errors[t.key]"
+          :id="`v2-${t.key}-hint`"
+          class="invalid-feedback d-block"
+        >
+          {{ errors[t.key] }}
+        </div>
+        <div
+          v-else-if="timeHint(t.key)"
+          :id="`v2-${t.key}-hint`"
+          class="form-text"
+        >
+          {{ timeHint(t.key) }}
+        </div>
       </div>
       <div class="col-sm-6 col-lg-3">
         <label for="v2-difficulty" class="form-label">Schwierigkeit</label>

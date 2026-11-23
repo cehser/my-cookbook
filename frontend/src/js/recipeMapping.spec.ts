@@ -156,3 +156,14 @@ describe("detailToRecipe", () => {
     expect(r.ingredients).toEqual([]);
   });
 });
+
+describe("detailToRecipe: Zeiten (U.20)", () => {
+  it("übernimmt Minuten und rechnet Text eines alten Servers um", () => {
+    const r = detailToRecipe({
+      ...detail,
+      data: { ...detail.data, total_time: 90, prep_time: "15 Min." },
+    });
+    expect(r.total_time).toBe(90);
+    expect(r.prep_time).toBe(15);
+  });
+});

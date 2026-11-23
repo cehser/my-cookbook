@@ -876,6 +876,24 @@ describe("Edit: Speichern bei unlesbarer Menge (U.6)", () => {
     expect(document.activeElement).toBe(yields.element);
   });
 
+  it("Zeit rot (U.20): kein Speichern, „Weitere Angaben“ offen, Fokus", async () => {
+    const w = await render(recipe, false, "", true);
+    await edit(w);
+    const details = w.find<HTMLDetailsElement>("details.more-details");
+    expect(details.element.open).toBe(false);
+    const bake = w.find("#v2-bake_time");
+    await bake.setValue("-5");
+    await saveButton(w).trigger("click");
+    await flushPromises();
+    expect(store.setRecipe).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith(
+      "Backzeit korrigieren (Minuten als Zahl, z. B. 90 oder 1:30).",
+      "warning",
+    );
+    expect(details.element.open).toBe(true);
+    expect(document.activeElement).toBe(bake.element);
+  });
+
   it("Verlassen-Sheet „Speichern“: bleibt im Editor", async () => {
     choose.mockResolvedValue("save");
     const w = await render(recipe, false, "", true);

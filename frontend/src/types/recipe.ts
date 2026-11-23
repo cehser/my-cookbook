@@ -34,10 +34,11 @@ export interface Recipe {
   author?: string;
   source_url?: string | null;
   source_book?: string | null;
-  prep_time?: string;
-  cook_time?: string;
-  total_time?: string;
-  bake_time?: string;
+  /** Zeiten in Minuten (U.20); Text alter Stände rechnet `js/recipeTime.ts` um */
+  prep_time?: number | null;
+  cook_time?: number | null;
+  total_time?: number | null;
+  bake_time?: number | null;
   servings?: string;
   difficulty?: "easy" | "medium" | "hard";
   notes?: string;

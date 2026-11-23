@@ -1,5 +1,6 @@
 import * as yaml from "js-yaml";
 import { generateUUID } from "./uuid";
+import { normalizeRecipeTimes } from "./recipeTime";
 import type { Recipe } from "@/types/recipe";
 
 const new_recipe_de = `
@@ -84,12 +85,19 @@ export function initRecipe(recipe: Partial<Recipe>): Recipe {
     author: recipe.author,
     source_url: recipe.source_url,
     source_book: recipe.source_book,
+    prep_time: recipe.prep_time,
+    cook_time: recipe.cook_time,
     bake_time: recipe.bake_time,
+    total_time: recipe.total_time,
+    notes: recipe.notes,
     subtitle: recipe.subtitle,
     imageurl: recipe.imageurl,
     recalc_exp: recipe.recalc_exp,
     tags: recipe.tags,
   };
+  // Zeiten aus YAML-Dateien (Text vor U.20) bzw. KI-Antwort in Minuten;
+  // Nicht-Umrechenbares landet in `notes`
+  normalizeRecipeTimes(initialized);
 
   // Ensure all ingredients have required fields and numeric amounts
   initialized.ingredients.forEach((ingredient) => {

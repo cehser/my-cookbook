@@ -180,6 +180,9 @@ async function saveRecipe(): Promise<boolean> {
   const invalid = findInvalidQuantity(editRoot.value);
   if (invalid) {
     toast(invalid.message, "warning");
+    // Zugeklappte „Weitere Angaben“ (Zeiten) öffnen, sonst kein Fokus möglich
+    const details = invalid.field.closest("details");
+    if (details) details.open = true;
     // nach dem Schließen eines Sheets (Verlassen), das den Fokus zurückgibt
     void nextTick(() => invalid.field.focus());
     return false;
