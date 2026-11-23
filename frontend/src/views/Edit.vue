@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from "vue";
+import { ref, computed, nextTick } from "vue";
 import { useRouter, useRoute, onBeforeRouteLeave } from "vue-router";
 import { onKeyStroke } from "@vueuse/core";
 import SectionCard from "@/components/edit/SectionCard.vue";
@@ -23,6 +23,7 @@ import { useRowDelete } from "@/composables/useRowDelete";
 import { useRowSortable } from "@/composables/useRowSortable";
 import { useRecipeStore } from "@/store/recipeStore";
 import { editStatus } from "@/js/editStatus";
+import { findInvalidQuantity } from "@/js/invalidQuantity";
 import {
   EMPTY_RECIPE_TEXT,
   dropEmptyRows,
@@ -94,6 +95,7 @@ const hasChanges = computed(
   () => isDirty.value || !!file.value || delete_image.value,
 );
 const saving = ref(false);
+const editRoot = ref<HTMLElement>();
 const showPreview = ref(false);
 
 // --- Entwurf ---
@@ -172,6 +174,14 @@ async function saveRecipe(): Promise<boolean> {
   if (!recipe || saving.value) return false;
   if (listRowOnly.value || notLoadable.value) {
     toast(NOT_LOADABLE_TEXT, "danger");
+    return false;
+  }
+  // Rotes Mengenfeld: Das Rezept hält noch den alten Wert, nicht speichern
+  const invalid = findInvalidQuantity(editRoot.value);
+  if (invalid) {
+    toast(invalid.message, "warning");
+    // nach dem Schließen eines Sheets (Verlassen), das den Fokus zurückgibt
+    void nextTick(() => invalid.field.focus());
     return false;
   }
   // Leere Zeilen fallen vorher weg (Konzept 4.2); bliebe nichts übrig, wo
@@ -341,7 +351,7 @@ function close() {
 </script>
 
 <template>
-  <div id="edit-v2">
+  <div id="edit-v2" ref="editRoot">
     <EditHeader
       :status="status"
       :can-undo="canUndo"

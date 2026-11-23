@@ -111,7 +111,12 @@ const END = Number.MAX_SAFE_INTEGER;
 </script>
 
 <template>
-  <div class="section-card card mb-3">
+  <div
+    class="section-card card mb-3"
+    :data-section-name="
+      showHeader ? section.section || 'Ohne Überschrift' : undefined
+    "
+  >
     <!-- Section Header -->
     <div v-if="showHeader" class="card-header section-header">
       <span

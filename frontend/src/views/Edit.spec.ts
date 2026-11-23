@@ -155,8 +155,12 @@ const draft = () => {
   return s ? (JSON.parse(s) as { savedAt: string; recipe: Recipe }) : null;
 };
 
+const toastHide = vi.fn();
+
 beforeEach(() => {
   vi.resetAllMocks();
+  // Handle wie useToast: schließen; Ende kommt im Test nie
+  toast.mockReturnValue({ hide: toastHide, closed: new Promise(() => {}) });
   localStorage.clear();
   leave.guard = null;
   store.localStatus = () => null;
@@ -750,5 +754,137 @@ describe("Edit: Zeilen (U.6)", () => {
     await saveButton(w).trigger("click");
     await flushPromises();
     expect(store.setRecipe).toHaveBeenCalledOnce();
+  });
+
+  it("Rückgängig-Toast schließt, sobald das Rezept ersetzt wird (↶, Verwerfen)", async () => {
+    const w = await render(withRows, false, "", true);
+    await rowMenu(w, 0, "Löschen");
+    expect(toastHide).not.toHaveBeenCalled();
+    // weitere Änderung am selben Rezept: Toast bleibt
+    vmOf(w).current_recipe.recipe_name = "Anders";
+    await flushPromises();
+    expect(toastHide).not.toHaveBeenCalled();
+
+    vmOf(w).current_recipe = structuredClone({
+      ...ORIGINAL,
+      ...withRows,
+    }) as Recipe;
+    await flushPromises();
+    expect(toastHide).toHaveBeenCalledOnce();
+  });
+});
+
+describe("Edit: Speichern bei unlesbarer Menge (U.6)", () => {
+  const recipe = {
+    sections: [{ section: "" }],
+    ingredients: [
+      { name: "Mehl", amounts: [{ amount: 200, unit: "g" }], section: "" },
+      { name: "Zucker", amounts: [{ amount: 50, unit: "g" }], section: "" },
+    ],
+    steps: [],
+    yields: [{ unit: "Portionen", value: 4 }],
+  } as Partial<Recipe>;
+  const amounts = (w: VueWrapper) =>
+    w.findAll(".ingredient-row [data-field=amount]");
+
+  it("Zutat rot: kein Speichern, Hinweis mit Zeile, Fokus aufs Feld", async () => {
+    const w = await render(recipe, false, "", true);
+    await edit(w);
+    await amounts(w)[1]!.setValue("etwas");
+
+    await saveButton(w).trigger("click");
+    await flushPromises();
+
+    expect(store.setRecipe).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith(
+      "Menge in Zeile 2 korrigieren.",
+      "warning",
+    );
+    expect(document.activeElement).toBe(amounts(w)[1]!.element);
+    expect(statusText(w)).toBe("Nicht gespeichert");
+  });
+
+  it("auch ohne andere Änderung (Strg+S) kein „Unverändert.“", async () => {
+    const w = await render(recipe, false, "", true);
+    await amounts(w)[0]!.setValue("1/0");
+    // Knopf ist ohne Änderung gesperrt, Strg+S ruft saveRecipe direkt
+    await (
+      w.vm as unknown as { saveRecipe: () => Promise<boolean> }
+    ).saveRecipe();
+    await flushPromises();
+    expect(toast).not.toHaveBeenCalledWith("Unverändert.", "success");
+    expect(toast).toHaveBeenCalledWith(
+      "Menge in Zeile 1 korrigieren.",
+      "warning",
+    );
+  });
+
+  it("mit Abschnitten: Zeile im Abschnitt und dessen Name", async () => {
+    const w = await render(
+      {
+        ...recipe,
+        sections: [{ section: "Teig" }, { section: "Füllung" }],
+        ingredients: [
+          {
+            name: "Mehl",
+            amounts: [{ amount: 200, unit: "g" }],
+            section: "Teig",
+          },
+          {
+            name: "Quark",
+            amounts: [{ amount: 250, unit: "g" }],
+            section: "Füllung",
+          },
+        ],
+      },
+      false,
+      "",
+      true,
+    );
+    await edit(w);
+    await amounts(w)[1]!.setValue("viel");
+    await saveButton(w).trigger("click");
+    await flushPromises();
+    expect(toast).toHaveBeenCalledWith(
+      "Menge in Zeile 1 („Füllung“) korrigieren.",
+      "warning",
+    );
+  });
+
+  it("Ergibt rot: kein Speichern, Hinweis, Fokus", async () => {
+    const w = await render(recipe, false, "", true);
+    await edit(w);
+    const yields = w.find(".yields-value");
+    await yields.setValue("x");
+    await saveButton(w).trigger("click");
+    await flushPromises();
+    expect(store.setRecipe).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith(
+      "Menge bei „Ergibt“ korrigieren.",
+      "warning",
+    );
+    expect(document.activeElement).toBe(yields.element);
+  });
+
+  it("Verlassen-Sheet „Speichern“: bleibt im Editor", async () => {
+    choose.mockResolvedValue("save");
+    const w = await render(recipe, false, "", true);
+    await edit(w);
+    await amounts(w)[0]!.setValue("abc");
+    expect(await leave.guard!()).toBe(false);
+    await flushPromises();
+    expect(store.setRecipe).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(amounts(w)[0]!.element);
+  });
+
+  it("nach der Korrektur speichert es den neuen Wert", async () => {
+    store.setRecipe.mockResolvedValue({ status: "saved" });
+    const w = await render(recipe, false, "", true);
+    await amounts(w)[0]!.setValue("abc");
+    await amounts(w)[0]!.setValue("1,5");
+    await saveButton(w).trigger("click");
+    await flushPromises();
+    const sent = store.setRecipe.mock.calls[0]![0] as Recipe;
+    expect(sent.ingredients[0]!.amounts[0]!.amount).toBe(1.5);
   });
 });
