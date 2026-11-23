@@ -19,7 +19,7 @@ import { extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { createMockApi } from "./mockApi.ts";
-import { scenarios } from "./scenarios.ts";
+import { scenarios } from "./scenarios/index.ts";
 import { applySeed, type BrowserSeed } from "./seed.ts";
 import type { DeviceName, Scenario, Seed, Step, Theme } from "./types.ts";
 
