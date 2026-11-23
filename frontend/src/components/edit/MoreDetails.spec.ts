@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { reactive } from "vue";
+import { nextTick, reactive } from "vue";
 import { mount, type VueWrapper } from "@vue/test-utils";
 import MoreDetails from "./MoreDetails.vue";
 import type { Recipe } from "@/types/recipe";
@@ -23,17 +23,51 @@ function setup(extra: Partial<Recipe> = {}) {
 }
 
 describe("MoreDetails: Zeiten in Minuten (U.20)", () => {
-  it("Zahlfelder mit Minuten, Eingabe als ganze Zahl, leer = null", async () => {
+  it("Minuten als Text mit Parser, leer = null", async () => {
     const { recipe, w } = setup({ bake_time: 45 });
     const bake = w.find<HTMLInputElement>("#v2-bake_time");
-    expect(bake.attributes("type")).toBe("number");
+    expect(bake.attributes("inputmode")).toBe("numeric");
     expect(bake.element.value).toBe("45");
     expect(w.find("label[for=v2-bake_time]").text()).toBe("Backzeit (Min.)");
 
     await bake.setValue("90");
     expect(recipe.bake_time).toBe(90);
+    await bake.setValue("1:30");
+    expect(recipe.bake_time).toBe(90);
+    await bake.setValue("1,5 h");
+    expect(recipe.bake_time).toBe(90);
     await bake.setValue("");
     expect(recipe.bake_time).toBeNull();
+  });
+
+  it.each(["-5", "abc", "1,5"])(
+    "„%s“: rot mit Hinweis, Modell bleibt",
+    async (text) => {
+      const { recipe, w } = setup({ bake_time: 45 });
+      const bake = w.find("#v2-bake_time");
+      await bake.setValue(text);
+      expect(recipe.bake_time).toBe(45);
+      expect(bake.classes()).toContain("is-invalid");
+      expect(bake.attributes("aria-invalid")).toBe("true");
+      expect(w.find("#v2-bake_time-hint").text()).toBe(
+        "Minuten als Zahl, z. B. 90 oder 1:30",
+      );
+      expect(bake.attributes("aria-describedby")).toBe("v2-bake_time-hint");
+
+      await bake.setValue("50");
+      expect(recipe.bake_time).toBe(50);
+      expect(bake.attributes("aria-invalid")).toBeUndefined();
+    },
+  );
+
+  it("Änderung von außen (Rückgängig) setzt Feld und Fehler zurück", async () => {
+    const { recipe, w } = setup({ cook_time: 20 });
+    const cook = w.find<HTMLInputElement>("#v2-cook_time");
+    await cook.setValue("x");
+    recipe.cook_time = 30;
+    await nextTick();
+    expect(cook.element.value).toBe("30");
+    expect(cook.attributes("aria-invalid")).toBeUndefined();
   });
 
   it("ab 60 Minuten zeigt ein Hinweis Stunden und Minuten", async () => {

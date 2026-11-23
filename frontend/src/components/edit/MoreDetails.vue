@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, reactive, watch } from "vue";
 import type { Recipe } from "@/types/recipe";
-import { TIME_FIELDS, type TimeField } from "@/js/recipeTime";
+import { TIME_FIELDS, parseMinutes, type TimeField } from "@/js/recipeTime";
 import { formatRecipeTime } from "@/js/formatRecipeTime";
 
 /**
@@ -33,20 +33,59 @@ const TIMES = [
   { key: "total_time", label: TIME_FIELDS.total_time, placeholder: "90" },
 ] as const;
 
-/** Leer → `null`; sonst ganze, nicht negative Minuten (Rest ignoriert). */
-function setTime(key: TimeField, event: Event) {
-  const input = event.target as HTMLInputElement;
-  const value = input.valueAsNumber;
-  props.recipe[key] =
-    input.value === "" || !Number.isFinite(value) || value < 0
-      ? null
-      : Math.round(value);
+const TIME_INPUT_HINT = "Minuten als Zahl, z. B. 90 oder 1:30";
+
+const asText = (minutes: number | null | undefined) =>
+  typeof minutes === "number" ? String(minutes) : "";
+
+/**
+ * Zeitfelder als Text wie die Mengenfelder (U.6): `parseMinutes` liest „90“,
+ * „1:30“, „1,5 h“; leer heißt `null`. Unlesbares (auch negativ) wird rot
+ * markiert und nicht übernommen, der Text bleibt bis zur Korrektur; solange
+ * sperrt `Edit.vue` das Speichern (`findInvalidQuantity`, Fokus aufs Feld).
+ */
+const texts = reactive(
+  Object.fromEntries(
+    TIMES.map((t) => [t.key, asText(props.recipe[t.key])]),
+  ) as Record<TimeField, string>,
+);
+const errors = reactive(
+  Object.fromEntries(TIMES.map((t) => [t.key, ""])) as Record<
+    TimeField,
+    string
+  >,
+);
+
+// Von außen geändert (Rückgängig, Verwerfen, Entwurf): Feld zieht nach,
+// sofern es nicht schon denselben Wert zeigt
+for (const { key } of TIMES) {
+  watch(
+    () => props.recipe[key],
+    (value) => {
+      if (parseMinutes(texts[key]) !== (value ?? null)) {
+        texts[key] = asText(value);
+        errors[key] = "";
+      }
+    },
+  );
+}
+
+function onTimeInput(key: TimeField, event: Event) {
+  const text = (event.target as HTMLInputElement).value;
+  texts[key] = text;
+  const minutes = text.trim() ? parseMinutes(text) : null;
+  if (text.trim() && minutes === null) {
+    errors[key] = TIME_INPUT_HINT;
+    return;
+  }
+  errors[key] = "";
+  if (minutes !== (props.recipe[key] ?? null)) props.recipe[key] = minutes;
 }
 
 /** „= 1 Std. 30 Min.“ unter dem Feld, nur ab einer Stunde */
 function timeHint(key: TimeField): string {
   const minutes = props.recipe[key];
-  return typeof minutes === "number" && minutes >= 60
+  return !errors[key] && typeof minutes === "number" && minutes >= 60
     ? `= ${formatRecipeTime(minutes)}`
     : "";
 }
@@ -86,17 +125,32 @@ function timeHint(key: TimeField): string {
         >
         <input
           :id="`v2-${t.key}`"
-          :value="recipe[t.key] ?? ''"
-          type="number"
+          :value="texts[t.key]"
+          type="text"
           inputmode="numeric"
-          min="0"
-          step="1"
+          autocomplete="off"
           class="form-control"
+          :class="{ 'is-invalid': errors[t.key] }"
           :placeholder="t.placeholder"
-          :aria-describedby="timeHint(t.key) ? `v2-${t.key}-hint` : undefined"
-          @input="setTime(t.key, $event)"
+          :aria-invalid="errors[t.key] ? 'true' : undefined"
+          :data-invalid-message="`${t.label} korrigieren (${TIME_INPUT_HINT}).`"
+          :aria-describedby="
+            errors[t.key] || timeHint(t.key) ? `v2-${t.key}-hint` : undefined
+          "
+          @input="onTimeInput(t.key, $event)"
         />
-        <div v-if="timeHint(t.key)" :id="`v2-${t.key}-hint`" class="form-text">
+        <div
+          v-if="errors[t.key]"
+          :id="`v2-${t.key}-hint`"
+          class="invalid-feedback d-block"
+        >
+          {{ errors[t.key] }}
+        </div>
+        <div
+          v-else-if="timeHint(t.key)"
+          :id="`v2-${t.key}-hint`"
+          class="form-text"
+        >
           {{ timeHint(t.key) }}
         </div>
       </div>
