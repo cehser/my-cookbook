@@ -1,6 +1,6 @@
 # Bericht U.11: Gemeinsame Dialog- und Sheet-Komponente, Bestätigung statt `confirm()`
 
-> Branch `U.11-dialog-und-sheet` · Basis `12debaf` (HEAD-Start `5c158de`, nur `docs(roadmap)` dazwischen) · Stand `3a4b935` + Bericht · 2026-11-23 · Dauer: 14:25 – 14:47 (22 min, davon Warten an Checkpoints 0 min) · Status: fertig
+> Branch `U.11-dialog-und-sheet` · Basis `12debaf` (HEAD-Start `5c158de`, nur `docs(roadmap)` dazwischen) · Stand `fc78c61` + Bericht · 2026-11-23 · Dauer: 14:25 – 14:47 und Nacharbeit 1 14:50 – 15:02 (34 min, davon Warten an Checkpoints 0 min) · Status: fertig
 
 ## Ergebnis
 Overlays laufen über eine Komponente `AppSheet`: Sheet von unten unter 768 px, zentrierter Dialog ab Tablet. Fokus geht hinein und zurück, dazu Fokusfalle, Escape, Backdrop, Wischen nach unten am Griff, Scroll-Sperre und Safe-Area. Info-Overlay, Zutaten-Sheet und Teilen nutzen sie; das ⋮-Menü ist ein `AppMenu` mit `role="menu"` und Tastaturbedienung. Alle `window.confirm`-Rückfragen laufen über `useConfirm()` (Promise, Action-Sheet mit Verben, Gefahr rot); `choose()` trägt das Verlassen-Sheet aus U.5 ohne neue Komponente. ESLint verbietet `window.confirm` künftig.
@@ -15,9 +15,11 @@ Overlays laufen über eine Komponente `AppSheet`: Sheet von unten unter 768 px, 
 - `1a09d23` docs(frontend): Screenshots für Rückfrage, Zutaten-Sheet und Teilen
 - `0efe2cf` build(frontend): window.confirm per ESLint verbieten
 - `3a4b935` docs(frontend): Overlays und Rückfragen in Rule und Guidelines
+- `8e38381` docs(roadmap): Bericht U.11
+- Nacharbeit 1: `23a879d`, `0648ec1`, `0d46d57`, `fc78c61` (siehe unten)
 
 ## Verifikation
-- `npm run lint:check` → 0 Fehler; `npm run typecheck` → grün; `npm test` → 43 Dateien, 436 Tests grün (4,8–5,0 s); `npm run build` → grün (984 ms). Gesamt 37 s.
+- `npm run lint:check` → 0 Fehler; `npm run typecheck` → grün; `npm test` → 43 Dateien, 439 Tests grün (4,9 s); `npm run build` → grün (917 ms). Gesamt 37 s (nach Nacharbeit 1 wiederholt).
 - ESLint-Gegenprobe: Eine Probedatei mit `confirm("a")` und `window.confirm("b")` ergibt 2 Fehler (danach gelöscht).
 - Abnahme-Grep: `git grep -n "confirm(" frontend/src` trifft außer `useUnsavedGuard.ts` und `useConfirm.ts` auch die Aufrufe `await confirm({…})` an den sechs Stellen. Das ist die vom Auftrag vorgegebene Composable-Funktion, kein `window.confirm`. `git grep -n "window.confirm" frontend/src` trifft nur noch `useUnsavedGuard.ts`.
 - Sichtprüfung: Screenshots per `npm run shots` (iPhone hell/dunkel), geprüft: Rückfrage hell, Zutaten-Sheet dunkel, Teilen hell:
@@ -27,7 +29,7 @@ Overlays laufen über eine Komponente `AppSheet`: Sheet von unten unter 768 px, 
 - KI-Import-Dialog (`BModal` in `HomeView`): Code unverändert, `HomeView.spec.ts` und `AIRecipeImport.spec.ts` grün. Nicht im Browser bedient.
 - Wischen und iOS-Verhalten (Tastatur, Safe-Area, Scroll-Sperre in der PWA) sind nicht am Gerät geprüft. Die Wischschwelle ist als reine Funktion getestet.
 - Prüfzeit: ~1 min; größter Posten: Build und Screenshots
-- Tests: +29 / −0 (AppSheet 9, overlay 7, useConfirm/AppActionSheet 8, RecipeDisplay +2, Recipe +3; AdminRecipes umgestellt). Suite vorher nicht gesondert gemessen, nachher 4,8 s; langsamste: `useToast > zeigt die Meldung an und blendet sie nach 5 s aus` 0,48 s (Bestand)
+- Tests: +32 / −0 (AppSheet 9, overlay 7, useConfirm/AppActionSheet 11, RecipeDisplay +2, Recipe +3; AdminRecipes umgestellt). Suite vorher nicht gesondert gemessen, nachher 4,8 s; langsamste: `useToast > zeigt die Meldung an und blendet sie nach 5 s aus` 0,48 s (Bestand)
 - Prüfskripte: Szenarien wiederholbar in `frontend/scripts/shots/scenarios.ts`
 
 ## Struktur und Doku
@@ -42,7 +44,11 @@ Overlays laufen über eine Komponente `AppSheet`: Sheet von unten unter 768 px, 
 - keine
 
 ## Nacharbeit
-- keine
+- Runde 1, Befund 1: Eine offene Rückfrage überlebte einen Routenwechsel, und Bestätigen führte den Handler der verlassenen Seite aus. → `23a879d`: `AppConfirmHost` löst bei jeder Navigation (`router.beforeEach`, läuft nach den Leave-Guards) alle offenen und wartenden Rückfragen mit `null`/`false` auf. Tests: offene und wartende Rückfrage, dann Routenwechsel → `false`/`null`, Sheet zu, Handler löscht nicht, Scroll-Sperre frei; danach funktionieren neue Rückfragen. Gegenprobe: Ohne den Hook wird der Test rot.
+- Runde 1, Befund 2: Ein Doppeltipp reihte zwei Rückfragen ein. → `0648ec1`: Je `useConfirm()`-Instanz (Aufrufer) ist höchstens eine Rückfrage offen; ein weiterer Aufruf liefert sofort `false`/`null` und reiht nichts ein. Das sichert alle Aufrufstellen auf einmal, nicht nur `RecipeCard`. Test im Muster der Karte: zwei Tipps, einmal Bestätigen → genau ein Löschen. Der bisherige Test „zwei Aufrufe nacheinander“ nutzt jetzt zwei Aufrufer.
+- `0d46d57`: Rule um Routenwechsel und Doppeltipp ergänzt.
+- `fc78c61`: `App.spec.ts` stubbt `AppConfirmHost`, weil der `vue-router`-Mock dort `routerKey` nicht kennt. **Hinweis für Bisect:** Zwischen `23a879d` und `fc78c61` ist `App.spec.ts` rot.
+- Nicht in dieser Runde (laut Master): Test „Abmelden“ in `ProfileView.spec.ts`, folgt nach dem Merge von U.8.
 
 ## Abweichungen vom Auftrag
 - **Abmelden ohne eigenen Spec-Fall:** U.8 legt `frontend/src/views/ProfileView.spec.ts` neu an. Ein zweites Anlegen hier gäbe einen Add/Add-Konflikt. Belegt ist die Ersetzung über `Recipe.spec.ts` (Abbrechen löscht nicht, Bestätigen löscht) und `AdminRecipes.spec.ts`. Für `handleLogout` siehe Folgepunkt.
@@ -71,4 +77,4 @@ Overlays laufen über eine Komponente `AppSheet`: Sheet von unten unter 768 px, 
 - `U.11` fertig
 
 ## Vorschlag Roadmap-Zeilen
-`- [x] U.11 Gemeinsame Dialog- und Sheet-Komponente (X-04), Bestätigung statt confirm() (X-08) · 2026-11-23 · <sha>`
+`- [x] U.11 Gemeinsame Dialog- und Sheet-Komponente (X-04), Bestätigung statt confirm() (X-08) · 2026-11-23 · fc78c61`
