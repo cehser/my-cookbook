@@ -501,7 +501,7 @@ U.14 nennt „Tag-Bedienung in der Übersicht touch-tauglich (Abgleich PO)“. M
 
 ## 7. Entscheidungen
 
-**Entschieden 2026-11-23 (PO):** D1 ja · D2 **B** · D3 ja/ja · D4 ja · D5 **A** · D6 ja · D7 ja · D8 ja · D9 ja · D10 ja · D11 ja, **Rückgängig-Toast** · D12 ja · D13 ja · D14 ja: ein Editor, nach Bereichen geschnitten als U.5 (Rahmen und Kopf), U.6 (Zeilen), U.19 (Abschnitte); U.11 ist erledigt · D15 **vorne**. Verknüpft: **R-13 Schrittnummern je Abschnitt** (wie heute in der Ansicht; Editor und PDF gleich). **R-08 Zeiten als Minuten speichern**, Anzeige ab 60 Min. als Stunden und Minuten („1 Std. 30 Min.“), eigener Punkt U.20 (umgesetzt mit U.20: Migration 008, Zahlfelder in Minuten im Editor; die optionale Eingabe „1:30“/„1,5 h“ entfällt, weil Zahlfelder keinen Text annehmen).
+**Entschieden 2026-11-23 (PO):** D1 ja · D2 **B** · D3 ja/ja · D4 ja · D5 **A** · D6 ja · D7 ja · D8 ja · D9 ja · D10 ja · D11 ja, **Rückgängig-Toast** · D12 ja · D13 ja · D14 ja: ein Editor, nach Bereichen geschnitten als U.5 (Rahmen und Kopf), U.6 (Zeilen), U.19 (Abschnitte); U.11 ist erledigt · D15 **vorne**. Verknüpft: **R-13 Schrittnummern je Abschnitt** (wie heute in der Ansicht; Editor und PDF gleich). **R-08 Zeiten als Minuten speichern**, Anzeige ab 60 Min. als Stunden und Minuten („1 Std. 30 Min.“), eigener Punkt U.20 (umgesetzt mit U.20: Migration 008, Minutenfelder im Editor mit Parser für „90“, „1:30“, „1,5 h“; Unlesbares rot, Speichern gesperrt wie bei den Mengen).
 
 | # | Frage | Empfehlung |
 |---|---|---|
