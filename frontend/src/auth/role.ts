@@ -40,6 +40,18 @@ export function readStoredRole(sub: string | null): string | null {
   }
 }
 
+/**
+ * Rolle für `sub` speichern, ohne `/me` (z. B. nach eigener Rollenänderung in
+ * der Verwaltung, deren `PUT` der Server bestätigt hat).
+ */
+export function storeRole(sub: string, role: string): void {
+  try {
+    localStorage.setItem(ROLE_KEY, JSON.stringify({ sub, role }));
+  } catch {
+    // quota/gesperrt: Rolle gilt nur für diesen Aufruf
+  }
+}
+
 /** Beim Logout: gespeicherte Rolle verwerfen. */
 export function clearStoredRole(): void {
   refreshed = false;

@@ -210,7 +210,7 @@ Das Backend stellt eine REST-API unter `/api` bereit:
 | User | `GET /v1/me`, `GET/PUT /v1/me/settings` | Angemeldet (auch `pending`) |
 | Admin | `GET /v1/admin/users`, `PUT /v1/admin/users/{id}/role` | Admin |
 | | `GET/PUT /v1/admin/settings`, `GET /v1/admin/shares`, `DELETE /v1/admin/shares/{id}` | Admin |
-| | `POST /v1/admin/migrate-images`, `/cleanup-images`, `/strip-image-ids` (Wartung) | Admin |
+| | `GET /v1/admin/external-images` (Anzahl verlinkter Bilder), `POST /v1/admin/migrate-images`, `/cleanup-images`, `/strip-image-ids` (Wartung) | Admin |
 | | `GET /v1/admin/export` (Gesamtexport als ZIP) | Admin |
 | | `POST /v1/admin/ai/test` (KI-Modelle prüfen) | Admin |
 

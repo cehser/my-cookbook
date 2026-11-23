@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import delete, select
+from pydantic import BaseModel
+from sqlalchemy import Select, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import require_admin
@@ -22,6 +23,35 @@ router = APIRouter(prefix="/v1/admin", tags=["images"])
 # ---------------------------------------------------------------------------
 
 
+def _external_image_filter(stmt: Select) -> Select:
+    """Rezepte mit externer Bild-URL (``http…``) und ohne gespeichertes Foto.
+
+    Vorlagen zählen nicht als Bild. Gemeinsam für Zählung und Migration.
+    """
+    return stmt.where(
+        Recipe.data["imageurl"].astext.like("http%"),
+        ~Recipe.id.in_(
+            select(RecipeImage.recipe_id).where(RecipeImage.kind == IMAGE_KIND_PHOTO).distinct()
+        ),
+    )
+
+
+class ExternalImageCount(BaseModel):
+    """Anzahl der Rezepte, deren Bild nur verlinkt ist (Kandidaten für ``migrate-images``)."""
+
+    count: int
+
+
+@router.get("/external-images", response_model=ExternalImageCount)
+async def count_external_images(
+    db: AsyncSession = Depends(get_db),
+    _user: AppUser = Depends(require_admin),
+) -> ExternalImageCount:
+    """Zählt Rezepte mit externer Bild-URL ohne gespeichertes Foto (nur lesend)."""
+    count = await db.scalar(_external_image_filter(select(func.count()).select_from(Recipe)))
+    return ExternalImageCount(count=count or 0)
+
+
 @router.post("/migrate-images")
 async def migrate_image_urls(
     db: AsyncSession = Depends(get_db),
@@ -31,16 +61,7 @@ async def migrate_image_urls(
 
     Skips recipes that already have at least one stored photo (Vorlagen zählen nicht).
     """
-    result = await db.execute(
-        select(Recipe).where(
-            Recipe.data["imageurl"].astext.isnot(None),
-            Recipe.data["imageurl"].astext != "",
-            Recipe.data["imageurl"].astext != "null",
-            ~Recipe.id.in_(
-                select(RecipeImage.recipe_id).where(RecipeImage.kind == IMAGE_KIND_PHOTO).distinct()
-            ),
-        )
-    )
+    result = await db.execute(_external_image_filter(select(Recipe)))
     recipes = result.scalars().all()
 
     migrated = 0

@@ -109,7 +109,7 @@ describe("ProfileView", () => {
     expect(link.text()).toContain("Nutzer, KI, Freigaben, Wartung");
     expect(link.find(".pending-badge").text()).toBe("2");
     await link.trigger("click");
-    expect(push).toHaveBeenCalledWith("/administration");
+    expect(push).toHaveBeenCalledWith("/administration#nutzer");
     w.unmount();
   });
 

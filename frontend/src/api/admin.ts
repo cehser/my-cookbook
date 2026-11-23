@@ -68,7 +68,18 @@ export const adminApi = {
 
   revokeShare: (shareId: string) => api.delete(`/admin/shares/${shareId}`),
 
+  /** Anzahl der Rezepte, deren Bild nur verlinkt ist (Kandidaten für `migrateImages`). */
+  countExternalImages: () =>
+    api.get<{ count: number }>("/admin/external-images"),
+
   // Long-running maintenance jobs: no client timeout
+  migrateImages: () =>
+    api.post<{ total_candidates: number; migrated: number; failed: number }>(
+      "/admin/migrate-images",
+      undefined,
+      { timeoutMs: 0 },
+    ),
+
   cleanupImages: () =>
     api.post<{ checked: number; removed: number; remaining: number }>(
       "/admin/cleanup-images",

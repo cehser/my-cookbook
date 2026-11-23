@@ -1,58 +1,92 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { onMounted, ref } from "vue";
 import { adminApi } from "@/api/admin";
-import { useToast } from "@/composables/useToast";
+import { useConfirm } from "@/composables/useConfirm";
 import { useRecipeStore } from "@/store/recipeStore";
 
-// Zwei Wurzelknoten ohne Hülle: Die Knöpfe stehen in der Knopfleiste der
-// Rezeptverwaltung (Slot `actions`) wie bisher in einer Reihe.
+// Jede Aktion fragt vorher nach und zeigt ihr Ergebnis am Eintrag (Konzept 4).
 
 const store = useRecipeStore();
-const { toast } = useToast();
+const { confirm } = useConfirm();
 
+/** Rezepte mit nur verlinktem Bild; `null` = unbekannt (Laden gescheitert). */
+const externalCount = ref<number | null>(null);
+const countLoading = ref(true);
+
+const migrateRunning = ref(false);
+const migrateResult = ref<string | null>(null);
 const cleanupRunning = ref(false);
+const cleanupResult = ref<string | null>(null);
+
+onMounted(loadCount);
+
+async function loadCount() {
+  countLoading.value = true;
+  try {
+    externalCount.value = (await adminApi.countExternalImages()).count;
+  } catch {
+    externalCount.value = null;
+  } finally {
+    countLoading.value = false;
+  }
+}
+
+function errorText(e: unknown) {
+  return (e as Error).message || "Fehler";
+}
 
 async function migrateImages() {
+  const n = externalCount.value ?? 0;
+  const ok = await confirm({
+    title: `Bilder von ${n} ${n === 1 ? "Rezept" : "Rezepten"} übernehmen?`,
+    text: "Lädt jedes verlinkte Bild herunter und speichert es am Rezept. Kann einige Minuten dauern; nicht erreichbare Bilder bleiben verlinkt.",
+    confirmLabel: "Übernehmen",
+    cancelLabel: "Abbrechen",
+  });
+  if (!ok) return;
+  migrateRunning.value = true;
+  migrateResult.value = null;
   try {
-    const { api } = await import("@/api/client");
-    // Long-running migration: no client timeout
-    const result = await api.post<{ migrated: number; failed: number }>(
-      "/admin/migrate-images",
-      undefined,
-      { timeoutMs: 0 },
-    );
-    toast(
-      `Migration: ${result.migrated} Bilder gespeichert, ${result.failed} fehlgeschlagen.`,
-      result.failed > 0 ? "warning" : "success",
-    );
-    store.loadRecipesFromApi();
+    const r = await adminApi.migrateImages();
+    migrateResult.value =
+      `${r.migrated} übernommen` +
+      (r.failed ? `, ${r.failed} nicht erreichbar.` : ".");
+    void store.loadRecipesFromApi();
   } catch (e) {
-    toast("Migration fehlgeschlagen: " + (e as Error).message, "danger");
+    migrateResult.value = "Fehlgeschlagen: " + errorText(e);
+  } finally {
+    migrateRunning.value = false;
+    await loadCount();
   }
 }
 
 async function cleanupImages() {
+  const ok = await confirm({
+    title: "Verwaiste Bilder bereinigen?",
+    text: "Entfernt Bild-Einträge, deren Dateien fehlen, und veraltete Bild-Verweise in Rezepten. Das lässt sich nicht rückgängig machen.",
+    confirmLabel: "Bereinigen",
+    cancelLabel: "Abbrechen",
+    danger: true,
+  });
+  if (!ok) return;
   cleanupRunning.value = true;
+  cleanupResult.value = null;
   try {
-    const result = await adminApi.cleanupImages();
+    const removed = await adminApi.cleanupImages();
     const stripped = await adminApi.stripImageIds();
-    const messages: string[] = [];
-    if (result.removed > 0) {
-      messages.push(`${result.removed} verwaiste Bild-Einträge entfernt`);
+    const parts: string[] = [];
+    if (removed.removed > 0) {
+      parts.push(`${removed.removed} verwaiste Bild-Einträge entfernt`);
     }
     if (stripped.cleaned > 0) {
-      messages.push(
-        `${stripped.cleaned} Rezepte mit veralteter Image-ID bereinigt`,
-      );
+      parts.push(`${stripped.cleaned} Rezepte mit veraltetem Bild-Verweis`);
     }
-    if (messages.length === 0) {
-      toast("Keine Probleme gefunden.", "success");
-    } else {
-      toast(messages.join(". ") + ".", "success");
-      store.loadRecipesFromApi();
-    }
+    cleanupResult.value = parts.length
+      ? parts.join(", ") + "."
+      : "Nichts zu bereinigen.";
+    if (parts.length) void store.loadRecipesFromApi();
   } catch (e) {
-    toast("Bereinigung fehlgeschlagen: " + (e as Error).message, "danger");
+    cleanupResult.value = "Fehlgeschlagen: " + errorText(e);
   } finally {
     cleanupRunning.value = false;
   }
@@ -60,10 +94,78 @@ async function cleanupImages() {
 </script>
 
 <template>
-  <BButton class="btn m-2" @click="migrateImages"
-    ><i class="bi bi-images"></i><br />Bild-URLs migrieren</BButton
-  >
-  <BButton class="btn m-2" :disabled="cleanupRunning" @click="cleanupImages"
-    ><i class="bi bi-trash3"></i><br />Verwaiste Bilder bereinigen</BButton
-  >
+  <ul class="admin-card admin-list">
+    <li class="admin-row admin-row-stack">
+      <div class="admin-row-main">
+        <div class="admin-row-title">Verlinkte Bilder</div>
+        <div class="admin-row-sub" data-testid="external-count">
+          <template v-if="countLoading">Zähle …</template>
+          <template v-else-if="externalCount === null"
+            >Anzahl nicht verfügbar.</template
+          >
+          <template v-else-if="externalCount === 0"
+            >Alle Bilder liegen auf dem Server.</template
+          >
+          <template v-else
+            >{{ externalCount }}
+            {{ externalCount === 1 ? "Rezept zeigt" : "Rezepte zeigen" }}
+            ein Bild nur per Link.</template
+          >
+        </div>
+        <div
+          v-if="migrateResult"
+          class="admin-result"
+          role="status"
+          data-testid="migrate-result"
+        >
+          {{ migrateResult }}
+        </div>
+      </div>
+      <button
+        v-if="externalCount"
+        type="button"
+        class="admin-btn"
+        :disabled="migrateRunning"
+        @click="migrateImages"
+      >
+        <span
+          v-if="migrateRunning"
+          class="spinner-border spinner-border-sm"
+          aria-hidden="true"
+        ></span>
+        <i v-else class="bi bi-images" aria-hidden="true"></i>
+        Bilder übernehmen
+      </button>
+    </li>
+    <li class="admin-row admin-row-stack">
+      <div class="admin-row-main">
+        <div class="admin-row-title">Verwaiste Bilder bereinigen</div>
+        <div class="admin-row-sub">
+          Entfernt Bild-Einträge ohne Datei und veraltete Verweise.
+        </div>
+        <div
+          v-if="cleanupResult"
+          class="admin-result"
+          role="status"
+          data-testid="cleanup-result"
+        >
+          {{ cleanupResult }}
+        </div>
+      </div>
+      <button
+        type="button"
+        class="admin-btn admin-btn-danger"
+        :disabled="cleanupRunning"
+        @click="cleanupImages"
+      >
+        <span
+          v-if="cleanupRunning"
+          class="spinner-border spinner-border-sm"
+          aria-hidden="true"
+        ></span>
+        <i v-else class="bi bi-trash3" aria-hidden="true"></i>
+        Bereinigen
+      </button>
+    </li>
+  </ul>
 </template>

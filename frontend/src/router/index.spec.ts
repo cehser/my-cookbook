@@ -13,7 +13,8 @@ vi.mock("@/js/reload", () => ({ reloadOnce }));
 vi.mock("@/views/HomeView.vue", () => ({ default: { template: "<div />" } }));
 vi.mock("@/auth/guards", () => ({
   requireAuth: () => true,
-  requireRole: () => () => true,
+  // Rollen am Guard ablesbar (Route „Verwaltung“ nur admin)
+  requireRole: (...roles: string[]) => Object.assign(() => true, { roles }),
 }));
 vi.mock("@/auth/session", () => ({ setLoginTargetResolver: vi.fn() }));
 
@@ -105,5 +106,15 @@ describe("Chunk-Fehler-Handler", () => {
     });
     await navigate("/search");
     expect(reloadOnce.mock.calls.length).toBe(before);
+  });
+});
+
+describe("Verwaltung", () => {
+  it("nur für admin (Guard unverändert)", () => {
+    const route = router.getRoutes().find((r) => r.name === "Administration");
+    expect(route?.path).toBe("/administration");
+    expect(
+      (route?.beforeEnter as unknown as { roles: string[] }).roles,
+    ).toEqual(["admin"]);
   });
 });

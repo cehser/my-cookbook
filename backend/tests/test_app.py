@@ -41,6 +41,7 @@ README_ROUTES = {
     ("PUT", "/v1/admin/settings"),
     ("GET", "/v1/admin/shares"),
     ("DELETE", "/v1/admin/shares/{share_id}"),
+    ("GET", "/v1/admin/external-images"),
     ("POST", "/v1/admin/migrate-images"),
     ("POST", "/v1/admin/cleanup-images"),
     ("POST", "/v1/admin/strip-image-ids"),

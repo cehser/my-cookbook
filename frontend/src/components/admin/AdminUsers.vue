@@ -1,22 +1,23 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from "vue";
 import { adminApi, type AdminUser } from "@/api/admin";
+import { roleLabel, sameUser, storeRole } from "@/auth/role";
+import { writeSettings } from "@/js/offlineCache";
+import { useConfirm } from "@/composables/useConfirm";
 import { useToast } from "@/composables/useToast";
-import { formatDateTime } from "@/js/formatDate";
+import { useRecipeStore } from "@/store/recipeStore";
+import { formatDate } from "@/js/formatDate";
 
-interface UserEntry {
-  oidc_sub: string;
-  display_name: string;
-  given_name?: string;
-  family_name?: string;
-  email?: string;
-  role: string;
-  created_at: string;
-  last_login?: string;
-  saving: boolean;
-}
+type UserEntry = AdminUser & { saving: boolean };
 
+/** Rangfolge für „Herabstufen“: niedriger Index = weniger Rechte. */
+const ROLE_ORDER = ["pending", "readonly", "editor", "admin"] as const;
+/** Rollen zum Freischalten (ohne `pending`). */
+const GRANT_ROLES = ["readonly", "editor", "admin"] as const;
+
+const store = useRecipeStore();
 const { toast } = useToast();
+const { confirm } = useConfirm();
 
 const users = ref<UserEntry[]>([]);
 const usersLoading = ref(false);
@@ -25,6 +26,7 @@ const usersError = ref<string | null>(null);
 const pendingUsers = computed(() =>
   users.value.filter((u) => u.role === "pending"),
 );
+const members = computed(() => users.value.filter((u) => u.role !== "pending"));
 
 onMounted(loadUsers);
 
@@ -32,97 +34,169 @@ async function loadUsers() {
   usersLoading.value = true;
   usersError.value = null;
   try {
-    users.value = (await adminApi.listUsers()).map(
-      (u: AdminUser) => ({ ...u, saving: false }) as UserEntry,
-    );
+    users.value = (await adminApi.listUsers()).map((u) => ({
+      ...u,
+      saving: false,
+    }));
   } catch {
-    usersError.value = "Benutzer konnten nicht geladen werden.";
+    usersError.value = "Nutzer konnten nicht geladen werden.";
   } finally {
     usersLoading.value = false;
   }
 }
 
-async function changeRole(user: UserEntry, newRole: string) {
+function fullName(u: AdminUser): string {
+  return (
+    [u.given_name, u.family_name].filter(Boolean).join(" ") || u.display_name
+  );
+}
+
+function isSelf(u: AdminUser): boolean {
+  return sameUser(u.oidc_sub, store.userSub);
+}
+
+function isDowngrade(from: string, to: string): boolean {
+  return (
+    ROLE_ORDER.indexOf(to as (typeof ROLE_ORDER)[number]) <
+    ROLE_ORDER.indexOf(from as (typeof ROLE_ORDER)[number])
+  );
+}
+
+/** Rückfrage bei Herabstufung und beim eigenen Konto; sonst sofort. */
+async function confirmChange(user: UserEntry, newRole: string) {
+  const self = isSelf(user);
+  if (!self && !isDowngrade(user.role, newRole)) return true;
+  const name = fullName(user);
+  return confirm({
+    title: self
+      ? `Eigene Rolle auf „${roleLabel(newRole)}“ ändern?`
+      : `${name} auf „${roleLabel(newRole)}“ herabstufen?`,
+    text: self
+      ? "Du verlierst danach den Zugang zur Verwaltung. Zurückstufen kann dich nur ein anderer Admin."
+      : `${name} verliert Rechte, die „${roleLabel(user.role)}“ erlaubt.`,
+    confirmLabel: self ? "Rolle ändern" : "Herabstufen",
+    cancelLabel: "Abbrechen",
+    danger: true,
+  });
+}
+
+async function changeRole(user: UserEntry, newRole: string, ev?: Event) {
+  const select = ev?.target as HTMLSelectElement | undefined;
   const oldRole = user.role;
+  // Auswahl zurücksetzen (das Select hat schon den neuen Wert); das Select
+  // der Wartenden steht dann wieder auf „Freischalten als …“
+  const resetSelect = () => {
+    if (select) select.value = oldRole === "pending" ? "" : oldRole;
+  };
+  if (newRole === oldRole) return;
+  if (!(await confirmChange(user, newRole))) {
+    resetSelect();
+    return;
+  }
   user.role = newRole;
   user.saving = true;
   try {
     await adminApi.updateRole(user.oidc_sub, newRole);
-    toast(`Rolle von ${user.display_name} → ${newRole}`, "success");
   } catch (e) {
     user.role = oldRole;
+    resetSelect();
     toast(
-      "Rolle konnte nicht geändert werden: " + (e as Error).message,
+      "Rolle nicht geändert: " + ((e as Error).message || "Fehler"),
       "danger",
     );
+    return;
   } finally {
     user.saving = false;
   }
+  toast(`${fullName(user)}: ${roleLabel(newRole)}`, "success");
+  if (isSelf(user)) applyOwnRole(newRole);
+}
+
+/**
+ * Eigene Rolle nach bestätigtem `PUT` verbindlich übernehmen: Store (Oberfläche),
+ * IDB-Cache und localStorage (Guards). Kein Neuladen über `/me/settings`: Fällt
+ * das aus, käme aus dem Cache wieder die alte Rolle. Die Verwaltung verlässt
+ * die Seite selbst, sobald `store.settings.role` nicht mehr admin ist.
+ */
+function applyOwnRole(role: string) {
+  store.settings = { ...store.settings, role };
+  writeSettings(store.settings).catch(() => {
+    /* Cache nicht schreibbar: die nächste Server-Antwort gilt */
+  });
+  if (store.userSub) storeRole(store.userSub, role);
 }
 </script>
 
 <template>
-  <div class="mb-4">
-    <h4><i class="bi bi-people"></i> Benutzer</h4>
-    <div v-if="usersLoading" class="text-muted">Lade Benutzer…</div>
-    <div v-else-if="usersError" class="text-danger">{{ usersError }}</div>
-    <div v-else>
-      <div v-if="pendingUsers.length" class="alert alert-warning py-2 mb-3">
-        <i class="bi bi-exclamation-triangle"></i>
-        <strong>{{ pendingUsers.length }}</strong> Nutzer warten auf Freigabe
-      </div>
-      <table class="table table-sm table-hover align-middle">
-        <thead class="table-light">
-          <tr>
-            <th>Name</th>
-            <th>E-Mail</th>
-            <th>Rolle</th>
-            <th>Erstellt</th>
-            <th>Letzter Login</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="u in users"
-            :key="u.oidc_sub"
-            :class="{ 'table-warning': u.role === 'pending' }"
-          >
-            <td>
-              <div>
-                {{
-                  u.given_name || u.family_name
-                    ? [u.given_name, u.family_name].filter(Boolean).join(" ")
-                    : u.display_name
-                }}
+  <div>
+    <div v-if="usersLoading" class="admin-hint">Lade Nutzer…</div>
+    <div v-else-if="usersError" class="admin-error">{{ usersError }}</div>
+    <template v-else>
+      <template v-if="pendingUsers.length">
+        <h3 class="section-label">Wartet auf Freigabe</h3>
+        <ul class="admin-card admin-list admin-pending mb-3">
+          <li v-for="u in pendingUsers" :key="u.oidc_sub" class="admin-row">
+            <div class="admin-row-main">
+              <div class="admin-row-title">{{ fullName(u) }}</div>
+              <div class="admin-row-sub">
+                {{ u.email || u.display_name }} · seit
+                {{ formatDate(u.created_at) }}
               </div>
-              <small v-if="u.given_name || u.family_name" class="text-muted">{{
-                u.display_name
-              }}</small>
-            </td>
-            <td>
-              <small>{{ u.email || "—" }}</small>
-            </td>
-            <td>
-              <select
-                class="form-select form-select-sm"
-                style="width: auto; min-width: 120px"
-                :value="u.role"
-                @change="
-                  changeRole(u, ($event.target as HTMLSelectElement).value)
-                "
-                :disabled="u.saving"
+            </div>
+            <!-- Natives Select: auf dem iPhone die Systemauswahl -->
+            <select
+              class="form-select admin-select admin-select-primary"
+              :aria-label="`${fullName(u)} freischalten als`"
+              value=""
+              :disabled="u.saving"
+              @change="
+                changeRole(
+                  u,
+                  ($event.target as HTMLSelectElement).value,
+                  $event,
+                )
+              "
+            >
+              <option value="" disabled>Freischalten als …</option>
+              <option v-for="r in GRANT_ROLES" :key="r" :value="r">
+                {{ roleLabel(r) }}
+              </option>
+            </select>
+          </li>
+        </ul>
+      </template>
+
+      <h3 class="section-label">Mitglieder</h3>
+      <p v-if="!members.length" class="admin-hint">Noch keine Mitglieder.</p>
+      <ul v-else class="admin-card admin-list">
+        <li v-for="u in members" :key="u.oidc_sub" class="admin-row">
+          <div class="admin-row-main">
+            <div class="admin-row-title">
+              {{ fullName(u) }}
+              <span v-if="isSelf(u)" class="admin-row-sub">(du)</span>
+            </div>
+            <div class="admin-row-sub">
+              {{ u.email || u.display_name }}
+              <template v-if="u.last_login">
+                · zuletzt {{ formatDate(u.last_login) }}</template
               >
-                <option value="pending">⏳ Pending</option>
-                <option value="readonly">👁️ Readonly</option>
-                <option value="editor">✏️ Editor</option>
-                <option value="admin">🛡️ Admin</option>
-              </select>
-            </td>
-            <td>{{ formatDateTime(u.created_at) }}</td>
-            <td>{{ u.last_login ? formatDateTime(u.last_login) : "—" }}</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+            </div>
+          </div>
+          <select
+            class="form-select admin-select"
+            :aria-label="`Rolle von ${fullName(u)}`"
+            :value="u.role"
+            :disabled="u.saving"
+            @change="
+              changeRole(u, ($event.target as HTMLSelectElement).value, $event)
+            "
+          >
+            <option v-for="r in ROLE_ORDER" :key="r" :value="r">
+              {{ roleLabel(r) }}
+            </option>
+          </select>
+        </li>
+      </ul>
+    </template>
   </div>
 </template>

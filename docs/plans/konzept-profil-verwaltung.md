@@ -309,6 +309,13 @@ Umsetzung von E1 C und E2 B, quer über viele Ansichten; deshalb nicht in U.8.
 
 ### 6.3 U.9 Verwaltung
 
+> **Umgesetzt mit U.9** nach dem „Zuschnitt laut Roadmap“ (eine Seite mit Abschnitten Nutzer, Freigaben, Export und Import, KI-Import, Wartung; Anker, Kopfzeile mit Zurück, Sprungleiste). Abweichungen von den Skizzen in 3.2:
+> - Keine Unterseiten und kein Rollen-Detail je Nutzer: Die Rolle wählt ein natives Select direkt in der Liste (auf dem iPhone die Systemauswahl), „Freischalten als …“ ebenso. Letzter Login steht in der Zeile.
+> - Freigaben zeigen keinen Link als Text, sondern „Link kopieren“ (kopiert den Link, nicht den Token); „unbegrenzt“ für Links ohne Ablauf.
+> - „Speichern und prüfen“ sendet nur geänderte Modelle (`PUT /admin/settings` prüft nur gesendete Felder bei OpenAI); unveränderte werden nur geprüft. Ohne Schlüssel ist der Knopf gesperrt.
+> - Wartung: „Bild-URLs migrieren“ heißt „Bilder übernehmen“, mit Anzahl aus `GET /admin/external-images` (neu, nur lesend); bei 0 kein Knopf. Gezählt werden Rezepte mit `http…`-URL ohne gespeichertes Foto, derselbe Filter wie `migrate-images`. Bilder mit totem Link bleiben gezählt: Die Migration lässt die URL stehen, wenn der Download scheitert. Die Anzahl sinkt dann nicht auf 0 und der Knopf bleibt sichtbar; jeder Lauf meldet sie als „nicht erreichbar“. Entfernen oder Ersetzen solcher Links ist Sache des Bearbeiters im Rezept (E6, zweiter Teil).
+> - `AdminSettings.vue` heißt jetzt `AdminAi.vue`, `AdminRecipes.vue` heißt `AdminExportImport.vue` (Gesamtexport und YAML-Import bis 11.2).
+
 - Umfang: Übersicht und fünf Unterseiten als Kindrouten mit Kopfzeile und Zurück (V-05, V-06); Nutzer als Kartenliste mit „Freischalten als …“, Rollen-Detail, Rückfragen (V-02), Farben über Tokens (V-03); Freigaben als Karten mit Link statt Token und Max. Laufzeit (V-07); KI-Import mit „Speichern und prüfen“; Wartung mit Rückfragen (V-04); Rezeptliste und Dubletten entfernen (E5).
 - Entfällt: V-01 strukturell (W.35 bringt vorher die Rückfrage); V-04 teils (IndexedDB-„Speichern“ entfällt mit der Liste statt erst mit 11.2); V-05 „doppelte Rezeptaktionen“.
 - Neu: Kopfzeilen-Komponente für Unterseiten. Falls U.11 bis dahin eine gemeinsame Kopfzeile oder Dialoge liefert, diese nutzen.
@@ -319,6 +326,6 @@ Umsetzung von E1 C und E2 B, quer über viele Ansichten; deshalb nicht in U.8.
 ### 6.4 11.1 und 11.2
 
 - **Ort:** Verwaltung › „Export und Import“. Export (11.1) und Import (11.2, ZIP und einzelne YAML-Datei) als zwei Aktionen auf dieser Seite.
-- **11.1** (in Arbeit) setzt den Knopf in `AdminRecipes.vue`; U.9 übernimmt ihn unverändert auf die Unterseite. Kein Nachzug an 11.1 nötig.
+- **11.1** (in Arbeit) setzt den Knopf in `AdminRecipes.vue`; U.9 übernimmt ihn unverändert auf die Unterseite. Kein Nachzug an 11.1 nötig. *(Seit U.9: `AdminExportImport.vue`, Abschnitt `#export-import`.)*
 - **11.2:** Das Entfernen des IndexedDB-„Speichern“ erledigt U.9 mit der Rezeptliste; 11.2 baut nur noch den Import auf der neuen Seite. Der Einzel-Import aus der Verwaltung ersetzt den YAML-Import hinter dem Experten-Modus (E2 B).
 - **Reihenfolge:** 11.1 → U.9 → 11.2. Alle drei ändern `AdminRecipes.vue`; so baut 11.2 seine Oberfläche gleich am endgültigen Ort.

@@ -28,6 +28,7 @@ STAGE_ROUTES = [
     ("DELETE", f"/api/v1/shares/{SOME_ID}", "editor"),
     ("GET", "/api/v1/admin/users", "admin"),
     ("GET", "/api/v1/admin/export", "admin"),
+    ("GET", "/api/v1/admin/external-images", "admin"),
 ]
 
 PROTECTED_ROUTES = [("GET", "/api/v1/me")] + [(m, p) for m, p, _ in STAGE_ROUTES]

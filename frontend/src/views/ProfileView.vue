@@ -108,12 +108,12 @@ async function handleLogout() {
       </div>
       <p class="profile-hint mb-4">Gilt nur auf diesem Gerät.</p>
 
-      <!-- Verwaltung (nur admin); die Verwaltung hat noch keinen Anker
-           „Nutzer“ (kommt mit U.9), der Abschnitt steht dort oben. -->
+      <!-- Verwaltung (nur admin); springt zum Abschnitt „Nutzer“, wo die
+           Wartenden oben stehen. -->
       <button
         v-if="isAdmin"
         class="profile-link-item admin-link mb-4"
-        @click="router.push('/administration')"
+        @click="router.push('/administration#nutzer')"
       >
         <i class="bi bi-shield-lock"></i>
         <span class="admin-link-text">
