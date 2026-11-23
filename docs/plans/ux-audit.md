@@ -328,6 +328,7 @@ Sortiert nach Ansicht, dann nach Schweregrad. Code-Stellen beziehen sich auf die
 - **Beschreibung:** Löschen, Abmelden, „Alle Änderungen verwerfen?“ und das Widerrufen in der Verwaltung nutzen `window.confirm`. In der iOS-PWA zeigt der Dialog die Domain im Titel, die Knöpfe sind fest („Abbrechen / OK“), eine Gefahr-Hervorhebung fehlt.
 - **Beleg:** `Recipe.vue:105`, `RecipeCard.vue:120`, `Edit.vue` (`revertRecipe`), `ProfileView.vue` (`handleLogout`)
 - **Vorschlag:** Eine eigene Bestätigungskomponente mit klaren Verben („Löschen“ in Rot, „Behalten“), für Löschen besser ein Rückgängig-Toast. Zusammen mit X-04.
+- **Umgesetzt:** Bestätigungskomponente in U.11 (`useConfirm`). Rezepte löschen seit U.18 ohne Rückfrage mit Toast „Rezept gelöscht.“ und „Rückgängig“ (5 s); gesendet wird erst nach Ablauf, auch nach Neustart und offline.
 
 **X-09 · Stufe 1 · S: Seitenstruktur für Screenreader**
 - **Heuristik:** WCAG 1.3.1 und 2.4.6
