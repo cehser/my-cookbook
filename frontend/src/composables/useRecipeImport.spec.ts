@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ref } from "vue";
 
 const store = vi.hoisted(() => ({ appendRecipe: vi.fn() }));
 const push = vi.hoisted(() => vi.fn());
@@ -14,7 +13,7 @@ import {
   type ImportSource,
 } from "@/composables/useImportPages";
 import { useRecipeImport } from "@/composables/useRecipeImport";
-import { resetStagedRecipes, useNewRecipe } from "@/composables/useNewRecipe";
+import { consumeStaged, resetStagedRecipes } from "@/composables/useNewRecipe";
 import type { Recipe } from "@/types/recipe";
 
 const page = (text: string) => new Blob([text], { type: "image/jpeg" });
@@ -44,17 +43,7 @@ function recognized(from: ImportSource) {
 }
 
 /** Was der Editor beim Öffnen der Ziel-URL bekäme */
-function openedEditor(id: string) {
-  const current = ref<Recipe | null>(null);
-  const mode = useNewRecipe({
-    id,
-    flagged: true,
-    known: false,
-    current,
-    isLoaded: ref(false),
-  });
-  return { current, mode };
-}
+const openedEditor = (id: string) => consumeStaged(id);
 
 describe("useRecipeImport (7.1: direkt in den Editor)", () => {
   const onOpened = vi.fn();
@@ -85,19 +74,18 @@ describe("useRecipeImport (7.1: direkt in den Editor)", () => {
     expect(state.result.value).toBeNull();
     expect(state.textInput.value).toBe("");
 
-    const { current, mode } = openedEditor("lokal-1");
-    expect(mode.isNew.value).toBe(true);
-    expect(current.value?.recipe_name).toBe("Apfelkuchen");
-    expect(mode.initialSources).toEqual(blobs);
-    // Erkanntes Rezept gilt als Änderung: Ausgangsstand leer
-    expect(mode.baseline()?.recipe_name).toBe("");
+    const seed = openedEditor("lokal-1");
+    expect(seed?.recipe.recipe_name).toBe("Apfelkuchen");
+    expect(seed?.sources).toEqual(blobs);
+    // Erkanntes Rezept gilt als Änderung: Ausgangsstand im Editor leer
+    expect(seed?.changed).toBe(true);
   });
 
   it("Text-Weg: ohne Vorlage", async () => {
     twoPages(); // Seiten aus einem früheren Versuch gehören nicht dazu
     recognized("text");
     await useRecipeImport().openInEditor();
-    expect(openedEditor("lokal-1").mode.initialSources).toEqual([]);
+    expect(openedEditor("lokal-1")?.sources).toEqual([]);
   });
 
   it("ohne Ergebnis: nichts", async () => {

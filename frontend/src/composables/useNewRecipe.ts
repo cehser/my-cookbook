@@ -11,21 +11,31 @@
  * Rezept (FAB, Neuladen vor dem ersten Sichern).
  *
  * Schutz für vorhandene Rezepte: Steht die ID in der Rezeptliste, gilt das
- * Kennzeichen nicht; der Editor lädt sie wie jedes Rezept. Ohne Kennzeichen
- * bleibt eine unbekannte ID „nicht ladbar“ wie bisher.
+ * Kennzeichen nicht; kommt die Liste erst später (Kaltstart, Deep-Link),
+ * wechselt der Editor dann in den normalen Modus, solange nichts geändert
+ * ist. Angelegt wird mit `onlyNew`: Ein 409 überschreibt nie ein vorhandenes
+ * Rezept. Ohne Kennzeichen bleibt eine unbekannte ID „nicht ladbar“.
  */
 
-import { ref, type Ref } from "vue";
+import { ref, watch, type Ref } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { useRecipeStore } from "@/store/recipeStore";
+import { useToast } from "@/composables/useToast";
 import { editUrl } from "@/js/slug";
 import { generateUUID } from "@/js/uuid";
 import { normalizeForEditor } from "@/js/recipeSections";
 import { deepCopyJSON } from "@/js/deepCopy";
+import {
+  LOCAL_PENDING_TEXT,
+  appendFailedMessage,
+  appendToast,
+} from "@/js/appendFeedback";
 import type { Recipe } from "@/types/recipe";
 
 /** Query-Parameter des Modus „neu“. */
 export const NEW_QUERY = "neu";
 
-interface StagedRecipe {
+export interface StagedRecipe {
   recipe: Recipe;
   sources: Blob[];
   /**
@@ -80,49 +90,51 @@ export function stageNewRecipe(
   return newRecipeUrl(copy.recipe_uuid, copy.recipe_name);
 }
 
+/** Bereitgelegte Vorlage übernehmen (einmalig). */
+export function consumeStaged(id: string): StagedRecipe | null {
+  const seed = staged.get(id) ?? null;
+  staged.delete(id);
+  return seed;
+}
+
 /** Nur Tests: bereitgelegte Vorlagen verwerfen. */
 export function resetStagedRecipes() {
   staged.clear();
 }
 
-export interface NewRecipeMode {
-  /** Editor zeigt ein noch nie gespeichertes Rezept */
-  isNew: Ref<boolean>;
-  /** Vorlagenseiten des KI-Imports aus der bereitgelegten Vorlage */
-  initialSources: Blob[];
-  /**
-   * Ausgangsstand für „geändert“ (normalisiert): die Vorlage bzw. bei
-   * `changed` ein leeres Rezept. `null` außerhalb des Modus.
-   */
-  baseline: () => Recipe | null;
-}
-
 /**
  * Prüft das Kennzeichen und setzt im Modus „neu“ das Rezept des Editors
  * (`current`, `isLoaded`). Den Entwurf stellt `Edit.vue` danach wie gewohnt
- * über `useDraft` her.
+ * über `useDraft` her. Liefert dazu das erste Speichern (`create`) und die
+ * Texte, die sich im Modus „neu“ unterscheiden.
  */
 export function useNewRecipe({
   id,
-  flagged,
-  known,
   current,
   isLoaded,
+  hasChanges,
+  onKnown,
 }: {
   id: string;
-  /** Route trägt das Kennzeichen */
-  flagged: boolean;
-  /** ID steht in der Rezeptliste */
-  known: boolean;
   current: Ref<Recipe | null>;
   isLoaded: Ref<boolean>;
-}): NewRecipeMode {
-  const isNew = ref(flagged && !known);
+  /** Editor weicht vom Ausgangsstand ab (dann kein Wechsel in den normalen Modus) */
+  hasChanges: () => boolean;
+  /** Die ID steht nachträglich in der Liste: als vorhandenes Rezept laden */
+  onKnown: (listed: Recipe) => void;
+}) {
+  const route = useRoute();
+  const router = useRouter();
+  const store = useRecipeStore();
+  const { toast } = useToast();
+  const listed = () => store.recipes.find((r) => r.recipe_uuid === id);
+
+  const isNew = ref(route.query?.[NEW_QUERY] !== undefined && !listed());
   let initialSources: Blob[] = [];
   let base: Recipe | null = null;
+  let creating = false;
   if (isNew.value) {
-    const seed = staged.get(id);
-    staged.delete(id);
+    const seed = consumeStaged(id);
     const recipe = seed ? seed.recipe : blankRecipe(id);
     recipe.recipe_uuid = id;
     initialSources = seed?.sources ?? [];
@@ -132,9 +144,73 @@ export function useNewRecipe({
     current.value = recipe;
     isLoaded.value = true;
   }
+
+  // Liste kommt nach (Kaltstart, Deep-Link): vorhandenes Rezept nie als neu
+  // behandeln. Mit Änderungen bleibt der Modus, das Anlegen scheitert dann
+  // sicher am 409 (`onlyNew`).
+  watch(
+    () => store.recipes,
+    () => {
+      const hit = listed();
+      if (!isNew.value || creating || !hit || hasChanges()) return;
+      isNew.value = false;
+      void router.replace(editUrl(id, hit.recipe_name));
+      onKnown(hit);
+    },
+  );
+
+  /**
+   * Erstes Speichern: anlegen (`appendRecipe` mit `onlyNew`), melden, Route
+   * ohne Kennzeichen. Liefert `created`/`local` bzw. `null` bei `failed`.
+   */
+  async function create(recipe: Recipe): Promise<"created" | "local" | null> {
+    creating = true;
+    try {
+      const result = await store.appendRecipe(recipe, { onlyNew: true });
+      if (result.status === "failed") {
+        toast(appendFailedMessage(result.error), "danger");
+        return null;
+      }
+      // Ab jetzt ein normales Rezept
+      isNew.value = false;
+      void router.replace(editUrl(id, recipe.recipe_name));
+      if (result.status === "local") toast(LOCAL_PENDING_TEXT, "warning");
+      else {
+        const { message, variant } = appendToast(result, "Gespeichert.");
+        toast(message, variant);
+      }
+      return result.status;
+    } finally {
+      creating = false;
+    }
+  }
+
   return {
     isNew,
     initialSources,
-    baseline: () => (base ? deepCopyJSON(base) : null),
+    /**
+     * Ausgangsstand für „geändert“ (normalisiert): die Vorlage bzw. bei
+     * `changed` ein leeres Rezept. `null` außerhalb des Modus, auch nach dem
+     * Anlegen (dann gilt der gespeicherte Stand).
+     */
+    baseline: (): Recipe | null =>
+      isNew.value && base ? deepCopyJSON(base) : null,
+    create,
+    /** Titel des Verlassen-Sheets */
+    leaveTitle: (name?: string): string =>
+      isNew.value
+        ? name
+          ? `Neues Rezept „${name}“ speichern?`
+          : "Neues Rezept speichern?"
+        : name
+          ? `Änderungen an „${name}“ speichern?`
+          : "Änderungen speichern?",
+    /** Text der Rückfrage „Alle Änderungen verwerfen?“ */
+    revertText: (): string =>
+      isNew.value
+        ? "Das neue Rezept beginnt wieder leer."
+        : "Das Rezept springt auf den gespeicherten Stand zurück.",
+    /** Query nach dem Öffnen über einen Entwurf (`?draft=1` entfernen) */
+    queryAfterDraft: () => (isNew.value ? { [NEW_QUERY]: "1" } : {}),
   };
 }
