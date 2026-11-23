@@ -165,12 +165,8 @@ onMounted(() => {
             v-for="tag in allTags"
             :key="tag"
             type="button"
-            class="badge tag-chip"
-            :class="
-              selectedTags.includes(tag)
-                ? 'bg-primary text-white'
-                : 'bg-light text-dark border'
-            "
+            class="badge tag-badge tag-chip"
+            :class="selectedTags.includes(tag) ? 'is-selected' : ''"
             :aria-pressed="selectedTags.includes(tag)"
             @click="toggleTag(tag)"
           >

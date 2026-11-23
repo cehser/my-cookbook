@@ -208,7 +208,7 @@ async function handleLogout() {
   padding: 0 var(--space-2);
   border-radius: var(--radius-pill);
   background: var(--color-danger);
-  color: #fff;
+  color: var(--color-text-on-danger);
   font-size: var(--font-size-sm);
   font-weight: 600;
   line-height: 1.5rem;
@@ -268,7 +268,7 @@ async function handleLogout() {
 
 .theme-btn.active {
   background: var(--color-primary);
-  color: #fff;
+  color: var(--color-text-on-primary);
   border-color: var(--color-primary);
 }
 </style>

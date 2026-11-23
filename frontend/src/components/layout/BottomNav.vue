@@ -110,7 +110,7 @@ const activeTab = computed(() => {
   padding: 0 0.3rem;
   border-radius: var(--radius-pill);
   background: var(--color-danger);
-  color: #fff;
+  color: var(--color-text-on-danger);
   font-size: 0.65rem;
   font-weight: 600;
   line-height: 1.1rem;

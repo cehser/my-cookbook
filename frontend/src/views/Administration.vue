@@ -328,17 +328,8 @@ async function jump(id: string) {
   background: var(--color-primary-hover);
 }
 
-/* Dunkel ist das Primärgrün hell: dunkle Schrift statt Weiß (Kontrast) */
-html[data-bs-theme="dark"] #administration .admin-btn-primary {
-  color: var(--color-surface);
-}
-
 #administration .admin-btn-danger {
   color: var(--color-danger);
-}
-
-html[data-bs-theme="dark"] #administration .admin-btn-danger {
-  color: #ff8a7a;
 }
 
 #administration .admin-select {

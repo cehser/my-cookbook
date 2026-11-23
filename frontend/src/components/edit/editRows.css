@@ -3,7 +3,7 @@
 
 .sortable-ghost {
   opacity: 0.4;
-  background-color: #e3f2fd;
+  background-color: var(--color-sortable-ghost);
   border-radius: 4px;
 }
 

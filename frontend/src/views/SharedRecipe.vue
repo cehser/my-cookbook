@@ -82,7 +82,7 @@ onMounted(async () => {
     <nav class="shared-navbar sticky-top">
       <div class="container-fluid">
         <span class="navbar-brand">Kochbuch</span>
-        <span class="badge bg-secondary"
+        <span class="badge info-badge"
           ><i class="bi bi-share"></i> Geteiltes Rezept</span
         >
       </div>
