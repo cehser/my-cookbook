@@ -202,6 +202,12 @@ console.log('debug:', data)
 
 **ESLint:** `vue/block-order: ["error", { order: ["script", "template", "style"] }]`
 
+### 6.4 Overlays und Rückfragen
+
+Sheets und Dialoge nur über `components/common/AppSheet.vue`, Menüs über `AppMenu.vue`, Rückfragen über `useConfirm()` (Details: `.claude/rules/frontend.md`, „Overlays und Rückfragen“). Kein `window.confirm`.
+
+**ESLint:** `no-restricted-globals` / `no-restricted-properties` für `confirm`
+
 ---
 
 ## 7. Dateistruktur
