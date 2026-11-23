@@ -34,6 +34,8 @@ watch(
     destroySortable();
     if (!el || !drag) return;
     sortable = Sortable.create(el, {
+      // Gleich gesperrt anlegen: Der disabled-Watcher lief schon, als es noch kein Sortable gab
+      disabled: !!props.disabled,
       animation: 150,
       filter: "button",
       preventOnFilter: false,
