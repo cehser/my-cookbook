@@ -15,7 +15,7 @@ Create Date: 2026-11-23
 import json
 
 import sqlalchemy as sa
-from alembic import op
+from alembic import context, op
 
 from app.recipe_time import TIME_FIELDS, normalize_times
 
@@ -28,6 +28,11 @@ _FIELDS = list(TIME_FIELDS)
 
 
 def _rows_with_times() -> list[tuple[object, dict]]:
+    # Offline-Modus (``alembic upgrade --sql``): keine Daten lesbar, die Umrechnung läuft in
+    # Python. Dort nur ein Hinweis im SQL; beim Start des Backends (online) läuft sie.
+    if context.is_offline_mode():
+        op.execute("-- 008_times_as_minutes: Datenmigration nur online (Python-Parser)")
+        return []
     rows = (
         op.get_bind()
         .execute(
