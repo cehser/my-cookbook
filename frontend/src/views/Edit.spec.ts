@@ -96,15 +96,18 @@ async function render(
   over: Partial<Recipe> = {},
   loadFailed = false,
   picture = "",
+  /** Zeilen echt rendern (Fokus braucht `attachTo`) */
+  rows = false,
 ) {
   current.loadFailed = loadFailed;
   current.picture = picture;
   current.value = structuredClone({ ...ORIGINAL, ...over }) as Recipe;
   const w = mount(EditView, {
     props: { id: "r1" },
+    attachTo: rows ? document.body : undefined,
     global: {
       stubs: {
-        SectionCard: true,
+        SectionCard: !rows,
         RecipeDisplay: true,
         SourceImages: true,
         // Inhalt rendern, damit die Vorschau prüfbar ist
@@ -556,5 +559,196 @@ describe("Edit: Detail nicht ladbar", () => {
     // Verlassen ohne Rückfrage
     expect(await leave.guard!()).toBe(true);
     expect(choose).not.toHaveBeenCalled();
+  });
+});
+
+describe("Edit: Zeilen (U.6)", () => {
+  const withRows = {
+    sections: [{ section: "" }],
+    ingredients: [
+      { name: "Mehl", amounts: [{ amount: 200, unit: "g" }], section: "" },
+      { name: "Zucker", amounts: [{ amount: 50, unit: "g" }], section: "" },
+      // gleiche Menge wie Zucker: prüft, dass Zeilenzustand nicht an der Position hängt
+      { name: "Salz", amounts: [{ amount: 50, unit: "Prise" }], section: "" },
+    ],
+    steps: [{ step: "Verrühren", section: "" }],
+  } as Partial<Recipe>;
+  const names = (w: VueWrapper) =>
+    vmOf(w).current_recipe.ingredients.map((i) => i.name);
+  const lastToast = () =>
+    toast.mock.calls.at(-1) as [string, string, ToastOptions | undefined];
+  async function rowMenu(w: VueWrapper, row: number, item: string) {
+    await w
+      .findAll(".ingredient-row")
+      [row]!.find(".row-menu-toggle")
+      .trigger("click");
+    await w
+      .findAll("[role=menuitem]")
+      .find((i) => i.text().includes(item))!
+      .trigger("click");
+    await flushPromises();
+  }
+
+  it("+ Zutat: leere Zeile mit Platzhalter, Fokus auf Menge (E-14)", async () => {
+    const w = await render(withRows, false, "", true);
+    await w.find(".section-ingredients .row-add").trigger("click");
+    await flushPromises();
+    const added = vmOf(w).current_recipe.ingredients.at(-1)!;
+    expect(added.name).toBe("");
+    const rows = w.findAll(".ingredient-row");
+    expect(rows).toHaveLength(4);
+    expect(document.activeElement).toBe(
+      rows[3]!.find("[data-field=amount]").element,
+    );
+  });
+
+  it("Weiter in der letzten Zeile: neue Zeile, Fokus auf deren Menge", async () => {
+    const w = await render(withRows, false, "", true);
+    await w
+      .findAll("[data-field=name]")[2]!
+      .trigger("keydown", { key: "Enter" });
+    await flushPromises();
+    expect(names(w)).toEqual(["Mehl", "Zucker", "Salz", ""]);
+    expect(document.activeElement).toBe(
+      w.findAll("[data-field=amount]")[3]!.element,
+    );
+  });
+
+  it("Notiz hinzufügen: Feld erscheint sofort mit Fokus (E-15)", async () => {
+    const w = await render(withRows, false, "", true);
+    await rowMenu(w, 1, "Notiz hinzufügen");
+    const notes = w.findAll(".ingredient-row")[1]!.find("[data-field=notes]");
+    expect(notes.exists()).toBe(true);
+    expect(document.activeElement).toBe(notes.element);
+    await notes.setValue("gesiebt");
+    expect(vmOf(w).current_recipe.ingredients[1]!.notes).toEqual(["gesiebt"]);
+  });
+
+  it("Verarbeitung im Editor änderbar", async () => {
+    const w = await render(withRows, false, "", true);
+    await rowMenu(w, 0, "Verarbeitung hinzufügen");
+    const field = w
+      .findAll(".ingredient-row")[0]!
+      .find("[data-field=processing]");
+    expect(document.activeElement).toBe(field.element);
+    await field.setValue("gesiebt");
+    expect(vmOf(w).current_recipe.ingredients[0]!.processing).toEqual([
+      "gesiebt",
+    ]);
+  });
+
+  it("Nach unten verschiebt, Fokus und Eingabe gehen mit der Zeile", async () => {
+    const w = await render(withRows, false, "", true);
+    await rowMenu(w, 0, "Nach unten");
+    expect(names(w)).toEqual(["Zucker", "Mehl", "Salz"]);
+    const second = w.findAll(".ingredient-row")[1]!;
+    expect(
+      (second.find("[data-field=name]").element as HTMLTextAreaElement).value,
+    ).toBe("Mehl");
+  });
+
+  it("Löschen: sofort, Toast mit Rückgängig; Rückgängig stellt an derselben Stelle her", async () => {
+    const w = await render(withRows, false, "", true);
+    await w.findAll("[data-field=amount]")[1]!.setValue("abc");
+    await rowMenu(w, 1, "Löschen");
+    expect(names(w)).toEqual(["Mehl", "Salz"]);
+    // Zustand der gelöschten Zeile (rot) wandert nicht in die nächste
+    expect(w.findAll("[data-field=amount]")[1]!.classes()).not.toContain(
+      "is-invalid",
+    );
+    const [message, variant, options] = lastToast();
+    expect(message).toBe("Zutat gelöscht.");
+    expect(variant).toBe("info");
+    expect(options?.action?.label).toBe("Rückgängig");
+
+    options!.action!.onClick();
+    await flushPromises();
+    expect(names(w)).toEqual(["Mehl", "Zucker", "Salz"]);
+    expect(vmOf(w).current_recipe.ingredients[1]!.amounts[0]!.amount).toBe(50);
+  });
+
+  it("Schritt löschen: „Schritt gelöscht.“; Rückgängig nach Ersetzen des Rezepts tut nichts", async () => {
+    const w = await render(withRows, false, "", true);
+    await w.find(".step-row .row-menu-toggle").trigger("click");
+    await w
+      .findAll("[role=menuitem]")
+      .find((i) => i.text() === "Löschen")!
+      .trigger("click");
+    expect(vmOf(w).current_recipe.steps).toEqual([]);
+    const [message, , options] = lastToast();
+    expect(message).toBe("Schritt gelöscht.");
+    // z. B. ↶ oder Verwerfen ersetzt das Rezept
+    vmOf(w).current_recipe = structuredClone({
+      ...ORIGINAL,
+      ...withRows,
+    }) as Recipe;
+    await flushPromises();
+    options!.action!.onClick();
+    expect(vmOf(w).current_recipe.steps).toHaveLength(1);
+  });
+
+  it("leere Zeilen fallen vor dem Speichern weg, danach nicht mehr geändert", async () => {
+    store.setRecipe.mockResolvedValue({ status: "saved" });
+    const w = await render(withRows, false, "", true);
+    await w.find(".section-ingredients .row-add").trigger("click");
+    await w.find(".section-steps .row-add").trigger("click");
+    await rowMenu(w, 0, "Notiz hinzufügen");
+    await edit(w);
+
+    await saveButton(w).trigger("click");
+    await flushPromises();
+
+    const sent = store.setRecipe.mock.calls[0]![0] as Recipe;
+    expect(sent.ingredients.map((i) => i.name)).toEqual([
+      "Mehl",
+      "Zucker",
+      "Salz",
+    ]);
+    expect(sent.ingredients[0]!.notes).toEqual([]);
+    expect(sent.steps).toHaveLength(1);
+    expect(statusText(w)).toBe("Gespeichert");
+    expect(saveButton(w).attributes("disabled")).toBeDefined();
+  });
+
+  it("nur leere Zeilen ergänzt: „Unverändert.“ ohne Speichern", async () => {
+    const w = await render(withRows, false, "", true);
+    await w.find(".section-ingredients .row-add").trigger("click");
+    await flushPromises();
+    expect(statusText(w)).toBe("Nicht gespeichert");
+    await saveButton(w).trigger("click");
+    await flushPromises();
+    expect(store.setRecipe).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith("Unverändert.", "success");
+    expect(statusText(w)).toBe("Gespeichert");
+  });
+
+  it("ganz leer: Hinweis statt Speichern, Zeilen bleiben stehen", async () => {
+    const w = await render(withRows, false, "", true);
+    const r = vmOf(w).current_recipe;
+    r.ingredients.forEach((i) => {
+      i.name = "";
+      i.amounts = [{ amount: null, unit: "" }];
+    });
+    r.steps[0]!.step = " ";
+    await flushPromises();
+
+    await saveButton(w).trigger("click");
+    await flushPromises();
+
+    expect(store.setRecipe).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith(
+      "Ein Rezept braucht mindestens eine Zutat oder einen Schritt. Zum Entfernen das Rezept löschen.",
+      "warning",
+    );
+    expect(vmOf(w).current_recipe.ingredients).toHaveLength(3);
+  });
+
+  it("schon leeres Rezept darf leer bleiben (wie W.40)", async () => {
+    store.setRecipe.mockResolvedValue({ status: "saved" });
+    const w = await render();
+    await edit(w);
+    await saveButton(w).trigger("click");
+    await flushPromises();
+    expect(store.setRecipe).toHaveBeenCalledOnce();
   });
 });
