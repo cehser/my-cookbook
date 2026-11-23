@@ -331,3 +331,70 @@ describe("parseDraft: Abschnitte älterer Entwürfe (U.19)", () => {
     expect(wrapped.savedAt).toBe("t");
   });
 });
+
+describe("useDraft je Nutzer (7.1)", () => {
+  const mountedHere: VueWrapper[] = [];
+  beforeEach(() => localStorage.clear());
+  afterEach(() => mountedHere.splice(0).forEach((w) => w.unmount()));
+
+  function setupFor(sub: string | null, isNew = false) {
+    const rec = ref<Recipe | null>(recipe());
+    let api!: ReturnType<typeof useDraft>;
+    mountedHere.push(
+      mount(
+        defineComponent({
+          setup() {
+            api = useDraft(ref("r1"), rec, ref(true), {
+              sub: ref(sub),
+              isNew: ref(isNew),
+            });
+            return () => h("div");
+          },
+        }),
+      ),
+    );
+    return { rec, api };
+  }
+
+  it("schreibt unter dem Schlüssel des Nutzers, mit `sub` und Kennzeichen „neu“", () => {
+    const { rec, api } = setupFor("user-a", true);
+    rec.value!.recipe_name = "B";
+    expect(api.flushDraft()).toBe(true);
+    const entry = JSON.parse(localStorage.getItem("draft:user-a:r1")!);
+    expect(entry).toMatchObject({ sub: "user-a", isNew: true });
+    expect(localStorage.getItem("draft:r1")).toBeNull();
+  });
+
+  it("Altbestand ohne Nutzer: wird übernommen und beim Schreiben verschoben", () => {
+    localStorage.setItem("draft:r1", JSON.stringify(recipe("alt")));
+    const { rec, api } = setupFor("user-a");
+    expect(api.restoreDraft()).toBe(true);
+    expect(rec.value!.recipe_name).toBe("alt");
+    rec.value!.recipe_name = "neu";
+    api.flushDraft();
+    expect(localStorage.getItem("draft:r1")).toBeNull();
+    expect(localStorage.getItem("draft:user-a:r1")).not.toBeNull();
+  });
+
+  it("fremder Entwurf: unsichtbar, Verwerfen lässt ihn stehen", () => {
+    localStorage.setItem(
+      "draft:user-b:r1",
+      JSON.stringify({ savedAt: null, sub: "user-b", recipe: recipe("fremd") }),
+    );
+    const { api } = setupFor("user-a");
+    expect(api.hasDraft.value).toBe(false);
+    expect(api.restoreDraft()).toBe(false);
+    api.discardDraft();
+    expect(localStorage.getItem("draft:user-b:r1")).not.toBeNull();
+  });
+
+  it("Verwerfen entfernt eigenen Schlüssel und Altschlüssel", () => {
+    localStorage.setItem("draft:r1", JSON.stringify(recipe("alt")));
+    localStorage.setItem(
+      "draft:user-a:r1",
+      JSON.stringify({ savedAt: null, sub: "user-a", recipe: recipe("neu") }),
+    );
+    setupFor("user-a").api.discardDraft();
+    expect(Object.keys(localStorage)).toEqual([]);
+  });
+});

@@ -72,3 +72,10 @@ export function dropEmptyRows(recipe: Rows): void {
 
 export const EMPTY_RECIPE_TEXT =
   "Ein Rezept braucht mindestens eine Zutat oder einen Schritt. Zum Entfernen das Rezept löschen.";
+
+/** Neues Rezept ohne Inhalt (7.1): wird erst mit Zutat oder Schritt angelegt. */
+export const NEW_RECIPE_EMPTY_TEXT =
+  "Ein Rezept braucht mindestens eine Zutat oder einen Schritt.";
+
+/** Ohne Titel lehnte das Backend ab (`min_length=1`). */
+export const TITLE_MISSING_TEXT = "Bitte einen Titel eingeben.";

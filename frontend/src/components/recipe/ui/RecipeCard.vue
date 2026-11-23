@@ -31,7 +31,7 @@ const emit = defineEmits<{
 }>();
 
 const store = useRecipeStore();
-const { hasDraft } = useDraftIndex();
+const { hasDraft } = useDraftIndex(computed(() => store.userSub));
 const router = useRouter();
 const { toast } = useToast();
 

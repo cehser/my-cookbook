@@ -11,7 +11,6 @@ import { useRouter } from "vue-router";
 import { useRecipeHelper } from "@/composables/useRecipeHelper";
 import { useRecentRecipes } from "@/composables/useRecentRecipes";
 import { useDraftIndex } from "@/composables/useDraftIndex";
-import { useToast } from "@/composables/useToast";
 import { useRecipeDelete } from "@/composables/useRecipeDelete";
 import { useRecipeStore } from "@/store/recipeStore";
 import { useUIStore } from "@/store/uiStore";
@@ -19,30 +18,27 @@ import RecipeCard from "@/components/recipe/ui/RecipeCard.vue";
 import RecipeGrid from "@/components/recipe/ui/RecipeGrid.vue";
 import AIRecipeImport from "@/components/features/AIRecipeImport.vue";
 import AppSheet from "@/components/common/AppSheet.vue";
-import { loadNewRecipe as createNewRecipe } from "@/js/recipes";
 import { editUrl } from "@/js/slug";
-import { appendedId, appendToast } from "@/js/appendFeedback";
+import { generateUUID } from "@/js/uuid";
+import { newRecipeUrl } from "@/composables/useNewRecipe";
 import type { Recipe } from "@/types/recipe";
 
 const router = useRouter();
 const store = useRecipeStore();
 const uiStore = useUIStore();
-const { toast } = useToast();
 
 const recipeId = ref("");
 const { recipeThumbnailSrc } = useRecipeHelper({ recipeId });
 const picture_src = recipeThumbnailSrc;
 
 const { recentUuids } = useRecentRecipes();
-const { hasDraft, refresh: refreshDrafts } = useDraftIndex();
+const { drafts, refresh: refreshDrafts } = useDraftIndex(
+  computed(() => store.userSub),
+);
 
 const sortBy = ref("name-asc");
 const showAIImport = ref(false);
 const fabOpen = ref(false);
-
-function editUrlWithDraft(uuid: string, name: string) {
-  return editUrl(uuid, name) + "?draft=1";
-}
 
 // Computed
 const settings = computed(() => store.settings);
@@ -55,9 +51,27 @@ const recentRecipes = computed(() => {
     .filter((r): r is Recipe => !!r);
 });
 
-const draftRecipes = computed(() => {
-  return store.recipes.filter((r) => hasDraft(r.recipe_uuid));
-});
+/**
+ * Entwürfe des angemeldeten Nutzers: bearbeitete Rezepte aus der Liste und
+ * neue, noch nie gespeicherte Rezepte (7.1, Titel bzw. „Neues Rezept“).
+ */
+const draftRecipes = computed(() =>
+  drafts.value.flatMap((d) => {
+    const listed = store.recipes.find((r) => r.recipe_uuid === d.uuid);
+    if (listed) {
+      return [
+        {
+          uuid: d.uuid,
+          name: listed.recipe_name,
+          to: editUrl(d.uuid, listed.recipe_name) + "?draft=1",
+        },
+      ];
+    }
+    if (!d.isNew) return [];
+    const name = d.name || "Neues Rezept";
+    return [{ uuid: d.uuid, name, to: newRecipeUrl(d.uuid, d.name) }];
+  }),
+);
 
 const sortedRecipes = computed(() => {
   const recipesWithIndex = store.recipes.map((recipe, index) => ({
@@ -128,19 +142,9 @@ watch(sortBy, (val) => {
 // Löschen meldet ein Scheitern selbst (Toast)
 const { deleteRecipe: handleDeleteRecipe } = useRecipeDelete();
 
-/** Legt das Rezept an und meldet das Ergebnis; liefert die ID oder `null`. */
-async function append(recipe: Recipe, successText: string) {
-  const result = await store.appendRecipe(recipe);
-  const { message, variant } = appendToast(result, successText);
-  toast(message, variant);
-  return appendedId(result, recipe);
-}
-
-async function newRecipe() {
-  const recipe = createNewRecipe();
-  // Erst nach dem Anlegen navigieren: das Backend vergibt die ID
-  const id = await append(recipe, "Neues Rezept erstellt.");
-  if (id) router.push(editUrl(id, recipe.recipe_name));
+/** Editor im Modus „neu“: angelegt wird erst beim Speichern (7.1, H-03). */
+function newRecipe() {
+  void router.push(newRecipeUrl(generateUUID()));
 }
 
 /** Meldungen und Navigation in den Editor kommen aus `useRecipeImport`. */
@@ -213,13 +217,13 @@ function onAIImport() {
           </h2>
           <div class="draft-scroll">
             <router-link
-              v-for="recipe in draftRecipes"
-              :key="'draft-' + recipe.recipe_uuid"
-              :to="editUrlWithDraft(recipe.recipe_uuid, recipe.recipe_name)"
+              v-for="draft in draftRecipes"
+              :key="'draft-' + draft.uuid"
+              :to="draft.to"
               class="draft-chip"
             >
               <i class="bi bi-pencil"></i>
-              {{ recipe.recipe_name }}
+              {{ draft.name }}
             </router-link>
           </div>
         </section>

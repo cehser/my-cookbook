@@ -12,11 +12,10 @@ import SourceImages from "@/components/recipe/display/SourceImages.vue";
 import * as jsyaml from "js-yaml";
 import { useToast } from "@/composables/useToast";
 import { useWakeLock } from "@/composables/useWakeLock";
-import { generateUUID } from "@/js/uuid";
-import { deepCopyJSON } from "@/js/deepCopy";
 import { saveBlob } from "@/js/download";
-import { recipeUrl, editUrl } from "@/js/slug";
-import { appendedId, appendToast } from "@/js/appendFeedback";
+import { editUrl } from "@/js/slug";
+import { duplicateRecipe } from "@/js/recipes";
+import { stageNewRecipe } from "@/composables/useNewRecipe";
 import { canFavorite } from "@/auth/role";
 import { useRecipeDelete } from "@/composables/useRecipeDelete";
 import AppMenu from "@/components/common/AppMenu.vue";
@@ -121,27 +120,23 @@ function goToEdit() {
   );
 }
 
+/**
+ * Duplizieren (R-15, 7.1): Die Kopie öffnet im Editor im Modus „neu“ und wird
+ * erst beim Speichern angelegt. Bilder des Originals gehen nicht mit (siehe
+ * `duplicateRecipe`), im Editor lässt sich ein Foto wählen.
+ */
 async function copyRecipe() {
-  if (!current_recipe.value) {
-    showToast("Rezept konnte nicht dupliziert werden", "danger");
+  const shown = current_recipe.value;
+  // Vollständige Fassung: Eine Listenzeile wäre ein leeres Rezept
+  const complete = shown ? await store.loadCompleteRecipe(shown) : null;
+  if (!complete) {
+    showToast(
+      "Rezept konnte nicht dupliziert werden: nicht vollständig geladen.",
+      "danger",
+    );
     return;
   }
-  try {
-    const recipe = deepCopyJSON(current_recipe.value);
-    recipe.recipe_uuid = generateUUID();
-    // Erst nach dem Anlegen navigieren: das Backend vergibt die ID
-    const result = await store.appendRecipe(recipe);
-    const id = appendedId(result, recipe);
-    // Bei Erfolg zeigt die neue Seite das Duplikat, sonst Hinweis bzw. Fehler
-    if (result.status !== "created" || result.updateError !== undefined) {
-      const { message, variant } = appendToast(result, "Rezept dupliziert.");
-      showToast(message, variant);
-    }
-    if (id) router.push(recipeUrl(id, recipe.recipe_name));
-  } catch (error) {
-    console.error("Error copying recipe:", error);
-    showToast("Fehler beim Duplizieren des Rezepts", "danger");
-  }
+  void router.push(stageNewRecipe(duplicateRecipe(complete)));
 }
 
 async function deleteRecipe() {

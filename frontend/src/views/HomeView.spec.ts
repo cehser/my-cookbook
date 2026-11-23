@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DOMWrapper, mount } from "@vue/test-utils";
 import { defineComponent, h, nextTick, ref } from "vue";
 import { canEdit } from "@/auth/role";
@@ -11,7 +11,9 @@ const store = vi.hoisted(() => ({
   recipes: [] as Recipe[],
   favorites: [] as string[],
   appendRecipe: vi.fn(),
+  userSub: null as string | null,
 }));
+const push = vi.hoisted(() => vi.fn());
 
 vi.mock("@/store/recipeStore", () => ({ useRecipeStore: () => store }));
 vi.mock("@/store/uiStore", () => ({
@@ -23,7 +25,7 @@ vi.mock("@/store/uiStore", () => ({
     setGallerySortBy: vi.fn(),
   }),
 }));
-vi.mock("vue-router", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("vue-router", () => ({ useRouter: () => ({ push }) }));
 vi.mock("@/composables/useToast", () => ({
   useToast: () => ({ toast: vi.fn() }),
 }));
@@ -32,9 +34,6 @@ vi.mock("@/composables/useRecipeHelper", () => ({
 }));
 vi.mock("@/composables/useRecentRecipes", () => ({
   useRecentRecipes: () => ({ recentUuids: ref([]) }),
-}));
-vi.mock("@/composables/useDraftIndex", () => ({
-  useDraftIndex: () => ({ hasDraft: () => false, refresh: vi.fn() }),
 }));
 vi.mock("@/composables/useRecipeDelete", () => ({
   useRecipeDelete: () => ({ deleteRecipe: vi.fn() }),
@@ -52,6 +51,10 @@ function render(role: string) {
         RecipeCard: true,
         AIRecipeImport: true,
         AppSheet: true,
+        RouterLink: {
+          props: ["to"],
+          template: '<a class="draft-chip" :href="to"><slot /></a>',
+        },
       },
     },
   });
@@ -164,6 +167,83 @@ describe("HomeView: KI-Import als AppSheet", () => {
 
     expect(body().find("[role=dialog]").exists()).toBe(false);
     expect(document.body.style.overflow).toBe("");
+    w.unmount();
+  });
+});
+
+describe("HomeView: Neues Rezept und Entwürfe (7.1)", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    localStorage.clear();
+    store.recipes = [];
+    store.userSub = "user-a";
+  });
+
+  const chips = (w: ReturnType<typeof render>) =>
+    w.findAll("a.draft-chip").map((a) => ({
+      text: a.text(),
+      href: a.attributes("href"),
+    }));
+
+  it("FAB „Neues Rezept“: Editor im Modus „neu“ mit frischer UUID, kein POST", async () => {
+    const w = render("editor");
+    await w.find(".fab-button").trigger("click");
+    await w.findAll(".fab-menu-item")[0].trigger("click");
+    expect(store.appendRecipe).not.toHaveBeenCalled();
+    expect(push).toHaveBeenCalledOnce();
+    expect(push.mock.calls[0][0]).toMatch(
+      /^\/edit\/[0-9a-f-]{36}\/rezept\?neu=1$/,
+    );
+    w.unmount();
+  });
+
+  it("Entwurf eines neuen Rezepts: unter „Entwürfe“ mit Titel bzw. „Neues Rezept“, öffnet im Modus „neu“", () => {
+    localStorage.setItem(
+      "draft:user-a:n1",
+      JSON.stringify({
+        savedAt: "2026-11-23T10:00:00.000Z",
+        sub: "user-a",
+        isNew: true,
+        recipe: { recipe_uuid: "n1", recipe_name: "Zwetschgenkuchen" },
+      }),
+    );
+    localStorage.setItem(
+      "draft:user-a:n2",
+      JSON.stringify({
+        savedAt: null,
+        sub: "user-a",
+        isNew: true,
+        recipe: { recipe_uuid: "n2", recipe_name: "" },
+      }),
+    );
+    const w = render("editor");
+    expect(chips(w)).toEqual(
+      expect.arrayContaining([
+        { text: "Zwetschgenkuchen", href: "/edit/n1/zwetschgenkuchen?neu=1" },
+        { text: "Neues Rezept", href: "/edit/n2/rezept?neu=1" },
+      ]),
+    );
+    expect(w.text()).toContain("2 Entwürfe");
+    w.unmount();
+  });
+
+  it("Nutzerwechsel: fremde Entwürfe unsichtbar, eigene und Altbestand sichtbar", () => {
+    store.recipes = [
+      { recipe_uuid: "r1", recipe_name: "Apfelkuchen" } as Recipe,
+      { recipe_uuid: "r2", recipe_name: "Birnenkuchen" } as Recipe,
+    ];
+    const entry = (sub: string | undefined, uuid: string, isNew = false) =>
+      JSON.stringify({
+        savedAt: null,
+        ...(sub ? { sub } : {}),
+        ...(isNew ? { isNew } : {}),
+        recipe: { recipe_uuid: uuid, recipe_name: "X" },
+      });
+    localStorage.setItem("draft:user-b:r1", entry("user-b", "r1"));
+    localStorage.setItem("draft:user-b:n9", entry("user-b", "n9", true));
+    localStorage.setItem("draft:r2", entry(undefined, "r2"));
+    const w = render("editor");
+    expect(chips(w).map((c) => c.text)).toEqual(["Birnenkuchen"]);
     w.unmount();
   });
 });
