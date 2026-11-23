@@ -16,6 +16,7 @@ from app.models.image import RecipeImage
 from app.models.recipe import Recipe
 from app.models.user import AppUser
 from app.services import images as image_service
+from app.services import import_zip
 
 pytestmark = pytest.mark.anyio
 
@@ -353,3 +354,54 @@ async def test_non_admin_403(db_client: httpx.AsyncClient, as_db_user) -> None:
     await as_db_user("editor")
     r = await db_client.post(IMPORT, files={"file": ("e.zip", _zip([_doc()]), "application/zip")})
     assert r.status_code == 403
+
+
+async def test_image_over_limit_fails_recipe(
+    db_client: httpx.AsyncClient, as_db_user, uploads: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await as_db_user("admin")
+    monkeypatch.setattr(import_zip, "MAX_IMAGE_BYTES", 100)
+    image_id = str(uuid.uuid4())
+    doc = _doc("Großes Bild", images=[{"id": image_id, "file": f"images/{image_id}.jpg"}])
+    summary = await _import(
+        db_client, _zip([doc], {f"images/{image_id}.jpg": _image_bytes("JPEG")})
+    )
+    assert (summary["created"], summary["failed"]) == (0, 1)
+    assert summary["errors"][0]["reason"].startswith(f"Bild {image_id} zu groß")
+    assert not (uploads / doc["id"]).exists()
+
+
+async def test_nil_uuid_rejected(db_client: httpx.AsyncClient, as_db_user, uploads) -> None:
+    await as_db_user("admin")
+    nil = "00000000-0000-0000-0000-000000000000"
+    summary = await _import(db_client, _zip([_doc("Nil", id=nil)]))
+    assert (summary["created"], summary["failed"]) == (0, 1)
+    assert summary["errors"][0]["id"] == nil
+    assert "Nil-UUID" in summary["errors"][0]["reason"]
+    assert (await db_client.get(f"/api/v1/recipes/{nil}")).status_code == 404
+
+
+@pytest.mark.filterwarnings("ignore:Duplicate name")
+async def test_duplicate_entries_reported(
+    db_client: httpx.AsyncClient, as_db_user, uploads: Path
+) -> None:
+    await as_db_user("admin")
+    twice = _doc("Doppelt")
+    image_id = str(uuid.uuid4())
+    shared = _doc("Doppeltes Bild", images=[{"id": image_id, "file": f"images/{image_id}.jpg"}])
+    single = _doc("Einmal")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("manifest.json", json.dumps({"format": "my-cookbook-export", "version": 1}))
+        for doc in (twice, twice, shared, single):
+            zf.writestr(f"recipes/{doc['id']}.json", json.dumps(doc))
+        for _ in range(2):
+            zf.writestr(f"images/{image_id}.jpg", _image_bytes("JPEG"))
+    summary = await _import(db_client, buf.getvalue())
+    assert (summary["created"], summary["failed"]) == (1, 2)
+    errors = {e["id"]: e["reason"] for e in summary["errors"]}
+    assert errors[twice["id"]] == "Rezept doppelt im ZIP, nicht importiert"
+    assert errors[shared["id"]].startswith("Bilddatei doppelt im ZIP")
+    for doc, status in ((twice, 404), (shared, 404), (single, 200)):
+        assert (await db_client.get(f"/api/v1/recipes/{doc['id']}")).status_code == status
+    await db_client.delete(f"/api/v1/recipes/{single['id']}")

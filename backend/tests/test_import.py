@@ -12,6 +12,7 @@ from PIL import Image
 
 from app.config import settings
 from app.services import images as image_service
+from app.services import import_zip
 
 pytestmark = pytest.mark.anyio
 
@@ -51,6 +52,35 @@ async def test_wrong_format_422(
     r = await _post(client, content)
     assert r.status_code == 422
     assert detail in r.json()["detail"]
+
+
+async def test_too_many_entries_422(
+    client: httpx.AsyncClient, as_role, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    as_role("admin")
+    monkeypatch.setattr(import_zip, "MAX_ENTRIES", 2)
+    entries = {"manifest.json": _manifest(), "a": b"", "b": b""}
+    r = await _post(client, _zip(entries))
+    assert r.status_code == 422
+    assert "Zu viele Einträge im ZIP (3, höchstens 2)" in r.json()["detail"]
+
+
+async def test_unpacked_too_large_422(
+    client: httpx.AsyncClient, as_role, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Gezählt wird die entpackte Größe, nicht die des Uploads (ZIP-Bombe)."""
+    as_role("admin")
+    monkeypatch.setattr(settings, "max_import_size_mb", 1)
+    bomb = b"\0" * (4 * 1024 * 1024 + 1)  # 4 MiB + 1 entpackt, gepackt wenige KiB
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("manifest.json", _manifest())
+        zf.writestr("images/x.bin", bomb)
+    assert len(buf.getvalue()) < 1024 * 1024
+    r = await _post(client, buf.getvalue())
+    assert r.status_code == 422
+    assert "ZIP entpackt zu groß" in r.json()["detail"]
+    assert "höchstens 4 MB" in r.json()["detail"]
 
 
 async def test_without_file_422(client: httpx.AsyncClient, as_role) -> None:

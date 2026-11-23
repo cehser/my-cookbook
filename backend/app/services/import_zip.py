@@ -23,15 +23,17 @@ import logging
 import re
 import uuid
 import zipfile
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import IO, Any, Literal
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
+from app.config import settings
 from app.models.image import ImageKind, RecipeImage
 from app.models.recipe import Recipe
 from app.models.user import AppUser
@@ -46,6 +48,13 @@ OnConflict = Literal["skip", "overwrite"]
 
 # Manifest und Rezept-JSON sind klein; mehr ist kein Export dieser App
 MAX_JSON_BYTES = 10 * 1024 * 1024
+# Grenzen gegen ZIP-Bomben. Die Größe je Eintrag aus dem Verzeichnis ist verlässlich:
+# ``ZipExtFile`` liefert nie mehr Bytes als ``file_size``. Je Bild großzügig über
+# ``MAX_UPLOAD_SIZE_MB`` (Originale aus Altbestand oder Bild-Download), entpackt gesamt ein
+# Vielfaches des Uploads (Bilder sind ``ZIP_STORED``, entpackt also kaum größer).
+MAX_IMAGE_BYTES = max(50 * 1024 * 1024, image_service.MAX_BYTES)
+UNPACKED_FACTOR = 4
+MAX_ENTRIES = 100_000
 
 _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _RECIPE_ENTRY = re.compile(rf"^recipes/({_UUID})\.json$")
@@ -105,12 +114,21 @@ class _RecipeDoc(BaseModel):
     updated_by: uuid.UUID | None = None
     images: list[_ImageDoc] = Field(default_factory=list)
 
+    @field_validator("id")
+    @classmethod
+    def _reject_nil_uuid(cls, value: uuid.UUID) -> uuid.UUID:
+        # Wie ``RecipeCreate``: Die Nil-UUID ist ein Platzhalter, keine Rezept-ID
+        if value.int == 0:
+            raise ValueError("Nil-UUID ist als Rezept-ID nicht erlaubt")
+        return value
+
 
 @dataclass
 class _Context:
     admin_sub: uuid.UUID
     on_conflict: OnConflict
     known_subs: set[uuid.UUID]
+    duplicates: frozenset[str] = frozenset()
     summary: ImportSummary = field(default_factory=ImportSummary)
 
 
@@ -145,7 +163,34 @@ def open_export(fileobj: IO[bytes]) -> zipfile.ZipFile:
             f"Exportversion {manifest.get('version')!r} wird nicht unterstützt "
             f"(erwartet {EXPORT_VERSION})"
         )
+    try:
+        _check_limits(zf)
+    except ImportFormatError:
+        zf.close()
+        raise
     return zf
+
+
+def max_unpacked_bytes() -> int:
+    return UNPACKED_FACTOR * settings.max_import_size_mb * 1024 * 1024
+
+
+def _check_limits(zf: zipfile.ZipFile) -> None:
+    """Anzahl der Einträge und entpackte Gesamtgröße begrenzen (ZIP-Bomben)."""
+    infos = zf.infolist()
+    if len(infos) > MAX_ENTRIES:
+        raise ImportFormatError(f"Zu viele Einträge im ZIP ({len(infos)}, höchstens {MAX_ENTRIES})")
+    unpacked = sum(i.file_size for i in infos)
+    if unpacked > max_unpacked_bytes():
+        mb = max_unpacked_bytes() // (1024 * 1024)
+        raise ImportFormatError(
+            f"ZIP entpackt zu groß ({unpacked // (1024 * 1024)} MB, höchstens {mb} MB)"
+        )
+
+
+def duplicate_names(zf: zipfile.ZipFile) -> frozenset[str]:
+    """Namen, die mehrfach im ZIP stehen: Welcher Eintrag gemeint ist, bleibt offen."""
+    return frozenset(name for name, n in Counter(zf.namelist()).items() if n > 1)
 
 
 def _validation_reason(err: ValidationError) -> str:
@@ -154,7 +199,7 @@ def _validation_reason(err: ValidationError) -> str:
     return f"Ungültige Daten ({loc}: {first.get('msg')})" if loc else "Ungültige Daten"
 
 
-def _read_recipe(zf: zipfile.ZipFile, name: str) -> _RecipeDoc:
+def _read_recipe(zf: zipfile.ZipFile, name: str, duplicates: frozenset[str]) -> _RecipeDoc:
     """Rezept-JSON lesen und prüfen (Threadpool); Fehler als ``_RecipeError``."""
     match = _RECIPE_ENTRY.match(name)
     entry_id = match.group(1) if match else None
@@ -176,8 +221,18 @@ def _read_recipe(zf: zipfile.ZipFile, name: str) -> _RecipeDoc:
         m = _IMAGE_ENTRY.match(img.file)
         if not m or m.group(1) != str(img.id):
             raise _RecipeError(f"Ungültiger Bildpfad im ZIP: {img.file[:100]}", entry_id, shown)
-        if img.file not in zf.NameToInfo:
+        info = zf.NameToInfo.get(img.file)
+        if info is None:
             raise _RecipeError(f"Bilddatei fehlt im ZIP: {img.file}", entry_id, shown)
+        if img.file in duplicates:
+            raise _RecipeError(f"Bilddatei doppelt im ZIP: {img.file}", entry_id, shown)
+        if info.file_size > MAX_IMAGE_BYTES:
+            raise _RecipeError(
+                f"Bild {img.id} zu groß ({info.file_size // (1024 * 1024)} MB, "
+                f"höchstens {MAX_IMAGE_BYTES // (1024 * 1024)} MB)",
+                entry_id,
+                shown,
+            )
     return doc
 
 
@@ -286,7 +341,7 @@ def _remove_written(written: list[image_service.StoredImage], recipe_id: uuid.UU
 
 
 async def _import_recipe(zf: zipfile.ZipFile, name: str, ctx: _Context, db: AsyncSession) -> None:
-    doc = await run_in_threadpool(_read_recipe, zf, name)
+    doc = await run_in_threadpool(_read_recipe, zf, name, ctx.duplicates)
     existing = await db.get(Recipe, doc.id)
     if existing is not None and ctx.on_conflict == "skip":
         await db.rollback()
@@ -332,13 +387,23 @@ async def import_export(
         known = set((await db.execute(select(AppUser.oidc_sub))).scalars())
         # Die Abfrage öffnet eine Transaktion; jedes Rezept beginnt seine eigene
         await db.commit()
-        ctx = _Context(admin_sub=admin_sub, on_conflict=on_conflict, known_subs=known)
+        ctx = _Context(
+            admin_sub=admin_sub,
+            on_conflict=on_conflict,
+            known_subs=known,
+            duplicates=duplicate_names(zf),
+        )
 
-        for name in sorted(zf.namelist()):
+        # set: Doppelte Einträge nur einmal ansehen (und als Fehler melden)
+        for name in sorted(set(zf.namelist())):
             if not name.startswith("recipes/") or name.endswith("/"):
                 continue
-            if not _RECIPE_ENTRY.match(name):
+            match = _RECIPE_ENTRY.match(name)
+            if not match:
                 _fail(ctx, None, None, f"Ungültiger Pfad im ZIP: {name[:100]}")
+                continue
+            if name in ctx.duplicates:
+                _fail(ctx, match.group(1), None, "Rezept doppelt im ZIP, nicht importiert")
                 continue
             try:
                 await _import_recipe(zf, name, ctx, db)
