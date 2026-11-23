@@ -43,7 +43,11 @@ class AIRecipe(BaseModel):
     author: str | None
     source_url: str | None
     source_book: str | None
-    bake_time: str | None
+    # Minuten als ganze Zahl (U.20); ohne eindeutige Angabe null
+    prep_time: int | None
+    cook_time: int | None
+    bake_time: int | None
+    total_time: int | None
     yields: list[AIYield]
     ingredients: list[AIIngredient]
     steps: list[AIStep]
