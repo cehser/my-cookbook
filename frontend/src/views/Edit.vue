@@ -7,26 +7,34 @@ import {
   onBeforeUnmount,
   nextTick,
 } from "vue";
-import { useRouter, useRoute } from "vue-router";
+import { useRouter, useRoute, onBeforeRouteLeave } from "vue-router";
 import { onKeyStroke } from "@vueuse/core";
 import Sortable from "sortablejs";
 import SectionCard from "@/components/edit/SectionCard.vue";
+import EditHeader from "@/components/edit/EditHeader.vue";
+import DraftBanner from "@/components/edit/DraftBanner.vue";
+import EditTags from "@/components/edit/EditTags.vue";
+import EditImage from "@/components/edit/EditImage.vue";
+import YieldsField from "@/components/edit/YieldsField.vue";
+import MoreDetails from "@/components/edit/MoreDetails.vue";
 import RecipeDisplay from "@/components/recipe/display/RecipeDisplay.vue";
 import SourceImages from "@/components/recipe/display/SourceImages.vue";
 import { useRecipeHelper } from "@/composables/useRecipeHelper";
 import { useToast } from "@/composables/useToast";
-import { useConfirm } from "@/composables/useConfirm";
-import { useDraft } from "@/composables/useDraft";
+import { useConfirm, type SheetAction } from "@/composables/useConfirm";
+import { useDraft, type DraftEntry } from "@/composables/useDraft";
 import { useEditHistory } from "@/composables/useEditHistory";
 import { useSectionEditor } from "@/composables/useSectionEditor";
 import { useIngredientEditor } from "@/composables/useIngredientEditor";
 import { useStepEditor } from "@/composables/useStepEditor";
 import { useRecipeStore } from "@/store/recipeStore";
+import { editStatus } from "@/js/editStatus";
 import {
   LOCAL_PENDING_TEXT,
   LOCAL_REJECTED_TEXT,
   saveFailedMessage,
 } from "@/js/appendFeedback";
+import type { Recipe } from "@/types/recipe";
 
 const props = defineProps<{ id: string }>();
 
@@ -34,7 +42,7 @@ const router = useRouter();
 const route = useRoute();
 const store = useRecipeStore();
 const { toast } = useToast();
-const { confirm } = useConfirm();
+const { confirm, choose } = useConfirm();
 
 const idRef = computed(() => props.id);
 const {
@@ -43,9 +51,7 @@ const {
   loadFailed,
   do_recalc,
   selected,
-  picture_src,
-  yields_unit,
-  yields_value,
+  own_picture_src,
   setYieldsUnit,
   setYieldsValue,
   loadRecipe,
@@ -74,19 +80,40 @@ const {
 // Override do_recalc default
 do_recalc.value = false;
 
-// Snapshot of loaded state for dirty-checking
+// Gespeicherter Stand (JSON) für den Vergleich; Bildwahl zählt als Änderung
 const loadedSnapshot = ref<string>("");
+const currentJson = computed(() => JSON.stringify(current_recipe.value));
+const isDirty = computed(
+  () =>
+    !!current_recipe.value &&
+    !!loadedSnapshot.value &&
+    currentJson.value !== loadedSnapshot.value,
+);
+const file = ref<File | null>(null);
+const delete_image = ref(false);
+const hasChanges = computed(
+  () => isDirty.value || !!file.value || delete_image.value,
+);
+const saving = ref(false);
+const showPreview = ref(false);
 
-const isDirty = computed(() => {
-  if (!current_recipe.value || !loadedSnapshot.value) return false;
-  return JSON.stringify(current_recipe.value) !== loadedSnapshot.value;
-});
+// --- Entwurf ---
+const {
+  draftState,
+  restoredFrom,
+  restoreDraft,
+  discardDraft,
+  peekDraft,
+  putDraft,
+  flushDraft,
+} = useDraft(idRef, current_recipe, isDirty);
+const DRAFT_FAILED_TEXT =
+  "Entwurf nicht gesichert: Speicher auf diesem Gerät nicht verfügbar. Bitte speichern oder weiter bearbeiten.";
 
-// --- Draft & Unsaved Guard ---
-const { hasDraft, restoreDraft, discardDraft } = useDraft(
-  idRef,
-  current_recipe,
-  isDirty,
+// Banner bis zur ersten Änderung bzw. bis zum Schließen (Konzept 4.4)
+const bannerFor = ref<string | null>(null);
+const showBanner = computed(
+  () => bannerFor.value !== null && bannerFor.value === currentJson.value,
 );
 
 // --- Undo / Redo (inkl. Strg/Cmd+Z/Y) ---
@@ -98,35 +125,34 @@ const { undo, redo, canUndo, canRedo, reset } = useEditHistory(
       loadedSnapshot.value = JSON.stringify(current_recipe.value);
       // Nur die Listenzeile: kein Editor, also auch keinen Entwurf darüber
       if (loadFailed.value) return;
-
-      // Auto-restore draft if one exists; not undoable
-      if (hasDraft.value) {
-        restoreDraft();
+      // Entwurf übernehmen, nicht rückgängig zu machen
+      if (restoreDraft()) {
         reset();
-        toast("Entwurf wiederhergestellt.", "info");
+        bannerFor.value = JSON.stringify(current_recipe.value);
       }
-
-      // Clean up ?draft=1 query param if present
-      if (route.query.draft) {
-        router.replace({ ...route, query: {} });
-      }
+      if (route.query.draft) router.replace({ ...route, query: {} });
     },
   },
 );
 
-// --- Keyboard Shortcuts ---
+const status = computed(() =>
+  editStatus({
+    saving: saving.value,
+    dirty: isDirty.value,
+    imagePending: !!file.value || delete_image.value,
+    draftState: draftState.value,
+    local:
+      !!current_recipe.value?.recipe_uuid &&
+      !!store.localStatus(current_recipe.value.recipe_uuid),
+  }),
+);
+
 onKeyStroke("s", (e) => {
   if (e.ctrlKey || e.metaKey) {
     e.preventDefault();
-    saveRecipe();
+    void saveRecipe();
   }
 });
-
-// Data
-const file = ref<File | null>(null);
-const delete_image = ref(false);
-const inputFoto = ref<{ reset: () => void } | null>(null);
-const showPreview = ref(false);
 
 // Detail nicht ladbar: Die Listenzeile hat keine Zutaten und Schritte, ein
 // Speichern ersetzte das Rezept auf dem Server (der Store lehnt es zusätzlich ab)
@@ -137,99 +163,70 @@ const notLoadable = computed(
 const NOT_LOADABLE_TEXT =
   "Rezept konnte nicht geladen werden. Bearbeiten ist erst wieder möglich, wenn der Server erreichbar ist.";
 
-// Combined source field — heuristic: starts with http → source_url, else → source_book
-const source = computed({
-  get() {
-    return (
-      current_recipe.value?.source_url ||
-      current_recipe.value?.source_book ||
-      ""
-    );
-  },
-  set(val: string) {
-    if (!current_recipe.value) return;
-    if (val.match(/^https?:\/\//i)) {
-      current_recipe.value.source_url = val;
-      current_recipe.value.source_book = "";
-    } else {
-      current_recipe.value.source_book = val;
-      current_recipe.value.source_url = "";
-    }
-  },
-});
-
-// Watch
-watch(file, (newFile) => {
-  preview_image(newFile);
-});
-
-// Methods
-function clearFile() {
-  inputFoto.value?.reset();
-}
-
-function preview_image(f: File | null) {
-  const preview = document.querySelector(
-    "#image-preview",
-  ) as HTMLImageElement | null;
-  if (preview) {
-    preview.src = f ? URL.createObjectURL(f) : "";
-  }
-}
-
-function saveRecipe() {
-  if (!current_recipe.value) return;
+/**
+ * Speichern. `true`, wenn nichts offen bleibt (gespeichert, vorgemerkt oder
+ * unverändert); bei `failed` bleiben Entwurf und Änderungen, der Grund kommt
+ * als Toast.
+ */
+async function saveRecipe(): Promise<boolean> {
+  const recipe = current_recipe.value;
+  if (!recipe || saving.value) return false;
   if (listRowOnly.value || notLoadable.value) {
     toast(NOT_LOADABLE_TEXT, "danger");
-    return;
+    return false;
   }
-  if (isDirty.value || file.value || delete_image.value) {
-    current_recipe.value.lastUpdated = new Date().toISOString();
-
-    if (file.value) {
-      store
-        .setRecipePicture({
-          uuid: current_recipe.value.recipe_uuid,
-          picture: file.value,
-        })
-        .catch(() => toast("Bild konnte nicht hochgeladen werden.", "danger"));
-    }
-
-    if (delete_image.value) {
-      store
-        .setRecipePicture({
-          uuid: current_recipe.value.recipe_uuid,
-          picture: null,
-        })
-        .then(() => (delete_image.value = false))
-        .catch(() => toast("Bild konnte nicht entfernt werden.", "danger"));
-    }
-    const saved = JSON.stringify(current_recipe.value);
-    void store.setRecipe(current_recipe.value).then((result) => {
-      // Gescheitert: Entwurf bleibt, der Editor bleibt geändert
-      if (result.status === "failed") {
-        toast(saveFailedMessage(result.error), "danger");
-        return;
-      }
-      // Nur verwerfen, was gespeichert wurde (nicht spätere Eingaben)
-      if (JSON.stringify(current_recipe.value) === saved) discardDraft();
-      loadedSnapshot.value = saved;
-      if (result.status === "local") {
-        // Fremd abgelehnt: bleibt nur hier, wird nicht übertragen
-        toast(
-          result.stillRejected ? LOCAL_REJECTED_TEXT : LOCAL_PENDING_TEXT,
-          "warning",
-        );
-      } else toast("Gespeichert.", "success");
-    });
-  } else {
+  if (!hasChanges.value) {
     toast("Unverändert.", "success");
+    return true;
+  }
+  recipe.lastUpdated = new Date().toISOString();
+  const uuid = recipe.recipe_uuid;
+  if (file.value) {
+    store
+      .setRecipePicture({ uuid, picture: file.value })
+      .then(() => (file.value = null))
+      .catch(() => toast("Bild konnte nicht hochgeladen werden.", "danger"));
+  }
+  if (delete_image.value) {
+    store
+      .setRecipePicture({ uuid, picture: null })
+      .then(() => (delete_image.value = false))
+      .catch(() => toast("Bild konnte nicht entfernt werden.", "danger"));
+  }
+  const saved = JSON.stringify(recipe);
+  saving.value = true;
+  try {
+    const result = await store.setRecipe(recipe);
+    if (result.status === "failed") {
+      toast(saveFailedMessage(result.error), "danger");
+      return false;
+    }
+    // Nur verwerfen, was gespeichert wurde (nicht spätere Eingaben)
+    if (currentJson.value === saved) discardDraft();
+    loadedSnapshot.value = saved;
+    if (result.status === "local") {
+      // Fremd abgelehnt: bleibt nur hier, wird nicht übertragen
+      toast(
+        result.stillRejected ? LOCAL_REJECTED_TEXT : LOCAL_PENDING_TEXT,
+        "warning",
+      );
+    } else toast("Gespeichert.", "success");
+    return true;
+  } finally {
+    saving.value = false;
   }
 }
 
+/** Editor auf den gespeicherten Stand; der Verlauf (↶) behält den Schritt. */
+function resetToSaved() {
+  current_recipe.value = JSON.parse(loadedSnapshot.value) as Recipe;
+  file.value = null;
+  delete_image.value = false;
+}
+
+// ⋮ „Änderungen verwerfen …“: Rückfrage, bleibt im Editor
 async function revertRecipe() {
-  if (!current_recipe.value) return;
-  if (!isDirty.value) return;
+  if (!current_recipe.value || !hasChanges.value) return;
   const ok = await confirm({
     title: "Alle Änderungen verwerfen?",
     text: "Das Rezept springt auf den gespeicherten Stand zurück.",
@@ -241,12 +238,83 @@ async function revertRecipe() {
   const original = store.recipes[selected.value];
   if (original) {
     // loadRecipe sets isLoaded=false → history pauses, then isLoaded=true → history resets
+    file.value = null;
+    delete_image.value = false;
+    bannerFor.value = null;
     await loadRecipe(original);
     discardDraft();
     toast("Zurückgesetzt.", "info");
   }
 }
 
+// Banner „Verwerfen“ (D11): sofort, mit Rückgängig samt localStorage-Eintrag
+function discardFromBanner() {
+  const entry: DraftEntry | null = peekDraft();
+  const draftRecipe = current_recipe.value;
+  bannerFor.value = null;
+  resetToSaved();
+  discardDraft();
+  toast("Entwurf verworfen.", "info", {
+    action: {
+      label: "Rückgängig",
+      onClick: () => {
+        current_recipe.value = draftRecipe;
+        if (entry) putDraft(entry);
+      },
+    },
+  });
+}
+
+// --- Verlassen (D10): Sheet bei Änderungen, für alle Wege über den Router ---
+// Eine Rückfrage für alle Navigationen, die währenddessen eintreffen
+// (mehrfaches Zurück, Doppeltipp auf Schließen): Der Router verwirft die
+// früheren, die zuletzt gewünschte folgt der Antwort.
+let leaving: Promise<boolean> | null = null;
+onBeforeRouteLeave(() => {
+  if (!hasChanges.value || notLoadable.value) return true;
+  leaving ??= askLeave().finally(() => (leaving = null));
+  return leaving;
+});
+
+async function askLeave(): Promise<boolean> {
+  const name = current_recipe.value?.recipe_name?.trim();
+  const imagePending = !!file.value || delete_image.value;
+  // „Als Entwurf behalten“ nur, wenn etwas in den Entwurf geht; ein Foto nie
+  const actions: SheetAction[] = [
+    { key: "save", label: "Speichern", variant: "primary" },
+  ];
+  if (isDirty.value) {
+    actions.push({ key: "keep", label: "Als Entwurf behalten" });
+  }
+  actions.push({ key: "discard", label: "Verwerfen", variant: "danger" });
+  const choice = await choose({
+    title: name
+      ? `Änderungen an „${name}“ speichern?`
+      : "Änderungen speichern?",
+    text: !imagePending
+      ? undefined
+      : isDirty.value
+        ? "Die Änderung am Foto bleibt nicht im Entwurf, sie gilt nur mit Speichern."
+        : "Die Änderung am Foto gilt nur mit Speichern.",
+    actions,
+    cancelLabel: "Weiter bearbeiten",
+  });
+  switch (choice) {
+    case "save":
+      return await saveRecipe();
+    case "keep":
+      // Sofort sichern: Scheitert es, bleibt der Editor offen
+      if (flushDraft()) return true;
+      toast(DRAFT_FAILED_TEXT, "danger");
+      return false;
+    case "discard":
+      resetToSaved();
+      discardDraft();
+      return true;
+    default:
+      return false;
+  }
+}
 // --- DnD: Section reorder ---
 const sectionContainerRef = ref<HTMLElement>();
 let sectionSortable: Sortable | null = null;
@@ -275,97 +343,42 @@ function initSectionSortable() {
 
 // Re-init when recipe becomes available (ref is inside v-if)
 watch(current_recipe, (val) => {
-  if (val) {
-    nextTick(() => initSectionSortable());
-  }
+  if (val) nextTick(() => initSectionSortable());
 });
-
-onMounted(() => {
-  nextTick(() => initSectionSortable());
-});
-
+onMounted(() => nextTick(() => initSectionSortable()));
 onBeforeUnmount(() => {
   sectionSortable?.destroy();
   sectionSortable = null;
 });
 
-function goBack() {
-  if (!window.history.state?.back) {
-    router.push("/");
-  } else {
-    router.back();
-  }
+// Schließen: zurück bzw. Home; die Rückfrage kommt aus dem Route-Guard
+function close() {
+  if (!window.history.state?.back) router.push("/");
+  else router.back();
 }
 </script>
 
 <template>
   <div id="edit-v2">
-    <div class="view-header">
-      <button
-        class="btn-icon"
-        @click="goBack"
-        title="Abbrechen"
-        aria-label="Abbrechen"
-      >
-        <i class="bi bi-x-lg"></i>
-      </button>
-      <span class="view-header-title">Bearbeiten</span>
-      <div class="view-header-actions">
-        <button
-          class="btn-icon"
-          :disabled="!canUndo"
-          title="Rückgängig (Ctrl+Z)"
-          aria-label="Rückgängig"
-          @click="undo()"
-        >
-          <i class="bi bi-arrow-counterclockwise"></i>
-        </button>
-        <button
-          class="btn-icon"
-          :disabled="!canRedo"
-          title="Wiederherstellen (Ctrl+Y)"
-          aria-label="Wiederherstellen"
-          @click="redo()"
-        >
-          <i class="bi bi-arrow-clockwise"></i>
-        </button>
-        <button
-          class="btn-icon"
-          :disabled="!isDirty"
-          title="Änderungen verwerfen"
-          aria-label="Änderungen verwerfen"
-          @click="revertRecipe"
-        >
-          <i class="bi bi-x-circle"></i>
-        </button>
-        <button
-          v-if="hasDraft"
-          class="btn-icon text-warning"
-          title="Entwurf löschen"
-          aria-label="Entwurf löschen"
-          @click="discardDraft()"
-        >
-          <i class="bi bi-trash"></i>
-        </button>
-        <button
-          class="btn-icon"
-          title="Vorschau"
-          aria-label="Vorschau"
-          @click="showPreview = true"
-        >
-          <i class="bi bi-eye"></i>
-        </button>
-        <button
-          class="btn-icon"
-          @click="saveRecipe"
-          title="Speichern (Ctrl+S)"
-          aria-label="Speichern"
-          :disabled="listRowOnly || (!isDirty && !file && !delete_image)"
-        >
-          <i class="bi bi-check-lg"></i>
-        </button>
-      </div>
-    </div>
+    <EditHeader
+      :status="status"
+      :can-undo="canUndo"
+      :can-redo="canRedo"
+      :can-save="!listRowOnly && !saving && hasChanges"
+      :can-revert="hasChanges"
+      @close="close"
+      @undo="undo()"
+      @redo="redo()"
+      @save="saveRecipe"
+      @preview="showPreview = true"
+      @revert="revertRecipe"
+    />
+    <DraftBanner
+      v-if="showBanner"
+      :saved-at="restoredFrom"
+      @discard="discardFromBanner"
+      @dismiss="bannerFor = null"
+    />
 
     <BContainer v-if="notLoadable" class="mt-5">
       <div class="alert alert-warning text-center" role="alert">
@@ -381,7 +394,7 @@ function goBack() {
       </div>
     </div>
 
-    <BContainer v-else-if="current_recipe" class="mt-3 mb-5">
+    <BContainer v-else-if="current_recipe" class="edit-body mt-3 mb-5">
       <datalist id="ingredient-units-list">
         <option
           v-for="unit in ingredient_units"
@@ -391,249 +404,48 @@ function goBack() {
       </datalist>
 
       <!-- Titel & Untertitel — nebeneinander auf lg+ -->
-      <BRow class="mb-2">
+      <BRow class="mb-3 g-3">
         <BCol lg="6">
-          <label for="v2-name" class="form-label mb-0">Titel</label>
+          <label for="v2-name" class="form-label mb-1">Titel</label>
           <BFormInput
             id="v2-name"
-            size="sm"
             placeholder="Namen eingeben"
             v-model="current_recipe.recipe_name"
           />
         </BCol>
         <BCol lg="6">
-          <label for="v2-subtitle" class="form-label mb-0">Untertitel</label>
+          <label for="v2-subtitle" class="form-label mb-1">Untertitel</label>
           <BFormInput
             id="v2-subtitle"
-            size="sm"
-            placeholder="Untertitel eingeben"
+            placeholder="z. B. wie bei Oma"
             v-model="current_recipe.subtitle"
           />
         </BCol>
       </BRow>
 
-      <!-- Metadaten-Sektion (einklappbar) -->
-      <details class="mt-3 mb-2">
-        <summary class="h3-summary">
-          <h3 class="d-inline">Metadaten</h3>
-        </summary>
+      <EditTags v-model:tags="current_recipe.tags" class="mb-3" />
 
-        <BRow class="mt-2">
-          <BCol lg="6">
-            <label for="v2-author" class="form-label mb-0">Autor</label>
-            <BFormInput
-              id="v2-author"
-              size="sm"
-              placeholder="Autor eingeben"
-              v-model="current_recipe.author"
-            />
-          </BCol>
-          <BCol lg="6">
-            <label for="v2-source" class="form-label mb-0">Quelle</label>
-            <BFormInput
-              id="v2-source"
-              size="sm"
-              placeholder="URL oder Buchtitel"
-              v-model="source"
-            />
-          </BCol>
-        </BRow>
-
-        <BRow class="mt-2">
-          <BCol sm="6" lg="3">
-            <label for="v2-prep-time" class="form-label mb-0"
-              >Vorbereitung</label
-            >
-            <BFormInput
-              id="v2-prep-time"
-              size="sm"
-              placeholder="15 Min."
-              v-model="current_recipe.prep_time"
-            />
-          </BCol>
-          <BCol sm="6" lg="3">
-            <label for="v2-cook-time" class="form-label mb-0"
-              >Koch-/Bratzeit</label
-            >
-            <BFormInput
-              id="v2-cook-time"
-              size="sm"
-              placeholder="30 Min."
-              v-model="current_recipe.cook_time"
-            />
-          </BCol>
-          <BCol sm="6" lg="3">
-            <label for="v2-bake-time" class="form-label mb-0">Backzeit</label>
-            <BFormInput
-              id="v2-bake-time"
-              size="sm"
-              placeholder="45 Min."
-              v-model="current_recipe.bake_time"
-            />
-          </BCol>
-          <BCol sm="6" lg="3">
-            <label for="v2-total-time" class="form-label mb-0"
-              >Gesamtzeit</label
-            >
-            <BFormInput
-              id="v2-total-time"
-              size="sm"
-              placeholder="1h 30 Min."
-              v-model="current_recipe.total_time"
-            />
-          </BCol>
-        </BRow>
-
-        <BRow class="mt-2 mb-2">
-          <BCol sm="6" lg="3">
-            <label for="v2-difficulty" class="form-label mb-0"
-              >Schwierigkeit</label
-            >
-            <BFormSelect
-              id="v2-difficulty"
-              size="sm"
-              v-model="current_recipe.difficulty"
-            >
-              <option :value="undefined">-- wählen --</option>
-              <option value="easy">Einfach</option>
-              <option value="medium">Mittel</option>
-              <option value="hard">Schwer</option>
-            </BFormSelect>
-          </BCol>
-          <BCol sm="6" lg="9">
-            <label for="v2-notes" class="form-label mb-0">Notizen</label>
-            <BFormTextarea
-              id="v2-notes"
-              size="sm"
-              rows="2"
-              placeholder="Zusätzliche Notizen..."
-              v-model="current_recipe.notes"
-            />
-          </BCol>
-        </BRow>
-      </details>
-
-      <!-- Portionen + Bild — nebeneinander auf lg+ -->
-      <BRow class="mt-3">
+      <!-- Bild und Vorlage | Ergibt — nebeneinander auf lg+ -->
+      <BRow class="g-3">
         <BCol lg="6">
-          <h3 class="mb-2">Portionen</h3>
-          <BRow>
-            <BCol sm="6">
-              <label for="v2-yields-value" class="form-label mb-0">Menge</label>
-              <BFormInput
-                id="v2-yields-value"
-                size="sm"
-                type="number"
-                min="0.001"
-                step="0.001"
-                placeholder="100.0"
-                :model-value="yields_value"
-                @update:model-value="(v) => setYieldsValue(Number(v))"
-              />
-              <div class="form-check form-switch mt-1">
-                <input
-                  class="form-check-input"
-                  type="checkbox"
-                  id="v2-recalc-switch"
-                  v-model="do_recalc"
-                />
-                <label class="form-check-label" for="v2-recalc-switch"
-                  >Umrechnen</label
-                >
-              </div>
-            </BCol>
-            <BCol sm="6">
-              <label for="v2-yields-unit" class="form-label mb-0"
-                >Einheit</label
-              >
-              <BFormInput
-                id="v2-yields-unit"
-                size="sm"
-                placeholder="Portionen"
-                :model-value="yields_unit"
-                @update:model-value="(v) => setYieldsUnit(String(v ?? ''))"
-              />
-              <label for="v2-recalc-exp" class="form-label mb-0 mt-2"
-                >Exponent</label
-              >
-              <BFormInput
-                id="v2-recalc-exp"
-                type="number"
-                min="1"
-                step="1"
-                size="sm"
-                placeholder="1"
-                v-model.number="current_recipe.recalc_exp"
-              />
-            </BCol>
-          </BRow>
+          <EditImage
+            v-model:file="file"
+            v-model:delete-image="delete_image"
+            :picture-src="own_picture_src"
+            :recipe-name="current_recipe.recipe_name"
+          />
+          <!-- Vorlage des Foto-Imports zum Abgleich (nur sichtbar, wenn vorhanden) -->
+          <SourceImages :recipe-id="current_recipe.recipe_uuid" />
         </BCol>
-
         <BCol lg="6">
-          <h3 class="mb-2">Bild</h3>
-          <div class="image-upload-area">
-            <div
-              v-if="picture_src || file"
-              class="current-image-wrapper position-relative d-inline-block"
-            >
-              <img
-                :src="file ? '' : picture_src"
-                id="image-preview"
-                class="rounded"
-                style="max-height: 160px; max-width: 100%; object-fit: cover"
-              />
-              <BButton
-                v-if="picture_src && !file"
-                size="sm"
-                variant="danger"
-                class="position-absolute top-0 end-0 m-1"
-                title="Bild entfernen"
-                @click="delete_image = true"
-              >
-                <i class="bi bi-trash"></i>
-              </BButton>
-              <BAlert
-                v-if="delete_image"
-                variant="warning"
-                :model-value="true"
-                class="mt-2 py-1 px-2"
-              >
-                Wird beim Speichern entfernt.
-                <BButton
-                  size="sm"
-                  variant="link"
-                  class="p-0 ms-2"
-                  @click="delete_image = false"
-                  >Abbrechen</BButton
-                >
-              </BAlert>
-            </div>
-            <div class="mt-2">
-              <BFormFile
-                size="sm"
-                id="v2-foto"
-                ref="inputFoto"
-                accept="image/*"
-                placeholder="Foto auswählen oder hierher ziehen..."
-                drop-placeholder="Hier ablegen"
-                browse-text="Durchsuchen"
-                v-model="file"
-              />
-              <BButton
-                v-if="file"
-                size="sm"
-                variant="link"
-                class="p-0 mt-1"
-                @click="clearFile"
-                ><i class="bi bi-x"></i> Auswahl aufheben</BButton
-              >
-            </div>
-          </div>
+          <YieldsField
+            v-model:recalc="do_recalc"
+            :recipe="current_recipe"
+            @value="(v, unit) => setYieldsValue(v, unit)"
+            @unit="setYieldsUnit"
+          />
         </BCol>
       </BRow>
-
-      <!-- Vorlage des Foto-Imports zum Abgleich (nur sichtbar, wenn vorhanden) -->
-      <SourceImages :recipe-id="current_recipe.recipe_uuid" />
 
       <!-- ===== Rezept-Inhalt: SectionCards ===== -->
       <h3 class="mt-4 mb-3">Rezept-Inhalt</h3>
@@ -675,6 +487,8 @@ function goBack() {
       <BButton variant="outline-secondary" class="mt-2" @click="addSection">
         <i class="bi bi-plus"></i> Abschnitt hinzufügen
       </BButton>
+
+      <MoreDetails :recipe="current_recipe" />
     </BContainer>
 
     <!-- Preview Modal -->
@@ -688,23 +502,17 @@ function goBack() {
       <RecipeDisplay
         v-if="current_recipe"
         :recipe="current_recipe"
-        :image-src="picture_src"
+        :image-src="own_picture_src"
       />
     </BModal>
   </div>
 </template>
 
 <style scoped>
-.h3-summary {
-  cursor: pointer;
-  user-select: none;
-}
-
-details[open] > .h3-summary::after {
-  content: " ▾";
-}
-
-details:not([open]) > .h3-summary::after {
-  content: " ▸";
+/* Felder des Kopfbereichs: 44 pt hoch, 16 px (X-03, X-07) */
+.edit-body :deep(#v2-name),
+.edit-body :deep(#v2-subtitle) {
+  min-height: var(--action-btn-size);
+  font-size: var(--font-size-md);
 }
 </style>

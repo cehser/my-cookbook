@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, nextTick, ref } from "vue";
 import { mount, type VueWrapper } from "@vue/test-utils";
-import { useDraft } from "@/composables/useDraft";
+import { useDraft, type DraftEntry } from "@/composables/useDraft";
 import type { Recipe } from "@/types/recipe";
 
 function recipe(name = "A"): Recipe {
@@ -13,6 +13,11 @@ function recipe(name = "A"): Recipe {
     steps: [],
     sections: [],
   };
+}
+
+/** Gespeicherter Entwurf zu r1 im neuen Format */
+function stored1(): DraftEntry {
+  return JSON.parse(localStorage.getItem("draft:r1")!) as DraftEntry;
 }
 
 // Gemountete Instanzen; afterEach baut sie ab, sonst bleiben ihre
@@ -61,8 +66,8 @@ describe("useDraft", () => {
     await nextTick();
     expect(localStorage.getItem("draft:r1")).toBeNull();
     await vi.advanceTimersByTimeAsync(2000);
-    const stored = JSON.parse(localStorage.getItem("draft:r1")!) as Recipe;
-    expect(stored.recipe_name).toBe("B");
+    const stored = stored1();
+    expect(stored.recipe.recipe_name).toBe("B");
   });
 
   it("sichert nichts, solange das Rezept nicht geändert ist", async () => {
@@ -89,8 +94,8 @@ describe("useDraft", () => {
     // schriebe denselben Schlüssel, aber nicht diesen Inhalt.
     setup(recipe("aktuell"));
     window.dispatchEvent(new Event("beforeunload"));
-    const stored = JSON.parse(localStorage.getItem("draft:r1")!) as Recipe;
-    expect(stored.recipe_name).toBe("aktuell");
+    const stored = stored1();
+    expect(stored.recipe.recipe_name).toBe("aktuell");
   });
 
   it("stellt den Entwurf wieder her", () => {
@@ -130,6 +135,160 @@ describe("useDraft", () => {
     expect(api.hasDraft.value).toBe(false);
     uuid.value = "r2";
     await nextTick();
+    expect(api.hasDraft.value).toBe(true);
+  });
+});
+
+describe("useDraft: draftState und Zeitstempel", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-17T13:20:00Z"));
+  });
+  afterEach(() => {
+    mounted.splice(0).forEach((w) => w.unmount());
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("none → pending sofort → saved nach dem Sichern, mit Zeitpunkt", async () => {
+    const { rec, api } = setup();
+    expect(api.draftState.value).toBe("none");
+
+    rec.value!.recipe_name = "B";
+    expect(api.draftState.value).toBe("pending");
+
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(api.draftState.value).toBe("saved");
+    expect(api.draftSavedAt.value).toBe("2026-11-17T13:20:02.000Z");
+    expect(api.hasDraft.value).toBe(true);
+    expect(stored1().savedAt).toBe("2026-11-17T13:20:02.000Z");
+
+    rec.value!.recipe_name = "C";
+    expect(api.draftState.value).toBe("pending");
+  });
+
+  it("bleibt none, solange nichts geändert ist", () => {
+    const { rec, api } = setup(recipe(), false);
+    rec.value!.recipe_name = "B";
+    expect(api.draftState.value).toBe("none");
+  });
+
+  it("stellt einen Entwurf mit Zeit her: restoredFrom und saved", () => {
+    localStorage.setItem(
+      "draft:r1",
+      JSON.stringify({
+        savedAt: "2026-11-17T13:20:00Z",
+        recipe: recipe("Entwurf"),
+      }),
+    );
+    const { rec, api } = setup(recipe("Original"));
+    expect(api.restoreDraft()).toBe(true);
+    expect(rec.value!.recipe_name).toBe("Entwurf");
+    expect(api.restoredFrom.value).toBe("2026-11-17T13:20:00Z");
+    expect(api.draftState.value).toBe("saved");
+  });
+
+  it("wiederhergestellt und unverändert: Zeitpunkt bleibt (Sichern, Abbau, flushDraft)", async () => {
+    const entry = { savedAt: "2026-11-16T08:00:00Z", recipe: recipe("Montag") };
+    localStorage.setItem("draft:r1", JSON.stringify(entry));
+    const { api, wrapper } = setup(recipe("Original"));
+    api.restoreDraft();
+
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(stored1()).toEqual(entry);
+    expect(api.draftState.value).toBe("saved");
+
+    expect(api.flushDraft()).toBe(true);
+    expect(stored1()).toEqual(entry);
+
+    wrapper.unmount();
+    expect(stored1()).toEqual(entry);
+  });
+
+  it("Änderung zurückgenommen: kein neuer Zeitpunkt, wieder saved", async () => {
+    const entry = { savedAt: "2026-11-16T08:00:00Z", recipe: recipe("Montag") };
+    localStorage.setItem("draft:r1", JSON.stringify(entry));
+    const { rec, api } = setup(recipe("Original"));
+    api.restoreDraft();
+
+    rec.value!.recipe_name = "Dienstag";
+    expect(api.draftState.value).toBe("pending");
+    rec.value!.recipe_name = "Montag";
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(api.draftState.value).toBe("saved");
+    expect(stored1()).toEqual(entry);
+
+    // echte Änderung: neuer Zeitpunkt
+    rec.value!.recipe_name = "Dienstag";
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(stored1().savedAt).toBe("2026-11-17T13:20:04.000Z");
+  });
+
+  it("flushDraft schreibt sofort; ohne Änderung nichts zu tun", () => {
+    const clean = setup(recipe(), false);
+    expect(clean.api.flushDraft()).toBe(true);
+    expect(localStorage.getItem("draft:r1")).toBeNull();
+
+    const dirty = setup();
+    dirty.rec.value!.recipe_name = "B";
+    expect(dirty.api.flushDraft()).toBe(true);
+    expect(stored1().recipe.recipe_name).toBe("B");
+  });
+
+  it("liest Entwürfe im Altformat (ohne Zeit)", () => {
+    localStorage.setItem("draft:r1", JSON.stringify(recipe("Alt")));
+    const { rec, api } = setup(recipe("Original"));
+    expect(api.peekDraft()).toEqual({ savedAt: null, recipe: recipe("Alt") });
+    expect(api.restoreDraft()).toBe(true);
+    expect(rec.value!.recipe_name).toBe("Alt");
+    expect(api.restoredFrom.value).toBeNull();
+  });
+
+  it("restoreDraft ohne Entwurf liefert false", () => {
+    expect(setup().api.restoreDraft()).toBe(false);
+  });
+
+  it("setItem scheitert: kein Fehler, Zustand bleibt pending", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const real = localStorage;
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => real.getItem(k),
+      removeItem: (k: string) => real.removeItem(k),
+      setItem: () => {
+        throw new DOMException("voll", "QuotaExceededError");
+      },
+    });
+    const { rec, api, wrapper } = setup();
+
+    rec.value!.recipe_name = "B";
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(api.draftState.value).toBe("pending");
+    expect(api.hasDraft.value).toBe(false);
+    expect(warn).toHaveBeenCalled();
+    expect(api.flushDraft()).toBe(false);
+
+    // auch beim Entfernen und bei beforeunload keine Ausnahme
+    expect(() => window.dispatchEvent(new Event("beforeunload"))).not.toThrow();
+    expect(() => wrapper.unmount()).not.toThrow();
+    vi.unstubAllGlobals();
+  });
+
+  it("discardDraft setzt none; putDraft legt den Entwurf mit seiner Zeit wieder ab", () => {
+    const entry = { savedAt: "2026-11-17T13:20:00Z", recipe: recipe("E") };
+    localStorage.setItem("draft:r1", JSON.stringify(entry));
+    const { api } = setup();
+    api.restoreDraft();
+    const peeked = api.peekDraft()!;
+
+    api.discardDraft();
+    expect(api.draftState.value).toBe("none");
+    expect(localStorage.getItem("draft:r1")).toBeNull();
+
+    expect(api.putDraft(peeked)).toBe(true);
+    expect(stored1()).toEqual(entry);
+    expect(api.draftState.value).toBe("saved");
     expect(api.hasDraft.value).toBe(true);
   });
 });

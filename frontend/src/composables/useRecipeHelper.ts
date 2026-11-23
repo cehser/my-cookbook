@@ -28,7 +28,7 @@ interface RecipeHelperReturn {
   swapElements: <T>(array: T[], index1: number, index2: number) => void;
   calcNewAmounts: (oldYield: number) => void;
   setYieldsUnit: (newUnit: string) => void;
-  setYieldsValue: (val: number) => void;
+  setYieldsValue: (val: number | null, unit?: string) => void;
 }
 
 /**
@@ -250,22 +250,26 @@ export function useRecipeHelper(
   }
 
   /**
-   * Set the yields value
+   * Anzahl „Ergibt“ setzen. `null` entfernt die Angabe; ohne Angabe legt
+   * eine Zahl sie mit `unit` (Vorgabe „Portionen“) an, ohne umzurechnen.
+   * Werte ≤ 0 werden ignoriert.
    */
-  function setYieldsValue(val: number): void {
-    if (
-      current_recipe.value?.yields &&
-      current_recipe.value.yields.length > 0 &&
-      val > 0
-    ) {
-      const oldVal = current_recipe.value.yields[0].value;
-
-      current_recipe.value.yields[0].value = val;
-
-      if (do_recalc.value) {
-        calcNewAmounts(oldVal);
-      }
+  function setYieldsValue(val: number | null, unit = ""): void {
+    if (!current_recipe.value) return;
+    if (val === null) {
+      current_recipe.value.yields = undefined;
+      return;
     }
+    if (!(val > 0)) return;
+    if (!current_recipe.value.yields?.length) {
+      current_recipe.value.yields = [
+        { unit: unit.trim() || "Portionen", value: val },
+      ];
+      return;
+    }
+    const oldVal = current_recipe.value.yields[0].value;
+    current_recipe.value.yields[0].value = val;
+    if (do_recalc.value) calcNewAmounts(oldVal);
   }
 
   return {

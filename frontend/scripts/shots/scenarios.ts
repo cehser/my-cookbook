@@ -70,6 +70,55 @@ function adminUser(name: string, role: string) {
   };
 }
 
+// U.5: Editor mit Bild, Tags, Ergibt; Entwurf mit Zeitstempel
+const editLasagne = {
+  id: SERVER_ID,
+  recipe_name: "Lasagne alla Bolognese",
+  tags: ["Pasta", "Ofen"],
+  data: {
+    subtitle: "wie bei Oma",
+    yields: [{ unit: "Portionen", value: 6 }],
+    author: "Oma Erna",
+    ingredients: [
+      {
+        name: "Rinderhack",
+        amounts: [{ amount: 400, unit: "g" }],
+        section: "",
+      },
+      { name: "Zwiebel", amounts: [{ amount: 1, unit: "Stück" }], section: "" },
+    ],
+    steps: [{ step: "Zwiebel würfeln und glasig dünsten.", section: "" }],
+  },
+};
+
+const lasagneDraft = JSON.stringify({
+  savedAt: "2026-11-17T13:20:00Z",
+  recipe: {
+    recipe_uuid: SERVER_ID,
+    recipe_name: "Lasagne alla Bolognese",
+    subtitle: "wie bei Oma, mit Béchamel",
+    tags: ["Pasta", "Ofen"],
+    yields: [{ unit: "Portionen", value: 6 }],
+    author: "Oma Erna",
+    ingredients: editLasagne.data.ingredients,
+    steps: editLasagne.data.steps,
+    sections: [{ section: "" }],
+    lastUpdated: "2026-11-17T13:20:00Z",
+  },
+});
+
+const editorSeed = {
+  user,
+  serverRecipes: [
+    editLasagne,
+    {
+      ...apfelkuchen,
+      id: "3f9a2c71-5b8e-4d02-b6a4-9e1c7d3f2a58",
+      tags: ["Kuchen", "Weihnachten", "Weihnachtsplätzchen"],
+    },
+  ],
+};
+
 // U.4: Rezeptinhalt (Notizen, HACCP, Infozeile, ohne Bild, nicht gefunden)
 const LASAGNE_ID = "3f9a6c2e-81d4-4b7a-9e05-7c1d2b8a4f36";
 const LINSEN_ID = "a47e2b19-5c83-4d6f-8b20-e93f1c7d5a68";
@@ -152,7 +201,67 @@ const linsen = {
     ],
   },
 };
+
 export const scenarios: Scenario[] = [
+  {
+    name: "edit-oben",
+    description:
+      "Editor oben (U.5): Kopfleiste mit Status, Titel, Tags als Chips, Bild, Ergibt",
+    route: `/edit/${SERVER_ID}`,
+    seed: editorSeed,
+    waitForText: "Ergibt",
+  },
+  {
+    name: "edit-entwurf-banner",
+    description:
+      "Editor mit wiederhergestelltem Entwurf (U.5): Banner „Entwurf vom …“, Status „Entwurf gesichert“",
+    route: `/edit/${SERVER_ID}`,
+    seed: {
+      ...editorSeed,
+      localStorage: { [`draft:${SERVER_ID}`]: lasagneDraft },
+    },
+    waitForText: "wiederhergestellt",
+  },
+  {
+    name: "edit-verlassen-sheet",
+    description:
+      "Editor mit Änderungen (Entwurf) → Schließen (U.5): Sheet Speichern / Als Entwurf behalten / Verwerfen / Weiter bearbeiten",
+    route: `/edit/${SERVER_ID}`,
+    seed: {
+      ...editorSeed,
+      localStorage: { [`draft:${SERVER_ID}`]: lasagneDraft },
+    },
+    waitForText: "wiederhergestellt",
+    clicks: [".edit-close"],
+  },
+  {
+    name: "edit-tag-sheet",
+    description:
+      "Editor → „＋ Tag“ (U.5): Tag-Sheet mit Suche, Häkchen und Auswahl",
+    route: `/edit/${SERVER_ID}`,
+    seed: editorSeed,
+    waitForText: "Ergibt",
+    clicks: [".edit-tag-add"],
+  },
+  {
+    name: "edit-weitere-angaben-zu",
+    description:
+      "Editor ganze Seite (U.5): Reihenfolge, „Weitere Angaben“ zugeklappt am Ende",
+    route: `/edit/${SERVER_ID}`,
+    seed: editorSeed,
+    waitForText: "Ergibt",
+    fullPage: true,
+  },
+  {
+    name: "edit-weitere-angaben-offen",
+    description:
+      "Editor ganze Seite (U.5): „Weitere Angaben“ aufgeklappt (Autor, Quelle, Zeiten, Schwierigkeit, Exponent, Notizen)",
+    route: `/edit/${SERVER_ID}`,
+    seed: editorSeed,
+    waitForText: "Ergibt",
+    clicks: [".more-details-summary"],
+    fullPage: true,
+  },
   {
     name: "rezept-nur-auf-geraet",
     description:

@@ -51,4 +51,24 @@ describe("useToast", () => {
     // ausgeblendet und aus dem Orchestrator entfernt
     expect(document.querySelector(".toast")).toBeNull();
   });
+
+  it("Aktion: Knopf ruft den Handler einmal auf und schließt den Toast", async () => {
+    vi.useFakeTimers();
+    mountApp();
+    const onClick = vi.fn();
+    toast("Entwurf verworfen", "info", {
+      action: { label: "Rückgängig", onClick },
+    });
+    await flushPromises();
+    const el = document.querySelector<HTMLElement>(".toast");
+    expect(el?.textContent).toContain("Entwurf verworfen");
+    const btn = el!.querySelector<HTMLButtonElement>(".toast-action")!;
+    expect(btn.textContent).toBe("Rückgängig");
+
+    btn.click();
+    await vi.advanceTimersByTimeAsync(1000);
+    await flushPromises();
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(document.querySelector(".toast")).toBeNull();
+  });
 });

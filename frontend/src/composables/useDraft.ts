@@ -2,10 +2,70 @@ import { ref, watch, onBeforeUnmount, type Ref, type ComputedRef } from "vue";
 import { watchDebounced, useEventListener } from "@vueuse/core";
 import type { Recipe } from "@/types/recipe";
 
+/**
+ * Stand des Entwurfs für den Speicherstand im Editor (Konzept 4.4):
+ * - `none`: kein Entwurf dieser Sitzung (oder verworfen)
+ * - `pending`: Änderung noch nicht im Entwurf (2 s Verzögerung, oder
+ *   `localStorage.setItem` scheiterte)
+ * - `saved`: die letzte Änderung steht im Entwurf
+ */
+export type DraftState = "none" | "pending" | "saved";
+
+/** Entwurf in localStorage (`draft:<uuid>`); Altformat: nur das Rezept. */
+export interface DraftEntry {
+  /** ISO-Zeitpunkt des Schreibens; `null` bei Entwürfen im Altformat */
+  savedAt: string | null;
+  recipe: Recipe;
+}
+
 interface UseDraftReturn {
   hasDraft: Ref<boolean>;
-  restoreDraft: () => void;
+  draftState: Ref<DraftState>;
+  /** Zeitpunkt des letzten Schreibens in dieser Sitzung bzw. des wiederhergestellten Entwurfs */
+  draftSavedAt: Ref<string | null>;
+  /** Zeitpunkt des beim Öffnen wiederhergestellten Entwurfs (`null`: keiner oder ohne Zeit) */
+  restoredFrom: Ref<string | null>;
+  /** Entwurf in den Editor übernehmen; `true`, wenn einer übernommen wurde */
+  restoreDraft: () => boolean;
   discardDraft: () => void;
+  /** Gespeicherten Entwurf lesen, ohne ihn zu übernehmen (für Rückgängig) */
+  peekDraft: () => DraftEntry | null;
+  /** Entwurf wieder ablegen (Rückgängig nach Verwerfen), mit seinem Zeitpunkt */
+  putDraft: (entry: DraftEntry) => boolean;
+  /**
+   * Sofort sichern (z. B. „Als Entwurf behalten“). `true`, wenn der aktuelle
+   * Stand im Entwurf steht oder nichts zu sichern ist; `false`, wenn
+   * `localStorage.setItem` scheiterte.
+   */
+  flushDraft: () => boolean;
+}
+
+const DRAFT_PREFIX = "draft:";
+
+/** Neues Format `{ savedAt, recipe }` oder Altformat (Rezept direkt). */
+export function parseDraft(stored: string): DraftEntry | null {
+  try {
+    const parsed = JSON.parse(stored) as unknown;
+    if (!parsed || typeof parsed !== "object") return null;
+    const obj = parsed as Record<string, unknown>;
+    if (obj.recipe && typeof obj.recipe === "object") {
+      return {
+        savedAt: typeof obj.savedAt === "string" ? obj.savedAt : null,
+        recipe: obj.recipe as Recipe,
+      };
+    }
+    return { savedAt: null, recipe: obj as unknown as Recipe };
+  } catch {
+    return null;
+  }
+}
+
+function readItem(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
 }
 
 export function useDraft(
@@ -13,65 +73,125 @@ export function useDraft(
   recipe: Ref<Recipe | null>,
   isDirty: Ref<boolean> | ComputedRef<boolean>,
 ): UseDraftReturn {
-  const DRAFT_PREFIX = "draft:";
+  const key = () => DRAFT_PREFIX + recipeUuid.value;
 
-  const hasDraft = ref(false);
+  const hasDraft = ref(readItem(key()) !== null);
+  const draftState = ref<DraftState>("none");
+  const draftSavedAt = ref<string | null>(null);
+  const restoredFrom = ref<string | null>(null);
+  /**
+   * Rezept (JSON) im gespeicherten Entwurf dieser Sitzung. Gleicht der Editor
+   * ihm, wird nicht neu geschrieben: Der Zeitpunkt des Entwurfs bleibt, etwa
+   * nach dem Wiederherstellen oder wenn eine Änderung zurückgenommen wurde.
+   */
+  let storedJson: string | null = null;
 
-  // Check for existing draft on init
-  const key = DRAFT_PREFIX + recipeUuid.value;
-  hasDraft.value = localStorage.getItem(key) !== null;
-
-  // Debounced auto-save — only when user actually changed something
-  const { stop: stopWatch } = watchDebounced(
-    recipe,
-    () => {
-      if (!recipe.value || !isDirty.value) return;
-      const draftKey = DRAFT_PREFIX + recipeUuid.value;
-      localStorage.setItem(draftKey, JSON.stringify(recipe.value));
-    },
-    { deep: true, debounce: 2000 },
-  );
-
-  // Flush on unmount or page close — only if dirty
-  function flushIfDirty() {
-    if (!recipe.value || !isDirty.value) return;
-    const draftKey = DRAFT_PREFIX + recipeUuid.value;
-    localStorage.setItem(draftKey, JSON.stringify(recipe.value));
+  /** Schreiben; scheitert es (Speicher voll, privater Modus), bleibt `pending`. */
+  function write(entry: DraftEntry): boolean {
+    const json = JSON.stringify(entry.recipe);
+    try {
+      localStorage.setItem(key(), JSON.stringify(entry));
+    } catch (e) {
+      console.warn("Entwurf konnte nicht gesichert werden", e);
+      draftState.value = "pending";
+      return false;
+    }
+    storedJson = json;
+    hasDraft.value = true;
+    draftState.value = "saved";
+    draftSavedAt.value = entry.savedAt;
+    return true;
   }
 
-  onBeforeUnmount(() => {
-    flushIfDirty();
-    stopWatch();
+  function writeCurrent(): boolean {
+    if (!recipe.value || !isDirty.value) return true;
+    if (JSON.stringify(recipe.value) === storedJson) {
+      draftState.value = "saved";
+      return true;
+    }
+    return write({ savedAt: new Date().toISOString(), recipe: recipe.value });
+  }
+
+  // Jede Änderung mit Unterschied zum Gespeicherten: sofort `pending`
+  const stopPending = watch(
+    recipe,
+    () => {
+      if (recipe.value && isDirty.value) draftState.value = "pending";
+    },
+    { deep: true, flush: "sync" },
+  );
+
+  // Verzögertes Sichern, nur wenn tatsächlich geändert
+  const { stop: stopWatch } = watchDebounced(recipe, writeCurrent, {
+    deep: true,
+    debounce: 2000,
   });
 
-  useEventListener(window, "beforeunload", flushIfDirty);
+  onBeforeUnmount(() => {
+    writeCurrent();
+    stopWatch();
+    stopPending();
+  });
 
-  // Watch UUID changes (navigation to different recipe)
+  useEventListener(window, "beforeunload", writeCurrent);
+
+  // Anderes Rezept geöffnet
   watch(
     () => recipeUuid.value,
     () => {
-      const draftKey = DRAFT_PREFIX + recipeUuid.value;
-      hasDraft.value = localStorage.getItem(draftKey) !== null;
+      hasDraft.value = readItem(key()) !== null;
+      draftState.value = "none";
+      draftSavedAt.value = null;
+      restoredFrom.value = null;
+      storedJson = null;
     },
   );
 
-  function restoreDraft() {
-    const draftKey = DRAFT_PREFIX + recipeUuid.value;
-    const stored = localStorage.getItem(draftKey);
-    if (stored && recipe.value) {
-      try {
-        recipe.value = JSON.parse(stored) as Recipe;
-      } catch {
-        discardDraft();
-      }
+  function peekDraft(): DraftEntry | null {
+    const stored = readItem(key());
+    return stored === null ? null : parseDraft(stored);
+  }
+
+  function restoreDraft(): boolean {
+    if (!recipe.value || readItem(key()) === null) return false;
+    const entry = peekDraft();
+    if (!entry) {
+      discardDraft();
+      return false;
     }
+    recipe.value = entry.recipe;
+    storedJson = JSON.stringify(entry.recipe);
+    draftState.value = "saved";
+    draftSavedAt.value = entry.savedAt;
+    restoredFrom.value = entry.savedAt;
+    return true;
   }
 
   function discardDraft() {
-    const draftKey = DRAFT_PREFIX + recipeUuid.value;
-    localStorage.removeItem(draftKey);
+    try {
+      localStorage.removeItem(key());
+    } catch {
+      // nicht erreichbar: nichts zu entfernen
+    }
+    storedJson = null;
     hasDraft.value = false;
+    draftState.value = "none";
+    draftSavedAt.value = null;
   }
 
-  return { hasDraft, restoreDraft, discardDraft };
+  function putDraft(entry: DraftEntry): boolean {
+    return write(entry);
+  }
+
+  return {
+    hasDraft,
+    draftState,
+    draftSavedAt,
+    restoredFrom,
+    restoreDraft,
+    discardDraft,
+    peekDraft,
+    putDraft,
+    flushDraft: writeCurrent,
+  };
 }

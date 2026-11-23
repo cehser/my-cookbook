@@ -538,6 +538,15 @@ Heute: U.5 „Editor“ (E-01, E-02, E-04, E-06–E-11) und U.6 „Editor mobil�
 
 Falls U.6 als zu groß gilt, geht ein Schnitt sauber: **U.6a** Zeilen (Zutaten, Schritte, ⋯-Menü, Parser) und **U.6b** Abschnitte (Aufteilen, Menü, Regeln 1–3). Sie laufen nacheinander, weil beide `SectionCard` ändern. E-12/E-13 (Regeln 1–3) sind Datenfehler-Vorbeugung und könnten als XS–S vorab laufen, unabhängig von der Oberfläche. Das lohnt sich, falls U.6 noch länger wartet.
 
+**U.5 umgesetzt** (2026-11-23, [Bericht](../tasks/U.5.bericht.md), Screenshots `docs/plans/u5-editor/`). Abweichungen von diesem Konzept:
+- **Status unter der Leiste:** Auf dem iPhone (< 576 px) steht der Speicherstand als eigene Zeile unter Schließen/↶ ↷ ⋮/Speichern, nicht dazwischen (die ≈ 70 pt reichten in 13 px nicht ohne Wortbruch). Ab 576 px in der Mitte wie skizziert.
+- **„Nur auf diesem Gerät“** kommt aus `store.localStatus(uuid)` statt aus dem letzten `SaveResult`: So zeigt es der Editor auch beim Öffnen eines vorgemerkten Rezepts.
+- **↷ ins ⋮** per Breitenabfrage (≤ 380 px), nicht erst „wenn es nicht passt“.
+- **Ergibt leer** entfernt die Angabe (`yields` fehlt), statt `null` in `value` zu schreiben: Das Backend erwartet eine Zahl (`YieldEntry.value`). Ohne Angabe legt eine Zahl sie neu an (Einheit aus dem Feld, Vorgabe „Portionen“). 0 wird wie Unlesbares rot markiert.
+- **Banner** hat zusätzlich ✕ zum Schließen (4.4 „bis P4 etwas ändert oder ihn schließt“).
+- **Verwerfen im Banner** leert den Verlauf nicht; ↶ holt den Entwurfsstand ebenfalls zurück.
+- **Exponent** steht mit Erklärung unter „Weitere Angaben“, nicht nur für Admins (der Experten-Modus ist mit U.15 entfallen).
+
 **Neue Befunde:** E-12, E-13, E-14, E-15 (Abschnitt 2.2), alle in U.6.
 **Entfallende Befunde:** keine ganz. E-02 „🗑 Entwurf löschen“ entfällt als Element. A-01 ist erledigt (`326bd75`).
 **Aufwand gesamt:** vorher M + M, nachher M + M–L. Das Mehr kommt aus Abschnitte B, dem `TagPicker` und den neuen Befunden.

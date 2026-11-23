@@ -443,6 +443,19 @@ body {
   gap: var(--space-1);
 }
 
+/* Toast mit Knopf (useToast, Option `action`), z. B. „Rückgängig“ */
+.toast-with-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.toast-action {
+  flex-shrink: 0;
+  min-height: var(--action-btn-size);
+}
+
 /* --- Page Transition --------------------- */
 .page-enter-active,
 .page-leave-active {
