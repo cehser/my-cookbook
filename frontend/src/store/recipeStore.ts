@@ -150,6 +150,8 @@ export const useRecipeStore = defineStore("recipe", {
     userSub: null as string | null,
     /** Zuletzt abgelehnte verzögerte Löschung (für Toasts) */
     deleteRejected: null as DeleteRejected | null,
+    /** Letzter Upload vorgemerkter Fotos mit verworfenen Einträgen (für Toasts, 7.1) */
+    imageUploadReport: null as ImageUploadReport | null,
   }),
 
   getters: {
@@ -233,8 +235,9 @@ export const useRecipeStore = defineStore("recipe", {
       }
       // Ablehnungen kennzeichnen (die Vormerkung kennt die IDs)
       if (report.rejected.length > 0) this.notePending(await listPending());
-      // Danach Fotos der inzwischen angelegten Rezepte (7.1)
-      await this.uploadQueuedImages();
+      // Danach Fotos der inzwischen angelegten Rezepte (7.1); verworfene melden
+      const uploads = await this.uploadQueuedImages();
+      if (uploads.dropped > 0) this.imageUploadReport = { ...uploads };
     },
 
     /**

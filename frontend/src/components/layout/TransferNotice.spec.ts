@@ -6,6 +6,7 @@ const { store, toast } = vi.hoisted(() => ({
   store: {
     transferReport: null as unknown,
     deleteRejected: null as unknown,
+    imageUploadReport: null as unknown,
   },
   toast: vi.fn(),
 }));
@@ -35,6 +36,21 @@ describe("TransferNotice", () => {
     expect(toast).toHaveBeenCalledWith(
       "Rezept „Apfelkuchen“ nicht gelöscht: keine Berechtigung.",
       "danger",
+    );
+    w.unmount();
+  });
+
+  it("verworfene Foto-Uploads nach der Übertragung: Hinweis (7.1)", async () => {
+    toast.mockClear();
+    const w = mount(TransferNotice);
+    const live = useRecipeStore() as unknown as typeof store;
+
+    live.imageUploadReport = { uploaded: 0, dropped: 1, remaining: 0 };
+    await nextTick();
+
+    expect(toast).toHaveBeenCalledWith(
+      "Foto eines Rezepts konnte nicht übertragen werden und wurde verworfen.",
+      "warning",
     );
     w.unmount();
   });
