@@ -235,3 +235,17 @@ export async function updateQueuedUpload(
     console.warn(`[DraftImages] Schreiben von "${key}" fehlgeschlagen`, e);
   }
 }
+
+/**
+ * Rezept gelöscht: Fotos im Entwurf und vorgemerkte Uploads des Nutzers
+ * entfernen (sonst blieben sie verwaist in der IndexedDB).
+ */
+export async function forgetRecipeImages(
+  sub: string,
+  uuid: string,
+): Promise<void> {
+  await Promise.all([
+    remove(draftKey(sub, uuid)),
+    remove(uploadKey(sub, uuid)),
+  ]);
+}

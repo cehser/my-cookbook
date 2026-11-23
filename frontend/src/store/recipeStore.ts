@@ -48,6 +48,7 @@ import {
   type TransferReport,
 } from "@/store/pendingCreates";
 import { heldDeletions } from "@/store/pendingDeletes";
+import { forgetRecipeImages } from "@/js/draftImages";
 import {
   uploadQueuedImages,
   type ImageUploadReport,
@@ -480,6 +481,8 @@ export const useRecipeStore = defineStore("recipe", {
     /** Gelöschtes Rezept aus Liste, Vormerk-IDs und Listen-Abgleich tilgen. */
     forgetRecipe(uuid: string) {
       noteDeleted(uuid);
+      // Fotos im Entwurf und vorgemerkte Uploads des gelöschten Rezepts (7.1)
+      if (this.userSub) void forgetRecipeImages(this.userSub, uuid);
       this.pendingIds = this.pendingIds.filter((id) => id !== uuid);
       this.rejectedIds = this.rejectedIds.filter((id) => id !== uuid);
       const index = this.recipes.findIndex((r) => r.recipe_uuid === uuid);

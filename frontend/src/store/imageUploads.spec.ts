@@ -23,6 +23,7 @@ vi.mock("@/api/images", () => ({
 import { ApiError } from "@/api/client";
 import { imageApi } from "@/api/images";
 import {
+  forgetRecipeImages,
   queueImageUploads,
   readDraftImages,
   writeDraftImages,
@@ -71,6 +72,16 @@ describe("draftImages", () => {
       writeDraftImages("user-a", "r1", { photo: big }),
     ).rejects.toBeInstanceOf(DraftImagesTooLargeError);
     expect([...idb.keys()]).toEqual([]);
+  });
+});
+
+describe("forgetRecipeImages", () => {
+  it("entfernt Entwurfsfotos und Upload-Vormerkung des Rezepts, andere bleiben", async () => {
+    await writeDraftImages("user-a", "r1", { photo: jpeg("a") });
+    await queueImageUploads("user-a", "r1", { photo: jpeg("b") });
+    await queueImageUploads("user-a", "r2", { photo: jpeg("c") });
+    await forgetRecipeImages("user-a", "r1");
+    expect([...idb.keys()]).toEqual(["imageUploads:user-a:r2"]);
   });
 });
 
