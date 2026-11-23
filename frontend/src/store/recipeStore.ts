@@ -49,6 +49,10 @@ import {
 } from "@/store/pendingCreates";
 import { heldDeletions } from "@/store/pendingDeletes";
 import {
+  uploadQueuedImages,
+  type ImageUploadReport,
+} from "@/store/imageUploads";
+import {
   commitDelete,
   flushDueDeletes,
   scheduleDelete,
@@ -228,6 +232,38 @@ export const useRecipeStore = defineStore("recipe", {
       }
       // Ablehnungen kennzeichnen (die Vormerkung kennt die IDs)
       if (report.rejected.length > 0) this.notePending(await listPending());
+      // Danach Fotos der inzwischen angelegten Rezepte (7.1)
+      await this.uploadQueuedImages();
+    },
+
+    /**
+     * Vorgemerkte Bildänderungen hochladen (`store/imageUploads.ts`), nur für
+     * Rezepte, die der Server hat. Nur mit gültiger Sitzung aufrufen; ohne
+     * `sub` geschieht nichts.
+     */
+    async uploadQueuedImages(): Promise<ImageUploadReport> {
+      const none: ImageUploadReport = { uploaded: 0, dropped: 0, remaining: 0 };
+      const sub = this.userSub ?? (await currentUserSub().catch(() => null));
+      if (!sub) return none;
+      // Vorgemerkte (noch nicht angelegte) und gelöschte Rezepte warten
+      const { pending, deleted } = await readPending();
+      const skip = new Set([
+        ...deleted,
+        ...pending.map((p) => p.recipe.recipe_uuid),
+      ]);
+      try {
+        return await uploadQueuedImages({
+          sub,
+          skip,
+          onPhoto: (uuid, imageId) => {
+            const recipe = this.recipes.find((r) => r.recipe_uuid === uuid);
+            if (recipe) recipe.first_image_id = imageId;
+          },
+        });
+      } catch (e) {
+        console.warn("Upload of queued images failed", e);
+        return none;
+      }
     },
 
     async loadAllOnce() {

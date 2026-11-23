@@ -4,13 +4,36 @@
  * Unsichtbar ohne Vorlagen oder wenn die Liste nicht ladbar ist (offline, lokales Rezept).
  * Antippen öffnet das Bild groß in einem neuen Tab: Dort lässt es sich zoomen,
  * was die App selbst (Viewport ohne Pinch-Zoom) nicht erlaubt.
+ * `pages`: Seiten, die noch nicht auf dem Server liegen (neues Rezept aus dem
+ * KI-Import, 7.1); sie stehen vor den Vorlagen vom Server.
  */
-import { ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { imageApi, type ImageInfo } from "@/api/images";
 
-const props = defineProps<{ recipeId: string }>();
+const props = defineProps<{ recipeId: string; pages?: Blob[] }>();
 
 const sources = ref<ImageInfo[]>([]);
+
+// Object-URLs der lokalen Seiten, freigegeben bei Wechsel und Abbau
+const localUrls = ref<string[]>([]);
+watch(
+  () => props.pages,
+  (pages) => {
+    localUrls.value.forEach((u) => URL.revokeObjectURL(u));
+    localUrls.value = (pages ?? []).map((b) => URL.createObjectURL(b));
+  },
+  { immediate: true },
+);
+onBeforeUnmount(() => localUrls.value.forEach((u) => URL.revokeObjectURL(u)));
+
+const items = computed(() => [
+  ...localUrls.value.map((url) => ({ key: url, full: url, thumb: url })),
+  ...sources.value.map((img) => ({
+    key: img.id,
+    full: imageApi.imageUrl(img.id),
+    thumb: imageApi.thumbnailUrl(img.id),
+  })),
+]);
 
 watch(
   () => props.recipeId,
@@ -30,25 +53,21 @@ watch(
 </script>
 
 <template>
-  <details v-if="sources.length" class="source-images">
+  <details v-if="items.length" class="source-images">
     <summary>
-      <i class="bi bi-file-earmark-image"></i> Vorlage ({{ sources.length }}
-      {{ sources.length === 1 ? "Seite" : "Seiten" }})
+      <i class="bi bi-file-earmark-image"></i> Vorlage ({{ items.length }}
+      {{ items.length === 1 ? "Seite" : "Seiten" }})
     </summary>
     <div class="source-images-list">
       <a
-        v-for="(img, i) in sources"
-        :key="img.id"
-        :href="imageApi.imageUrl(img.id)"
+        v-for="(img, i) in items"
+        :key="img.key"
+        :href="img.full"
         target="_blank"
         rel="noopener"
         :title="`Seite ${i + 1} groß anzeigen`"
       >
-        <img
-          :src="imageApi.thumbnailUrl(img.id)"
-          :alt="`Vorlage Seite ${i + 1}`"
-          loading="lazy"
-        />
+        <img :src="img.thumb" :alt="`Vorlage Seite ${i + 1}`" loading="lazy" />
       </a>
     </div>
   </details>
