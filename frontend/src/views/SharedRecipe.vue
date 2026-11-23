@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, onMounted } from "vue";
+import { computed, ref, onMounted } from "vue";
 import RecipeDisplay from "@/components/recipe/display/RecipeDisplay.vue";
 import type { Recipe } from "@/types/recipe";
 import { formatDate } from "@/js/formatDate";
+import { useWakeLock } from "@/composables/useWakeLock";
 
 const props = defineProps<{ token: string }>();
 
@@ -12,6 +13,13 @@ const current_recipe = ref<Recipe | null>(null);
 const sharedBy = ref("");
 const sharedAt = ref("");
 const imageSrc = ref<string | null>(null);
+
+// Geteilte Rezepte: Bildschirm immer an, ohne Schalter (U.16, C1).
+// Ohne API passiert nichts, ohne Hinweis (kein Menü).
+const keepAwake = computed(
+  () => !loading.value && !error.value && current_recipe.value !== null,
+);
+useWakeLock(keepAwake);
 
 onMounted(async () => {
   try {
