@@ -132,6 +132,26 @@ describe("recipeStore: Rolle und Bearbeitungsrecht", () => {
     const store = useRecipeStore();
     expect(await store.loadSettings(false)).toBe("cache");
     expect(store.canEdit).toBe(true);
+    expect(store.roleKnown).toBe(true);
+  });
+
+  it("roleKnown erst mit Rolle aus Server oder Cache", async () => {
+    const store = useRecipeStore();
+    expect(store.roleKnown).toBe(false); // Vorgabewert readonly ist keine Rolle
+
+    vi.mocked(readSettings).mockResolvedValue(undefined);
+    expect(await store.loadSettings(false)).toBe("none");
+    expect(store.roleKnown).toBe(false);
+
+    vi.mocked(api.get).mockResolvedValue({ role: "pending" });
+    await store.loadSettings(true);
+    expect(store.roleKnown).toBe(true);
+
+    // 4xx: nur der Vorgabewert, die Rolle ist wieder unbekannt
+    vi.mocked(api.get).mockRejectedValue(new ApiError(403, "nein"));
+    await store.loadSettings(true);
+    expect(store.settings.role).toBe("readonly");
+    expect(store.roleKnown).toBe(false);
   });
 });
 
