@@ -1,7 +1,7 @@
 # Development Guidelines — my-cookbook Frontend
 
 > **Gültig ab:** 28.03.2026
-> **Durchsetzung:** ESLint (`npm run lint`), TypeScript (`vue-tsc --noEmit`), Pre-Commit Hook (husky + lint-staged)
+> **Durchsetzung:** ESLint (`npm run lint:check`), TypeScript (`npm run typecheck`), Pre-Commit Hook (husky + lint-staged), CI
 > **Scope:** Alle Dateien unter `frontend/src/`
 
 ---
@@ -32,7 +32,7 @@ export default {
 
 `defineComponent()` ist nur für Options API nötig und darf nicht in `<script setup>` verwendet werden.
 
-**ESLint:** `vue/no-undef-components` (via unplugin auto-import)
+**Durchsetzung:** Review (keine eigene ESLint-Regel).
 
 ---
 
@@ -180,7 +180,7 @@ console.log('debug:', data)
 
 ### 6.1 Component Names
 
-- Komponenten in `views/` dürfen Single-Word-Namen haben (`Gallery.vue`, `Edit.vue`)
+- Komponenten in `views/` dürfen Single-Word-Namen haben (`Recipe.vue`, `Edit.vue`)
 - Alle anderen Komponenten MÜSSEN Multi-Word-Namen verwenden (`RecipeCard.vue`, `AppNavbar.vue`)
 
 **ESLint:** `vue/multi-word-component-names` (mit Ausnahme für `views/`)
@@ -212,6 +212,7 @@ src/
 ├── assets/       # Statische Assets (Bilder, Samples)
 ├── auth/         # OIDC Auth (Guards, Client)
 ├── components/   # Vue-Komponenten (nach Feature gruppiert)
+│   ├── admin/    # Verwaltung
 │   ├── common/   # Wiederverwendbare UI-Bausteine
 │   ├── edit/     # Edit-spezifische Komponenten
 │   ├── features/ # Feature-Komponenten (AI Import, etc.)
@@ -220,7 +221,7 @@ src/
 ├── composables/  # Vue Composables (useXxx.ts)
 ├── js/           # Reine Utility-Funktionen (kein Vue)
 ├── router/       # Vue Router Config
-├── store/        # Pinia Stores (useXxxStore.ts)
+├── store/        # Pinia Stores (xxxStore.ts) und Store-Helfer
 ├── types/        # TypeScript Interfaces & Types
 └── views/        # Routen-Views (1:1 mit Router)
 ```
@@ -231,7 +232,7 @@ src/
 |-----|-----------|----------|
 | Vue-Komponente | PascalCase | `RecipeCard.vue` |
 | Composable | camelCase mit `use`-Prefix | `useRecipeHelper.ts` |
-| Pinia Store | camelCase mit `use`-Prefix + `Store`-Suffix | `useRecipeStore.ts` |
+| Pinia Store | Datei camelCase mit `Store`-Suffix, Export `use…Store` | `recipeStore.ts` → `useRecipeStore` |
 | TypeScript-Modul | camelCase | `deepCopy.ts` |
 | Interface/Type | PascalCase | `Recipe`, `UserSettings` |
 
@@ -254,14 +255,16 @@ Folgende Packages sind geprüft und dürfen verwendet werden:
 | Package | Zweck |
 |---------|-------|
 | `@vueuse/core` | Reaktive Composables (LocalStorage, DOM, Watch-Helfer, etc.) |
-| `@vueuse/integrations` | Composables für Drittanbieter-Libs (useSortable, etc.) |
 | `sortablejs` | Drag & Drop Engine |
 | `bootstrap-vue-next` | UI-Komponenten |
 | `pinia` | State Management |
 | `vue-router` | Routing |
 | `js-yaml` | YAML Parsing |
-| `deep-equal` | Deep-Vergleich |
 | `oidc-client-ts` | OIDC Authentication |
+| `bootstrap`, `bootstrap-icons` | Styles und Icons (Basis für bootstrap-vue-next) |
+| `idb-keyval` | IndexedDB-Cache (offline) |
+| `workbox-window` | Service-Worker-Registrierung (PWA) |
+| `@vue/devtools-api` | Pinia-Devtools-Anbindung |
 
 ### 8.3 Regelmäßiger Dependency-Audit
 
@@ -273,7 +276,7 @@ Folgende Packages sind geprüft und dürfen verwendet werden:
 
 ## 9. Git-Konventionen
 
-Commit-Format, Bereiche und Branch-Modell stehen in der [CLAUDE.md](../CLAUDE.md) (Abschnitte „Konventionen“ und „Branches“).
+Commit-Bereiche und Branch-Modell stehen in der [CLAUDE.md](../CLAUDE.md) (Abschnitte „Konventionen“ und „Branches“). Format: `<typ>(<bereich>): <Betreff>`, Deutsch, Imperativ, ≤ 72 Zeichen.
 
 ---
 
@@ -285,30 +288,25 @@ Jeder `git commit` durchläuft automatisch lint-staged via husky:
 - **Geänderte `.vue`, `.ts`, `.js` Dateien** werden mit `eslint --fix` geprüft
 - Commit wird blockiert, wenn ESLint-Errors bestehen
 - Warnings werden angezeigt, blockieren aber nicht
-- Danach läuft `vue-tsc --noEmit` über das ganze Frontend
+- Danach läuft `vue-tsc --noEmit` über das ganze Frontend (ohne `scripts/shots`)
 
 ```bash
-# Hook wird bei `npm install` automatisch eingerichtet (prepare-Script)
+# Hook wird bei `npm ci` automatisch eingerichtet (prepare-Script)
 # Manuell: cd frontend && npm run prepare
 ```
 
 ### 10.2 Vor jedem Commit (manuell empfohlen)
 
 ```bash
-npm run lint          # ESLint + Auto-Fix
-npx vue-tsc --noEmit  # TypeScript-Check
+npm run lint:check    # ESLint ohne Fix
+npm run typecheck     # vue-tsc und Screenshot-Harness
 npm test              # Vitest
 npm run build         # Build-Verifizierung
 ```
 
-### 10.3 CI-Pipeline (Ziel, GitHub Actions — Roadmap W.5)
+### 10.3 CI-Pipeline
 
-Jeder Push sollte automatisch folgende Checks durchlaufen:
-1. `npm run lint` (kein `--fix`, nur prüfen)
-2. `vue-tsc --noEmit`
-3. `npm test`
-4. `npm run build`
-5. `npm audit --audit-level=high`
+GitHub Actions (`.github/workflows/ci.yml`): Frontend (`lint:check`, `typecheck`, `npm test`, `build`, `npm audit --audit-level=high`), Backend, DB-Tests und Image-Build. Details: [CLAUDE.md](../CLAUDE.md), Abschnitt „Verifikation“.
 
 ---
 

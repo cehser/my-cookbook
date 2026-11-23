@@ -1,6 +1,6 @@
 # Plan: Zuverlässigkeit Login-Laden und AI-Import
 
-Stand: 2026-11-14 · Roadmap: W.11, W.12
+Stand: 2026-11-14 (W.11 und W.12 umgesetzt) · Roadmap: W.11, W.12
 
 ## Symptome (Meldung des Nutzers)
 - Nach dem Login sind nicht sofort alle Rezepte geladen.

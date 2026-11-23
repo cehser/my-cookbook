@@ -8,9 +8,10 @@ Frontend (`cd frontend`):
 - `npm ci` — Abhängigkeiten (richtet auch den husky-Hook ein)
 - `npm run dev` — Dev-Server https://localhost:8080 (selbstsigniert)
 - `npm run lint` / `npm run lint:check` — ESLint mit/ohne Fix
-- `npm run typecheck` — `vue-tsc --noEmit`
+- `npm run typecheck` — `vue-tsc --noEmit && tsc -p scripts/shots`
 - `npm test` — Vitest (`vitest run`, happy-dom), Specs als `*.spec.ts` neben dem Modul
 - `npm run build` — Production-Build
+- `npm run shots -- <szenario|all> [ordner]` — Screenshots aus `dist/` (Rule `screenshots.md`)
 
 Backend (`cd backend`, uv-Projekt mit `uv.lock`):
 - `uv sync` — Umgebung inkl. Dev-Gruppe (pytest, ruff) aus dem Lock
@@ -26,7 +27,7 @@ Betrieb (Repo-Root, `docker-compose.yml` aus `.example` kopiert):
 - `./scripts/backup.sh [dir]` — `pg_dump` als `.sql.gz`, behält 30
 
 ## Verifikation
-- Frontend: `npm run lint:check && npm run typecheck && npm test && npm run build`. Der Pre-Commit-Hook prüft nur lint-staged und typecheck (keine Tests).
+- Frontend: `npm run lint:check && npm run typecheck && npm test && npm run build`. Der Pre-Commit-Hook prüft nur lint-staged und `vue-tsc --noEmit` (keine Tests).
 - Backend: `uv sync --frozen && uv run ruff check && uv run ruff format --check && uv run pytest`. Bei Änderungen an Abhängigkeiten, Dockerfile oder Migrationen zusätzlich Container lokal bauen und starten (`docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`), im Log die erfolgreiche Migration prüfen, `GET /api/health`.
 - DB-Tests (Marker `db`, `backend/tests/db/`: Migrationen up/down/up, Rezept-API, `/me`) laufen nur mit `DB_HOST` und `DB_NAME=test…` (sie leeren das Schema!), sonst übersprungen. Lokal: `postgres:16-alpine` starten (nicht das Debian-Image, Collation siehe `.claude/rules/backend-tooling.md`), dann `DB_HOST=localhost DB_NAME=test_cookbook DB_USER=… DB_PASSWORD=… uv run pytest -m db`. Details im Docstring von `tests/db/conftest.py`.
 - CI: `.github/workflows/ci.yml` (Push auf `main`, Pull Requests) führt Frontend, Backend und DB-Tests aus; bei PRs baut `images` beide Images ohne Push, bei Push auf `main` baut `publish` nach allen Prüfungen und pusht nach ghcr.io (Tags: kurzer SHA, `main`). Actions per Commit-SHA gepinnt, Login/Build/Push per `docker`-CLI ohne weitere Actions.
@@ -46,3 +47,4 @@ Betrieb (Repo-Root, `docker-compose.yml` aus `.example` kopiert):
 - Aufträge: `docs/tasks/`
 - Pläne und Specs: `docs/plans/`
 - Ideen ohne Zuschnitt: [docs/IDEAS.md](docs/IDEAS.md)
+- Fließband: max 2 (Umsetzer bauen keinen Compose-Stack; DB-Tests und Shots nutzen freie Ports)

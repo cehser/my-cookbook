@@ -1,6 +1,6 @@
 # Plan: Abhängigkeiten
 
-Stand: 2026-11-14 · Roadmap: W.14, W.15, W.16 (Backend: W.4)
+Stand: 2026-11-14 (W.14–W.16 und W.4 umgesetzt) · Roadmap: W.14, W.15, W.16 (Backend: W.4)
 
 Versionen per `npm view` bzw. PyPI am 2026-11-14 ermittelt.
 

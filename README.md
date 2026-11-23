@@ -128,7 +128,7 @@ Das Backend führt ausstehende Alembic-Migrationen beim Start automatisch aus (`
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
@@ -149,6 +149,9 @@ Weitere Befehle:
 | `npm run build` | Production-Build |
 | `npm run lint` | ESLint mit Auto-Fix |
 | `npm run lint:check` | ESLint ohne Auto-Fix |
+| `npm run typecheck` | `vue-tsc` und Typecheck des Screenshot-Harness |
+| `npm test` | Vitest |
+| `npm run shots -- <szenario\|all> [ordner]` | Screenshots aus `dist/` mit installiertem Edge/Chrome |
 | `npm run preview` | Production-Build lokal vorschauen |
 
 ### Backend
@@ -209,6 +212,7 @@ Das Backend stellt eine REST-API unter `/api` bereit:
 | | `GET/PUT /v1/admin/settings`, `GET /v1/admin/shares`, `DELETE /v1/admin/shares/{id}` | Admin |
 | | `POST /v1/admin/migrate-images`, `/cleanup-images`, `/strip-image-ids` (Wartung) | Admin |
 | | `GET /v1/admin/export` (Gesamtexport als ZIP) | Admin |
+| | `POST /v1/admin/ai/test` (KI-Modelle prüfen) | Admin |
 
 `POST /v1/recipes` nimmt optional eine vom Client vergebene `id` (UUID) an. Existiert sie bereits, antwortet die API mit `409` (Rezept existiert, unverändert); der Client gleicht dann per `GET /v1/recipes/{id}` ab, statt `409` blind als Erfolg zu werten. Die Nil-UUID ergibt `422`.
 
@@ -258,7 +262,7 @@ docker run --rm -v <projekt>_recipe_uploads:/data -v ~/sicherung-<datum>:/in alp
 
 `docker-compose.yml` und `.env` sind nicht versioniert. Änderungen an `docker-compose.yml.example` und neue Pflichtvariablen vor `docker compose pull && docker compose up -d` von Hand nachziehen. Vorher ein Backup erstellen.
 
-Ein neuer Major von PostgreSQL (`db`-Dienst) geht nicht per Pull: Das Datenformat ändert sich, es braucht Dump und Restore. Die Anleitung kommt mit dem Upgrade auf PostgreSQL 18 (Roadmap W.21); bis dahin das Major in der Compose-Datei nicht ändern.
+Ein neuer Major von PostgreSQL (`db`-Dienst) geht nicht per Pull: Das Datenformat ändert sich, es braucht Dump und Restore. Die Anleitung kommt mit dem Upgrade auf PostgreSQL 19 (Roadmap W.21); bis dahin das Major in der Compose-Datei nicht ändern.
 
 **Umstieg von lokalem Build auf Pull (ghcr.io):**
 
