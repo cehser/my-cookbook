@@ -10,6 +10,7 @@ import { userManager } from "@/auth/userManager";
 import { currentRenewal, setLogoutInProgress } from "@/auth/session";
 import { clearStoredRole } from "@/auth/role";
 import { clearUserData, unlockUserData } from "@/js/offlineCache";
+import { useImportPages } from "@/composables/useImportPages";
 
 /**
  * Callback bei neuem Token (Login-Callback oder Erneuerung).
@@ -34,6 +35,9 @@ const REVOKE_TIMEOUT_MS = 5000;
 export async function logout(): Promise<void> {
   setLogoutInProgress(true);
   clearStoredRole();
+  // KI-Import auf Modulebene (Seiten, Text, Ergebnis) gehört dem Nutzer;
+  // bliebe bei gescheitertem Redirect sonst für den Nächsten stehen
+  useImportPages().resetImport();
   await clearUserData();
   await currentRenewal()?.catch(() => undefined);
   let timer: ReturnType<typeof setTimeout> | undefined;

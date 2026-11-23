@@ -38,6 +38,7 @@ import {
   writeRecipes,
   writeSettings,
 } from "@/js/offlineCache";
+import { useImportPages } from "@/composables/useImportPages";
 import type { Recipe } from "@/types/recipe";
 
 describe("logout", () => {
@@ -93,5 +94,23 @@ describe("logout", () => {
     await writeSettings({ role: "editor" });
 
     expect(await readSettings()).toEqual({ role: "editor" });
+  });
+
+  it("verwirft den KI-Import (Seiten, Text, Ergebnis), auch wenn der Redirect scheitert", async () => {
+    vi.mocked(userManager.signoutRedirect).mockRejectedValueOnce(
+      new Error("Discovery-Timeout"),
+    );
+    const state = useImportPages();
+    state.addPage(new Blob(["1"]), new Blob(["t"]));
+    state.textInput.value = "Apfelkuchen …";
+    state.result.value = { recipe_name: "Apfelkuchen" } as Recipe;
+    state.rawJson.value = "{}";
+
+    await expect(logout()).rejects.toThrow("Discovery-Timeout");
+
+    expect(state.pages.value).toEqual([]);
+    expect(state.textInput.value).toBe("");
+    expect(state.result.value).toBeNull();
+    expect(state.rawJson.value).toBeNull();
   });
 });
