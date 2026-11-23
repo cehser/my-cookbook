@@ -1,6 +1,6 @@
 # Bericht W.45: Kleinkram nach U.15, Nutzerwechsel offline
 
-> Branch `W.45-kleinkram-nach-u15` · Basis `e9d0f11` (HEAD beim Start `12debaf`, nur `docs(roadmap)`) · Stand siehe letzter Commit · 2026-11-23 · Dauer: 14:12 – 14:25 (13 min, davon Warten an Checkpoints 0 min) · Status: fertig
+> Branch `W.45-kleinkram-nach-u15` · Basis `e9d0f11` (HEAD beim Start `12debaf`, nur `docs(roadmap)`) · Stand `0d3445b` · 2026-11-23 · Dauer: 14:12 – 14:24 (12 min, davon Warten an Checkpoints 0 min) · Status: fertig
 
 ## Ergebnis
 Settings (Rolle) und Favoriten im IDB-Cache gehören jetzt einem Nutzer: Sie liegen als `{ sub, data }` unter den bisherigen Schlüsseln und gelten nur, wenn der `sub` der Sitzung per `sameUser` passt. Meldet sich ein anderer Nutzer an, sieht er bis zur ersten Server-Antwort und offline `readonly` und keine Favoriten; Altbestand ohne `sub` wird nicht übernommen, `logout()` leert beide. Die Admin-Sichtbarkeiten aus U.15 sind getestet, der Pre-commit-Hook ruft `npm run typecheck` auf.
@@ -26,7 +26,7 @@ Settings (Rolle) und Favoriten im IDB-Cache gehören jetzt einem Nutzer: Sie lie
 
 ## Struktur und Doku
 - Neue Module: `auth/userId.ts` (`normalizeUserId`, `sameUser`, aus `role.ts` verschoben und dort weiter exportiert), neue Specs `js/offlineCache.spec.ts`, `auth/oidc.spec.ts`. `currentUserSub` von `session.ts` nach `auth/userManager.ts` verschoben, `session.ts` exportiert es weiter. Grund: `offlineCache` braucht beides; der direkte Import aus `session.ts`/`role.ts` ergäbe die Zyklen `offlineCache → session → offlineCache` und `offlineCache → role → session → offlineCache`. Aufrufer und Mocks bleiben unverändert.
-- `js/offlineCache.ts` gewachsen von 137 auf ~205 Zeilen (Hülle `{ sub, data }`, `clearUserData`); `recipeStore.ts` unverändert.
+- `js/offlineCache.ts` gewachsen von 137 auf 197 Zeilen (Hülle `{ sub, data }`, `clearUserData`); `recipeStore.ts` unverändert.
 - Berührte Aussagen: CLAUDE.md („Verifikation“, Hook) und `docs/DEVELOPMENT-GUIDELINES.md` 10.1 nachgetragen; Rule `frontend.md` (Rollenquelle) um „Cache je Nutzer“ ergänzt. Die Rule-Aussage „`userManager.ts` hält die einzige `UserManager`-Instanz“ stimmt weiter; die Verschiebung von `currentUserSub` steht im neuen Absatz.
 
 ## Mitgenommen
