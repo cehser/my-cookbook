@@ -1,23 +1,33 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { flushPromises, mount } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { ref } from "vue";
 import type { Recipe } from "@/types/recipe";
 import type { Settings } from "@/types/settings";
+import type { ToastOptions } from "@/composables/useToast";
 
-const { store, toast, discardDraft, current } = vi.hoisted(() => ({
-  store: {
-    settings: { role: "editor" } as Settings,
-    recipes: [] as Recipe[],
-    setRecipe: vi.fn(),
-    setRecipePicture: vi.fn(),
-  },
-  toast: vi.fn(),
-  discardDraft: vi.fn(),
-  current: { value: null as Recipe | null, loadFailed: false },
-}));
+const { store, toast, choose, confirm, router, current, leave } = vi.hoisted(
+  () => ({
+    store: {
+      settings: { role: "editor" } as Settings,
+      recipes: [] as Recipe[],
+      setRecipe: vi.fn(),
+      setRecipePicture: vi.fn(),
+      localStatus: (() => null) as (id: string) => "pending" | null,
+    },
+    toast: vi.fn(),
+    choose: vi.fn(),
+    confirm: vi.fn(),
+    router: { push: vi.fn(), back: vi.fn(), replace: vi.fn() },
+    current: { value: null as Recipe | null, loadFailed: false },
+    leave: { guard: null as null | (() => Promise<boolean> | boolean) },
+  }),
+);
 
 vi.mock("@/store/recipeStore", () => ({ useRecipeStore: () => store }));
 vi.mock("@/composables/useToast", () => ({ useToast: () => ({ toast }) }));
+vi.mock("@/composables/useConfirm", () => ({
+  useConfirm: () => ({ choose, confirm }),
+}));
 vi.mock("@/composables/useRecipeHelper", () => ({
   useRecipeHelper: () => {
     const current_recipe = ref(current.value);
@@ -28,29 +38,21 @@ vi.mock("@/composables/useRecipeHelper", () => ({
       do_recalc: ref(false),
       selected: ref(0),
       picture_src: ref(""),
-      yields_unit: ref(""),
-      yields_value: ref(1),
       setYieldsUnit: vi.fn(),
       setYieldsValue: vi.fn(),
       loadRecipe: vi.fn(),
     };
   },
 }));
-vi.mock("@/composables/useDraft", () => ({
-  useDraft: () => ({
-    hasDraft: ref(false),
-    restoreDraft: vi.fn(),
-    discardDraft,
-  }),
-}));
-// Geladen melden, ohne Entwurf wiederherzustellen
+// Geladen melden (stellt über den echten useDraft ggf. den Entwurf her)
 vi.mock("@/composables/useEditHistory", () => ({
   useEditHistory: (
     _source: unknown,
     _loaded: unknown,
     opts: { onLoaded?: () => void },
   ) => {
-    opts.onLoaded?.();
+    // wie im Betrieb nach dem Laden (asynchron), nicht während des Setups
+    queueMicrotask(() => opts.onLoaded?.());
     return {
       undo: vi.fn(),
       redo: vi.fn(),
@@ -64,25 +66,31 @@ vi.mock("sortablejs", () => ({
   default: { create: () => ({ destroy() {} }) },
 }));
 vi.mock("vue-router", () => ({
-  useRouter: () => ({ push: vi.fn(), back: vi.fn(), replace: vi.fn() }),
+  useRouter: () => router,
   useRoute: () => ({ query: {} }),
+  onBeforeRouteLeave: (g: () => Promise<boolean> | boolean) => {
+    leave.guard = g;
+  },
 }));
 
 import { ApiError, OfflineError } from "@/api/client";
 import { LOCAL_PENDING_TEXT, LOCAL_REJECTED_TEXT } from "@/js/appendFeedback";
 import EditView from "./Edit.vue";
 
-function render(over: Partial<Recipe> = {}, loadFailed = false) {
+const ORIGINAL = {
+  recipe_uuid: "r1",
+  recipe_name: "Apfelkuchen",
+  ingredients: [],
+  steps: [],
+  sections: [],
+} as unknown as Recipe;
+
+const wrappers: { unmount: () => void }[] = [];
+
+async function render(over: Partial<Recipe> = {}, loadFailed = false) {
   current.loadFailed = loadFailed;
-  current.value = {
-    recipe_uuid: "r1",
-    recipe_name: "Apfelkuchen",
-    ingredients: [],
-    steps: [],
-    sections: [],
-    ...over,
-  } as unknown as Recipe;
-  return mount(EditView, {
+  current.value = structuredClone({ ...ORIGINAL, ...over }) as Recipe;
+  const w = mount(EditView, {
     props: { id: "r1" },
     global: {
       stubs: {
@@ -90,29 +98,54 @@ function render(over: Partial<Recipe> = {}, loadFailed = false) {
         RecipeDisplay: true,
         SourceImages: true,
         BModal: true,
+        TagPicker: true,
       },
     },
   });
+  wrappers.push(w);
+  await flushPromises();
+  return w;
 }
 
-/** Ändern und speichern; liefert den Editor-Zustand danach. */
-async function editAndSave(w: ReturnType<typeof render>) {
-  const vm = w.vm as unknown as { current_recipe: Recipe };
-  vm.current_recipe.recipe_name = "Birnenkuchen";
-  await flushPromises();
-  await w.find("button[aria-label='Speichern']").trigger("click");
+type Vm = { current_recipe: Recipe };
+const vmOf = (w: VueWrapper) => w.vm as unknown as Vm;
+
+async function edit(w: VueWrapper, name = "Birnenkuchen") {
+  vmOf(w).current_recipe.recipe_name = name;
   await flushPromises();
 }
 
-const saveButton = (w: ReturnType<typeof render>) =>
-  w.find("button[aria-label='Speichern']");
+/** Ändern und speichern */
+async function editAndSave(w: VueWrapper) {
+  await edit(w);
+  await saveButton(w).trigger("click");
+  await flushPromises();
+}
+
+const saveButton = (w: VueWrapper) => w.find(".edit-save");
+const statusText = (w: VueWrapper) =>
+  w.find("[data-testid=edit-status]").text();
+const draft = () => {
+  const s = localStorage.getItem("draft:r1");
+  return s ? (JSON.parse(s) as { savedAt: string; recipe: Recipe }) : null;
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  localStorage.clear();
+  leave.guard = null;
+  store.localStatus = () => null;
+});
+afterEach(() => {
+  wrappers.splice(0).forEach((w) => w.unmount());
+  vi.useRealTimers();
+});
 
 describe("Edit: Speichern meldet ehrlich", () => {
-  beforeEach(() => vi.clearAllMocks());
-
   it("Erfolg: „Gespeichert.“, Entwurf verworfen, nicht mehr geändert", async () => {
     store.setRecipe.mockResolvedValue({ status: "saved" });
-    const w = render();
+    localStorage.setItem("draft:r1", JSON.stringify(ORIGINAL));
+    const w = await render();
 
     await editAndSave(w);
 
@@ -120,8 +153,9 @@ describe("Edit: Speichern meldet ehrlich", () => {
       expect.objectContaining({ recipe_name: "Birnenkuchen" }),
     );
     expect(toast).toHaveBeenCalledWith("Gespeichert.", "success");
-    expect(discardDraft).toHaveBeenCalled();
+    expect(draft()).toBeNull();
     expect(saveButton(w).attributes("disabled")).toBeDefined();
+    expect(statusText(w)).toBe("Gespeichert");
   });
 
   it.each([
@@ -138,30 +172,32 @@ describe("Edit: Speichern meldet ehrlich", () => {
     "gescheitert (%s): kein „Gespeichert“, Entwurf bleibt, weiter geändert",
     async (error, message) => {
       store.setRecipe.mockResolvedValue({ status: "failed", error });
-      const w = render();
-
-      await editAndSave(w);
+      const w = await render();
+      await edit(w);
+      // Entwurf liegt vor dem Speichern
+      w.unmount();
+      expect(draft()?.recipe.recipe_name).toBe("Birnenkuchen");
+      const w2 = await render();
+      await saveButton(w2).trigger("click");
+      await flushPromises();
 
       expect(toast).toHaveBeenCalledWith(message, "danger");
       expect(toast).not.toHaveBeenCalledWith("Gespeichert.", "success");
-      expect(discardDraft).not.toHaveBeenCalled();
-      expect(saveButton(w).attributes("disabled")).toBeUndefined();
+      expect(draft()).not.toBeNull();
+      expect(saveButton(w2).attributes("disabled")).toBeUndefined();
     },
   );
 
   it("vorgemerktes Rezept: Hinweis „auf diesem Gerät“", async () => {
     store.setRecipe.mockResolvedValue({ status: "local" });
-    const w = render();
-
+    const w = await render();
     await editAndSave(w);
-
     expect(toast).toHaveBeenCalledWith(LOCAL_PENDING_TEXT, "warning");
-    expect(discardDraft).toHaveBeenCalled();
   });
 
   it("fremd abgelehntes Rezept: „abgelehnt“, nicht „wird übertragen“", async () => {
     store.setRecipe.mockResolvedValue({ status: "local", stillRejected: true });
-    const w = render();
+    const w = await render();
 
     await editAndSave(w);
 
@@ -170,15 +206,226 @@ describe("Edit: Speichern meldet ehrlich", () => {
     expect(LOCAL_REJECTED_TEXT).toContain("abgelehnt");
     expect(LOCAL_REJECTED_TEXT).toContain("Nur auf diesem Gerät");
     expect(LOCAL_REJECTED_TEXT).not.toContain("wird beim nächsten");
-    expect(discardDraft).toHaveBeenCalled();
+  });
+});
+
+describe("Edit: Speicherstand in der Kopfleiste", () => {
+  it("Gespeichert → Nicht gespeichert → Entwurf gesichert → Speichert … → Gespeichert", async () => {
+    vi.useFakeTimers();
+    let finish!: (v: unknown) => void;
+    store.setRecipe.mockReturnValue(new Promise((r) => (finish = r)));
+    const w = await render();
+    expect(statusText(w)).toBe("Gespeichert");
+    expect(w.find("[data-testid=edit-status]").attributes("aria-live")).toBe(
+      "polite",
+    );
+
+    await edit(w);
+    expect(statusText(w)).toBe("Nicht gespeichert");
+
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(statusText(w)).toBe("Entwurf gesichert");
+
+    await saveButton(w).trigger("click");
+    expect(statusText(w)).toBe("Speichert …");
+    expect(saveButton(w).attributes("disabled")).toBeDefined();
+
+    finish({ status: "saved" });
+    await flushPromises();
+    expect(statusText(w)).toBe("Gespeichert");
+  });
+
+  it("vorgemerktes Rezept ohne Änderung: „Nur auf diesem Gerät“", async () => {
+    store.localStatus = (id) => (id === "r1" ? "pending" : null);
+    expect(statusText(await render())).toBe("Nur auf diesem Gerät");
+  });
+
+  it("⋮ enthält Vorschau und „Änderungen verwerfen …“, kein 🗑", async () => {
+    const w = await render();
+    expect(w.find("[aria-label='Entwurf löschen']").exists()).toBe(false);
+    await w.find("button[aria-label='Weitere Aktionen']").trigger("click");
+    const items = w.findAll("[role=menuitem]").map((i) => i.text());
+    expect(items).toContain("Vorschau");
+    expect(items).toContain("Änderungen verwerfen …");
+  });
+});
+
+describe("Edit: Entwurf-Banner", () => {
+  const stored = {
+    savedAt: "2026-11-17T13:20:00Z",
+    recipe: { ...ORIGINAL, recipe_name: "Entwurf" },
+  };
+
+  it("zeigt Datum und Uhrzeit des Entwurfs, statt Toast", async () => {
+    localStorage.setItem("draft:r1", JSON.stringify(stored));
+    const w = await render();
+    expect(vmOf(w).current_recipe.recipe_name).toBe("Entwurf");
+    const text = w.find("[data-testid=draft-banner]").text();
+    expect(text).toMatch(/Entwurf vom 17\.11\., \d\d:20 wiederhergestellt/);
+    expect(toast).not.toHaveBeenCalled();
+    expect(statusText(w)).toBe("Entwurf gesichert");
+  });
+
+  it("Altformat ohne Zeit: „Entwurf wiederhergestellt“", async () => {
+    localStorage.setItem("draft:r1", JSON.stringify(stored.recipe));
+    const w = await render();
+    expect(w.find("[data-testid=draft-banner]").text()).toContain(
+      "Entwurf wiederhergestellt",
+    );
+  });
+
+  it("verschwindet bei der ersten Änderung", async () => {
+    localStorage.setItem("draft:r1", JSON.stringify(stored));
+    const w = await render();
+    await edit(w, "Weiter");
+    expect(w.find("[data-testid=draft-banner]").exists()).toBe(false);
+  });
+
+  it("Verwerfen: gespeicherter Stand, Entwurf weg; Rückgängig stellt beides her", async () => {
+    localStorage.setItem("draft:r1", JSON.stringify(stored));
+    const w = await render();
+
+    await w.find(".draft-banner-discard").trigger("click");
+    expect(vmOf(w).current_recipe.recipe_name).toBe("Apfelkuchen");
+    expect(draft()).toBeNull();
+    expect(w.find("[data-testid=draft-banner]").exists()).toBe(false);
+    expect(statusText(w)).toBe("Gespeichert");
+
+    const [message, , options] = toast.mock.calls.at(-1) as [
+      string,
+      string,
+      ToastOptions,
+    ];
+    expect(message).toBe("Entwurf verworfen.");
+    expect(options.action?.label).toBe("Rückgängig");
+
+    options.action!.onClick();
+    await flushPromises();
+    expect(vmOf(w).current_recipe.recipe_name).toBe("Entwurf");
+    expect(draft()).toEqual(stored);
+    expect(statusText(w)).toBe("Entwurf gesichert");
+  });
+});
+
+describe("Edit: Verlassen", () => {
+  it("ohne Änderungen still, ohne Rückfrage", async () => {
+    await render();
+    expect(await leave.guard!()).toBe(true);
+    expect(choose).not.toHaveBeenCalled();
+  });
+
+  it("Schließen navigiert zurück; die Rückfrage kommt aus dem Guard", async () => {
+    window.history.replaceState({ back: "/" }, "");
+    const w = await render();
+    await w.find(".edit-close").trigger("click");
+    expect(router.back).toHaveBeenCalled();
+  });
+
+  it("fragt mit Speichern, Als Entwurf behalten, Verwerfen, Weiter bearbeiten", async () => {
+    choose.mockResolvedValue(null);
+    const w = await render();
+    await edit(w);
+    await leave.guard!();
+    expect(choose).toHaveBeenCalledWith({
+      title: "Änderungen an „Birnenkuchen“ speichern?",
+      actions: [
+        { key: "save", label: "Speichern", variant: "primary" },
+        { key: "keep", label: "Als Entwurf behalten" },
+        { key: "discard", label: "Verwerfen", variant: "danger" },
+      ],
+      cancelLabel: "Weiter bearbeiten",
+    });
+  });
+
+  it("Weiter bearbeiten: bleibt", async () => {
+    choose.mockResolvedValue(null);
+    const w = await render();
+    await edit(w);
+    expect(await leave.guard!()).toBe(false);
+    expect(vmOf(w).current_recipe.recipe_name).toBe("Birnenkuchen");
+  });
+
+  it("Speichern: speichert und verlässt", async () => {
+    choose.mockResolvedValue("save");
+    store.setRecipe.mockResolvedValue({ status: "saved" });
+    const w = await render();
+    await edit(w);
+    expect(await leave.guard!()).toBe(true);
+    expect(store.setRecipe).toHaveBeenCalledOnce();
+    expect(draft()).toBeNull();
+  });
+
+  it("Speichern scheitert: bleibt offen, meldet den Grund, Entwurf bleibt", async () => {
+    choose.mockResolvedValue("save");
+    store.setRecipe.mockResolvedValue({
+      status: "failed",
+      error: new OfflineError(),
+    });
+    const w = await render();
+    await edit(w);
+    expect(await leave.guard!()).toBe(false);
+    expect(toast).toHaveBeenCalledWith(
+      "Rezept nicht gespeichert: keine Verbindung zum Server.",
+      "danger",
+    );
+    expect(statusText(w)).toBe("Nicht gespeichert");
+    w.unmount();
+    expect(draft()?.recipe.recipe_name).toBe("Birnenkuchen");
+  });
+
+  it("Als Entwurf behalten: verlässt, Entwurf liegt vor", async () => {
+    choose.mockResolvedValue("keep");
+    const w = await render();
+    await edit(w);
+    expect(await leave.guard!()).toBe(true);
+    w.unmount();
+    expect(draft()?.recipe.recipe_name).toBe("Birnenkuchen");
+    expect(store.setRecipe).not.toHaveBeenCalled();
+  });
+
+  it("Verwerfen: verlässt ohne Entwurf", async () => {
+    choose.mockResolvedValue("discard");
+    localStorage.setItem(
+      "draft:r1",
+      JSON.stringify({ savedAt: null, recipe: ORIGINAL }),
+    );
+    const w = await render();
+    await edit(w);
+    expect(await leave.guard!()).toBe(true);
+    w.unmount();
+    expect(draft()).toBeNull();
+    expect(store.setRecipe).not.toHaveBeenCalled();
+  });
+});
+
+describe("Edit: Seitenreihenfolge", () => {
+  it("Titel, Tags, Bild, Ergibt, Inhalt, dann „Weitere Angaben“ zugeklappt", async () => {
+    const w = await render();
+    const html = w.html();
+    const order = [
+      'id="v2-name"',
+      "edit-tags",
+      "edit-image",
+      "yields-field",
+      "Rezept-Inhalt",
+      "Weitere Angaben",
+    ].map((s) => html.indexOf(s));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(w.find("details.more-details").attributes("open")).toBeUndefined();
+  });
+
+  it("Bild: ohne Bild kein Entfernen, kein „hierher ziehen“", async () => {
+    const w = await render();
+    expect(w.text()).toContain("Foto wählen");
+    expect(w.text()).not.toContain("Entfernen");
+    expect(w.text()).not.toContain("hierher ziehen");
   });
 });
 
 describe("Edit: Detail nicht ladbar", () => {
-  beforeEach(() => vi.clearAllMocks());
-
   it("Listenzeile: Meldung statt Editor, Speichern gesperrt, kein setRecipe", async () => {
-    const w = render({ listOnly: true }, true);
+    const w = await render({ listOnly: true }, true);
     await flushPromises();
 
     expect(w.text()).toContain("Rezept konnte nicht geladen werden");
@@ -186,12 +433,17 @@ describe("Edit: Detail nicht ladbar", () => {
     expect(saveButton(w).attributes("disabled")).toBeDefined();
 
     // Strg+S umgeht den Knopf: auch dann kein Speichern
-    (w.vm as unknown as { saveRecipe: () => void }).saveRecipe();
+    await (
+      w.vm as unknown as { saveRecipe: () => Promise<boolean> }
+    ).saveRecipe();
     await flushPromises();
     expect(store.setRecipe).not.toHaveBeenCalled();
     expect(toast).toHaveBeenCalledWith(
       expect.stringContaining("Rezept konnte nicht geladen werden"),
       "danger",
     );
+    // Verlassen ohne Rückfrage
+    expect(await leave.guard!()).toBe(true);
+    expect(choose).not.toHaveBeenCalled();
   });
 });
