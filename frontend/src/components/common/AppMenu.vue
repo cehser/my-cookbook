@@ -58,10 +58,23 @@ function keepInViewport() {
   const max = window.innerWidth - VIEWPORT_MARGIN;
   if (r.left < VIEWPORT_MARGIN) shift.value = VIEWPORT_MARGIN - r.left;
   else if (r.right > max) shift.value = max - r.right;
+  // Unten kein Platz, oben schon: nach oben öffnen
+  const t = toggle.value?.getBoundingClientRect();
+  if (
+    t &&
+    r.bottom > window.innerHeight - VIEWPORT_MARGIN &&
+    t.top - r.height >= VIEWPORT_MARGIN
+  ) {
+    up.value = true;
+  }
 }
+
+/** Liste über dem Knopf statt darunter */
+const up = ref(false);
 
 async function show(focus: "first" | "last" = "first") {
   shift.value = 0;
+  up.value = false;
   open.value = true;
   await nextTick();
   keepInViewport();
@@ -158,6 +171,7 @@ defineExpose({ open, hide });
         :id="menuId"
         ref="menu"
         class="app-menu-list"
+        :class="{ 'app-menu-up': up }"
         :style="shift ? { right: `${-shift}px` } : undefined"
         role="menu"
         :aria-label="label"
@@ -192,6 +206,11 @@ defineExpose({ open, hide });
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-md);
   padding: var(--space-1) 0;
+}
+
+.app-menu-list.app-menu-up {
+  top: auto;
+  bottom: 100%;
 }
 
 .app-menu-list :slotted([role^="menuitem"]) {

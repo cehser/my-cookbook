@@ -226,6 +226,7 @@ onMounted(() => {
 
   /* --- Z-Index Layers -------------------- */
   --z-fab: 1000;
+  --z-bottom-nav: 1040;
   --z-mobile-bar: 100;
   --z-overlay: 1050;
   --z-actions: 10;

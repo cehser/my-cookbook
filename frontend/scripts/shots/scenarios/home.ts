@@ -59,6 +59,27 @@ export const scenarios: Scenario[] = [
     clicks: ["button[aria-label='Aktionen für Couscous-Salat']"],
   },
   {
+    name: "home-kartenmenue-unten",
+    description:
+      "Home (U.14, H-05): Kartenmenü der untersten Reihe über FAB und Bottom Nav bzw. nach oben geöffnet",
+    route: "/",
+    seed: {
+      user: { ...user, role: "admin" },
+      serverRecipes: [
+        ...recipes,
+        ...["Kartoffelsalat", "Linsencurry", "Minestrone", "Nudelauflauf"].map(
+          (name, i) =>
+            card(`1d5b2a40-1111-4c1a-9a01-00000000001${i}`, name, ["Alltag"]),
+        ),
+      ],
+    },
+    waitForText: "Nudelauflauf",
+    clicks: [
+      { scrollTo: "button[aria-label='Aktionen für Nudelauflauf']" },
+      "button[aria-label='Aktionen für Nudelauflauf']",
+    ],
+  },
+  {
     name: "home-tag-sheet",
     description:
       "Home (U.14): Kartenmenü → Tags öffnet den TagPicker, Änderung sofort gespeichert",

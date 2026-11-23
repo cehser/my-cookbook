@@ -384,10 +384,11 @@ const menu = ref<InstanceType<typeof AppMenu> | null>(null);
   z-index: var(--z-actions);
 }
 
-/* Offenes Menü über allen Karten und dem FAB (H-05); die Fläche des
-   Menüs fängt Tipps daneben ab */
+/* Offenes Menü über allen Karten, dem FAB und der Bottom Nav (H-05); die
+   Fläche des Menüs deckt beide ab und fängt Tipps daneben ab. Unter den
+   Sheets (ab 1050). */
 .recipe_card_container > .card-menu.is-open {
-  z-index: calc(var(--z-fab) + 1);
+  z-index: calc(var(--z-bottom-nav) + 1);
 }
 
 .card-menu :deep(.card-menu-toggle) {
