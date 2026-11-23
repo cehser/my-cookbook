@@ -52,7 +52,18 @@ const editorSeed = {
   ],
 };
 
+/** Neues Rezept (7.1): frische UUID, nur im Editor, nicht auf dem Server */
+const NEW_ID = "7a1e0000-0000-4000-8000-000000000071";
+
 export const scenarios: Scenario[] = [
+  {
+    name: "edit-neu-leer",
+    description:
+      "Neues Rezept (7.1, FAB): Editor im Modus „neu“, Titel mit Fokus, je eine leere Zutat- und Schrittzeile",
+    route: `/edit/${NEW_ID}?neu=1`,
+    seed: editorSeed,
+    waitForText: "Rezept-Inhalt",
+  },
   {
     name: "edit-oben",
     description:

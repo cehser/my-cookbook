@@ -30,7 +30,57 @@ const recipes: ServerRecipe[] = [
   card("1d5b2a40-1111-4c1a-9a01-000000000007", "Hefezopf", ["Kuchen"]),
 ];
 
+/** Entwurf eines neuen Rezepts (7.1) und eines bestehenden, je Nutzer */
+const draftsSeed = {
+  [`draft:${user.sub}:7a1e0000-0000-4000-8000-000000000071`]: JSON.stringify({
+    savedAt: "2026-11-23T18:05:00Z",
+    sub: user.sub,
+    isNew: true,
+    recipe: {
+      recipe_uuid: "7a1e0000-0000-4000-8000-000000000071",
+      recipe_name: "Zwetschgendatschi",
+      ingredients: [],
+      steps: [],
+      sections: [{ section: "" }],
+      lastUpdated: "2026-11-23T18:05:00Z",
+    },
+  }),
+  [`draft:${user.sub}:7a1e0000-0000-4000-8000-000000000072`]: JSON.stringify({
+    savedAt: "2026-11-23T18:10:00Z",
+    sub: user.sub,
+    isNew: true,
+    recipe: {
+      recipe_uuid: "7a1e0000-0000-4000-8000-000000000072",
+      recipe_name: "",
+      ingredients: [],
+      steps: [],
+      sections: [{ section: "" }],
+      lastUpdated: "2026-11-23T18:10:00Z",
+    },
+  }),
+  [`draft:${user.sub}:${apfelkuchen.id}`]: JSON.stringify({
+    savedAt: "2026-11-23T17:00:00Z",
+    sub: user.sub,
+    recipe: {
+      recipe_uuid: apfelkuchen.id,
+      recipe_name: "Apfelkuchen",
+      ingredients: [],
+      steps: [],
+      sections: [{ section: "" }],
+      lastUpdated: "2026-11-23T17:00:00Z",
+    },
+  }),
+};
+
 export const scenarios: Scenario[] = [
+  {
+    name: "home-entwuerfe",
+    description:
+      "Home (7.1): „Entwürfe“ mit neuem Rezept (Titel bzw. „Neues Rezept“) und bearbeitetem Rezept",
+    route: "/",
+    seed: { user, serverRecipes: recipes, localStorage: draftsSeed },
+    waitForText: "Entwürfe",
+  },
   {
     name: "home-karten",
     description:
