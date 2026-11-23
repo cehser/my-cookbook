@@ -1,0 +1,252 @@
+/* ============================================
+   Bootstrap auf die Design-Tokens (App.vue) abbilden (X-02)
+   ============================================
+   Wird in main.ts NACH bootstrap.css und bootstrap-vue-next.css
+   eingebunden: Bootstrap setzt seine Variablen selbst auf `:root`, bei
+   gleicher Spezifität gewinnt die spätere Regel.
+
+   Bootstrap-Komponenten lesen ihre Farben aus Komponenten-Variablen
+   (`--bs-btn-bg` …), die beim Kompilieren feststehen, nicht aus
+   `--bs-primary`. Deshalb werden sie hier je Komponente auf die Tokens
+   gesetzt. Komponenten setzen keine eigenen Farbwerte.
+
+   `*-rgb`-Tripel lassen sich nicht aus einem Hex-Token ableiten; sie stehen
+   hier je Theme als Zahl und müssen zu den Tokens in App.vue passen.
+   ============================================ */
+
+:root {
+  --color-primary-rgb: 90, 108, 50; /* = --color-primary hell */
+  --color-danger-rgb: 192, 57, 43; /* = --color-danger hell */
+
+  --bs-font-sans-serif: var(--font-family);
+  --bs-body-font-size: var(--font-size-base);
+  --bs-body-color: #2c2520;
+  --bs-body-color-rgb: 44, 37, 32;
+  --bs-border-color: #e0dbd5;
+  --bs-tertiary-bg: #ede9e3;
+  --bs-secondary-color: #675e57;
+  --bs-primary: var(--color-primary);
+  --bs-primary-rgb: var(--color-primary-rgb);
+  --bs-danger: var(--color-danger);
+  --bs-danger-rgb: var(--color-danger-rgb);
+  --bs-link-color: var(--color-primary);
+  --bs-link-color-rgb: var(--color-primary-rgb);
+  --bs-link-hover-color: var(--color-primary-hover);
+  --bs-link-hover-color-rgb: 75, 90, 41;
+  --bs-focus-ring-color: var(--color-focus-ring);
+}
+
+html[data-bs-theme="dark"] {
+  --color-primary-rgb: 143, 168, 92; /* = --color-primary dunkel */
+  --color-danger-rgb: 232, 119, 107; /* = --color-danger dunkel */
+
+  /* warm statt blaugrau */
+  --bs-body-color: #ece6df;
+  --bs-body-color-rgb: 236, 230, 223;
+  --bs-emphasis-color: #ece6df;
+  --bs-emphasis-color-rgb: 236, 230, 223;
+  --bs-secondary-color: rgba(236, 230, 223, 0.75);
+  --bs-secondary-color-rgb: 236, 230, 223;
+  --bs-secondary-bg: #2a2622;
+  --bs-secondary-bg-rgb: 42, 38, 34;
+  --bs-tertiary-color: rgba(236, 230, 223, 0.5);
+  --bs-tertiary-color-rgb: 236, 230, 223;
+  --bs-tertiary-bg: #322d29;
+  --bs-tertiary-bg-rgb: 50, 45, 41;
+  --bs-border-color: #3d3733;
+  --bs-border-color-translucent: rgba(255, 248, 240, 0.15);
+  --bs-primary: var(--color-primary);
+  --bs-primary-rgb: var(--color-primary-rgb);
+  --bs-danger: var(--color-danger);
+  --bs-danger-rgb: var(--color-danger-rgb);
+  --bs-link-color: var(--color-primary);
+  --bs-link-color-rgb: var(--color-primary-rgb);
+  --bs-link-hover-color: var(--color-primary-hover);
+  --bs-link-hover-color-rgb: 163, 188, 112;
+  --bs-heading-color: inherit;
+  --bs-focus-ring-color: var(--color-focus-ring);
+}
+
+/* --- Knöpfe ------------------------------ */
+.btn-primary {
+  --bs-btn-color: var(--color-text-on-primary);
+  --bs-btn-bg: var(--color-primary);
+  --bs-btn-border-color: var(--color-primary);
+  --bs-btn-hover-color: var(--color-text-on-primary);
+  --bs-btn-hover-bg: var(--color-primary-hover);
+  --bs-btn-hover-border-color: var(--color-primary-hover);
+  --bs-btn-focus-shadow-rgb: var(--color-primary-rgb);
+  --bs-btn-active-color: var(--color-text-on-primary);
+  --bs-btn-active-bg: var(--color-primary-hover);
+  --bs-btn-active-border-color: var(--color-primary-hover);
+  --bs-btn-disabled-color: var(--color-text-on-primary);
+  --bs-btn-disabled-bg: var(--color-primary);
+  --bs-btn-disabled-border-color: var(--color-primary);
+}
+
+.btn-outline-primary {
+  --bs-btn-color: var(--color-primary);
+  --bs-btn-border-color: var(--color-primary);
+  --bs-btn-hover-color: var(--color-text-on-primary);
+  --bs-btn-hover-bg: var(--color-primary);
+  --bs-btn-hover-border-color: var(--color-primary);
+  --bs-btn-focus-shadow-rgb: var(--color-primary-rgb);
+  --bs-btn-active-color: var(--color-text-on-primary);
+  --bs-btn-active-bg: var(--color-primary-hover);
+  --bs-btn-active-border-color: var(--color-primary-hover);
+  --bs-btn-disabled-color: var(--color-primary);
+  --bs-btn-disabled-bg: transparent;
+  --bs-btn-disabled-border-color: var(--color-primary);
+}
+
+/* Neutral: Nebenaktionen („Neu“, „Verwerfen“, Abbrechen im Sheet, Toast) */
+.btn-secondary,
+.btn-light {
+  --bs-btn-color: var(--color-text);
+  --bs-btn-bg: var(--color-neutral-bg);
+  --bs-btn-border-color: var(--color-neutral-bg);
+  --bs-btn-hover-color: var(--color-text);
+  --bs-btn-hover-bg: var(--color-neutral-hover);
+  --bs-btn-hover-border-color: var(--color-neutral-hover);
+  --bs-btn-focus-shadow-rgb: var(--color-primary-rgb);
+  --bs-btn-active-color: var(--color-text);
+  --bs-btn-active-bg: var(--color-neutral-hover);
+  --bs-btn-active-border-color: var(--color-neutral-hover);
+  --bs-btn-disabled-color: var(--color-text-muted);
+  --bs-btn-disabled-bg: var(--color-neutral-bg);
+  --bs-btn-disabled-border-color: var(--color-neutral-bg);
+}
+
+/* Umriss neutral: Rand mit 3:1, deaktiviert blass statt gleich (U.7, ◀▶) */
+.btn-outline-secondary {
+  --bs-btn-color: var(--color-text);
+  --bs-btn-border-color: var(--color-text-muted);
+  --bs-btn-hover-color: var(--color-text);
+  --bs-btn-hover-bg: var(--color-neutral-bg);
+  --bs-btn-hover-border-color: var(--color-text-muted);
+  --bs-btn-focus-shadow-rgb: var(--color-primary-rgb);
+  --bs-btn-active-color: var(--color-text);
+  --bs-btn-active-bg: var(--color-neutral-hover);
+  --bs-btn-active-border-color: var(--color-text-muted);
+  --bs-btn-disabled-color: var(--color-text-muted);
+  --bs-btn-disabled-bg: transparent;
+  --bs-btn-disabled-border-color: var(--color-border);
+}
+
+.btn-danger {
+  --bs-btn-color: var(--color-text-on-danger);
+  --bs-btn-bg: var(--color-danger);
+  --bs-btn-border-color: var(--color-danger);
+  --bs-btn-hover-color: var(--color-text-on-danger);
+  --bs-btn-hover-bg: var(--color-danger-hover);
+  --bs-btn-hover-border-color: var(--color-danger-hover);
+  --bs-btn-focus-shadow-rgb: var(--color-danger-rgb);
+  --bs-btn-active-color: var(--color-text-on-danger);
+  --bs-btn-active-bg: var(--color-danger-hover);
+  --bs-btn-active-border-color: var(--color-danger-hover);
+  --bs-btn-disabled-color: var(--color-text-on-danger);
+  --bs-btn-disabled-bg: var(--color-danger);
+  --bs-btn-disabled-border-color: var(--color-danger);
+}
+
+.btn-outline-danger {
+  --bs-btn-color: var(--color-danger);
+  --bs-btn-border-color: var(--color-danger);
+  --bs-btn-hover-color: var(--color-text-on-danger);
+  --bs-btn-hover-bg: var(--color-danger);
+  --bs-btn-hover-border-color: var(--color-danger);
+  --bs-btn-focus-shadow-rgb: var(--color-danger-rgb);
+  --bs-btn-active-color: var(--color-text-on-danger);
+  --bs-btn-active-bg: var(--color-danger-hover);
+  --bs-btn-active-border-color: var(--color-danger-hover);
+  --bs-btn-disabled-color: var(--color-danger);
+  --bs-btn-disabled-bg: transparent;
+  --bs-btn-disabled-border-color: var(--color-danger);
+}
+
+.btn-close {
+  --bs-btn-close-focus-shadow: 0 0 0 0.25rem var(--color-focus-ring);
+}
+
+/* --- Reiter (KI-Import) ------------------ */
+.nav {
+  --bs-nav-link-color: var(--color-primary);
+  --bs-nav-link-hover-color: var(--color-primary-hover);
+  --bs-nav-link-focus-box-shadow: 0 0 0 0.25rem var(--color-focus-ring);
+}
+
+.nav-tabs {
+  --bs-nav-tabs-link-active-color: var(--color-text);
+  --bs-nav-tabs-link-active-bg: var(--color-surface-raised);
+}
+
+.nav-pills {
+  --bs-nav-pills-link-active-color: var(--color-text-on-primary);
+  --bs-nav-pills-link-active-bg: var(--color-primary);
+}
+
+/* --- Formulare: Fokus und Auswahl -------- */
+.form-control:focus,
+.form-select:focus,
+.form-check-input:focus,
+.b-form-tags.focus {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 0.25rem var(--color-focus-ring);
+}
+
+.form-check-input:checked,
+.form-check-input[type="checkbox"]:indeterminate {
+  background-color: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+/* Schalter: Knopf beim Fokus in Primär statt Bootstrap-Hellblau */
+.form-switch .form-check-input:focus:not(:checked) {
+  --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%235a6c32'/%3e%3c/svg%3e");
+}
+
+html[data-bs-theme="dark"]
+  .form-switch
+  .form-check-input:focus:not(:checked) {
+  --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%238fa85c'/%3e%3c/svg%3e");
+}
+
+/* Hinweise: Info neutral-grün, Warnung aus den Warn-Tokens */
+.alert-info {
+  --bs-alert-color: var(--color-text);
+  --bs-alert-bg: var(--color-primary-subtle);
+  --bs-alert-border-color: var(--color-primary-subtle);
+  --bs-alert-link-color: var(--color-text);
+}
+
+.alert-warning {
+  --bs-alert-color: var(--color-warning-text);
+  --bs-alert-bg: var(--color-warning-bg);
+  --bs-alert-border-color: var(--color-warning-bg);
+  --bs-alert-link-color: var(--color-warning-text);
+}
+
+.progress,
+.progress-stacked {
+  --bs-progress-bar-bg: var(--color-primary);
+}
+
+/* --- Tags --------------------------------- */
+.badge.tag-badge {
+  background-color: var(--color-tag-bg);
+  color: var(--color-tag-text);
+  font-weight: var(--font-weight-medium);
+  border: 1px solid transparent;
+}
+
+/* Gewählter Tag-Filter (Suche) */
+.badge.tag-badge.is-selected {
+  background-color: var(--color-primary);
+  color: var(--color-text-on-primary);
+}
+
+/* Kleine Kennzahl-Badge auf hellem Grund (Zeit auf der Karte) */
+.badge.info-badge {
+  background-color: var(--color-surface-raised);
+  color: var(--color-text-muted);
+}

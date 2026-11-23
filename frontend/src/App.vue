@@ -142,11 +142,15 @@ onMounted(() => {
    ============================================ */
 
 /* --- Color Palette ----------------------- */
+/* Kontraste (X-01, U.10): Text ≥ 4,5:1, Bedienelemente ≥ 3:1 in hell und
+   dunkel; Werte in docs/DEVELOPMENT-GUIDELINES.md („Farben und Kontraste“).
+   Bootstrap-Abbildung: assets/bootstrap-theme.css (dort auch die *-rgb). */
 :root {
   /* Brand */
-  --color-primary: #6b7f3b; /* Olivgrün — Haupt-Akzent */
-  --color-primary-hover: #5a6c32;
+  --color-primary: #5a6c32; /* Olivgrün — Haupt-Akzent, Text und Fläche */
+  --color-primary-hover: #4b5a29;
   --color-primary-subtle: #e8eddb;
+  --color-focus-ring: rgba(90, 108, 50, 0.35);
 
   /* Surfaces */
   --color-surface: #f5f1eb; /* App-Content – einen Tick wärmer/dunkler */
@@ -157,21 +161,39 @@ onMounted(() => {
   /* Chrome (Header, Bottom Nav) */
   --color-chrome: #3b3531; /* Warmes Dunkelbraun */
   --color-chrome-text: #f5f0eb;
-  --color-chrome-muted: rgba(245, 240, 235, 0.5);
+  --color-chrome-muted: rgba(245, 240, 235, 0.7);
   --color-chrome-hover: rgba(245, 240, 235, 0.12);
   --color-chrome-border: rgba(245, 240, 235, 0.1);
 
   /* Text */
   --color-text: #2c2520; /* Warmes Schwarz */
-  --color-text-muted: #7a716a;
+  --color-text-muted: #675e57;
   --color-text-on-primary: #ffffff;
+  --color-text-on-danger: #ffffff;
+  --color-text-on-image: #ffffff; /* Schrift auf --color-image-label */
 
   /* Borders & Dividers */
   --color-border: #e0dbd5;
   --color-divider: #ede9e3;
 
+  /* Neutrale Knöpfe (btn-secondary, btn-light) */
+  --color-neutral-bg: #e8e4dc;
+  --color-neutral-hover: #ddd8cf;
+
+  /* Tags, Platzhalter, Überlagerungen auf Bildern */
+  --color-tag-bg: var(--color-primary-subtle);
+  --color-tag-text: var(--color-primary);
+  --color-placeholder-bg: var(--color-surface-dim);
+  --color-placeholder-icon: var(--color-text-muted);
+  --color-image-scrim: rgba(230, 230, 230, 0.6); /* Titel über dem Bild */
+  --color-image-label: rgba(0, 0, 0, 0.65); /* Seitenzahl auf Vorschau */
+  --color-image-hover: rgba(255, 255, 255, 0.2); /* Knöpfe auf dem Bild */
+  --color-highlight: rgba(255, 204, 0, 0.5); /* Suchtreffer */
+  --color-sortable-ghost: var(--color-primary-subtle);
+
   /* Semantic */
   --color-danger: #c0392b;
+  --color-danger-hover: #a93226;
   --color-warning: #e67e22;
   --color-warning-bg: #fdf3e6;
   --color-warning-text: #664d03;
@@ -246,6 +268,7 @@ html[data-bs-theme="dark"] {
   --color-primary: #8fa85c;
   --color-primary-hover: #a3bc70;
   --color-primary-subtle: #2e3425;
+  --color-focus-ring: rgba(143, 168, 92, 0.45);
 
   --color-surface: #1e1b18;
   --color-surface-dim: #2a2622; /* Body außerhalb – heller als Content */
@@ -254,17 +277,27 @@ html[data-bs-theme="dark"] {
 
   --color-chrome: #161311;
   --color-chrome-text: #e8e2db;
-  --color-chrome-muted: rgba(232, 226, 219, 0.45);
+  --color-chrome-muted: rgba(232, 226, 219, 0.7);
   --color-chrome-hover: rgba(232, 226, 219, 0.1);
   --color-chrome-border: rgba(232, 226, 219, 0.08);
 
   --color-text: #ece6df;
-  --color-text-muted: #a09690;
-  --color-text-on-primary: #ffffff;
+  --color-text-muted: #a69c95;
+  /* Primär und Gefahr sind dunkel hell: dunkle Schrift (Weiß: 2,65:1) */
+  --color-text-on-primary: #1e1b18;
+  --color-text-on-danger: #1e1b18;
 
   --color-border: #3d3733;
   --color-divider: #322d29;
 
+  --color-neutral-bg: #3d3733;
+  --color-neutral-hover: #4a433e;
+
+  --color-placeholder-bg: var(--color-surface-raised);
+  --color-image-scrim: rgba(30, 28, 26, 0.75);
+
+  --color-danger: #e8776b;
+  --color-danger-hover: #ee8f85;
   --color-warning-bg: #3a2e1a;
   --color-warning-text: #f0c674;
 
@@ -274,49 +307,9 @@ html[data-bs-theme="dark"] {
   --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.45);
   --shadow-fab: 0 4px 12px rgba(0, 0, 0, 0.45);
   --shadow-fab-hover: 0 6px 16px rgba(0, 0, 0, 0.55);
-
-  /* Bootstrap Overrides – warm statt blaugrau */
-  --bs-body-color: #ece6df;
-  --bs-body-color-rgb: 236, 230, 223;
-  --bs-emphasis-color: #ece6df;
-  --bs-emphasis-color-rgb: 236, 230, 223;
-  --bs-secondary-color: rgba(236, 230, 223, 0.75);
-  --bs-secondary-color-rgb: 236, 230, 223;
-  --bs-secondary-bg: #2a2622;
-  --bs-secondary-bg-rgb: 42, 38, 34;
-  --bs-tertiary-color: rgba(236, 230, 223, 0.5);
-  --bs-tertiary-color-rgb: 236, 230, 223;
-  --bs-tertiary-bg: #322d29;
-  --bs-tertiary-bg-rgb: 50, 45, 41;
-  --bs-border-color: #3d3733;
-  --bs-border-color-translucent: rgba(255, 248, 240, 0.15);
-  --bs-primary: #8fa85c;
-  --bs-primary-rgb: 143, 168, 92;
-  --bs-link-color: #8fa85c;
-  --bs-link-hover-color: #a3bc70;
-  --bs-link-color-rgb: 143, 168, 92;
-  --bs-link-hover-color-rgb: 163, 188, 112;
-  --bs-heading-color: inherit;
 }
 
-/* --- Bootstrap Overrides (cascade) ------- */
-:root {
-  --bs-font-sans-serif: var(--font-family);
-  --bs-body-font-size: var(--font-size-base);
-  --bs-body-color: #2c2520;
-  --bs-body-color-rgb: 44, 37, 32;
-  --bs-border-color: #e0dbd5;
-  --bs-tertiary-bg: #ede9e3;
-  --bs-secondary-color: #7a716a;
-  --bs-primary: #6b7f3b;
-  --bs-primary-rgb: 107, 127, 59;
-  --bs-link-color: #6b7f3b;
-  --bs-link-hover-color: #5a6c32;
-  --bs-link-color-rgb: 107, 127, 59;
-  --bs-link-hover-color-rgb: 90, 108, 50;
-}
-
-/* Dark BS overrides handled in html[data-bs-theme="dark"] above */
+/* Bootstrap-Variablen und -Komponenten: assets/bootstrap-theme.css */
 
 /* --- Base Styles ------------------------- */
 html {
