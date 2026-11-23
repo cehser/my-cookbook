@@ -1,6 +1,6 @@
 # Bericht U.5: Editor – Rahmen und Kopf
 
-> Branch `U.5-editor-rahmen-und-kopf` · Basis `d8f994a` (+ `main@e851670` hereingeholt, W.47) · Stand siehe letzter Commit · 2026-11-23 · Dauer: 16:35 – 17:20 (45 min) + Nacharbeit 1: 17:23 – 17:34 (11 min), davon Warten an Checkpoints 0 min · Status: fertig
+> Branch `U.5-editor-rahmen-und-kopf` · Basis `d8f994a` (+ `main@e851670` hereingeholt, W.47; + `main@4e79428`, U.4) · Stand siehe letzter Commit · 2026-11-23 · Dauer: 16:35 – 17:20 (45 min) + Nacharbeit 1: 17:23 – 17:34 (11 min) + Nacharbeit 2: 17:34 – 17:38 (4 min), davon Warten an Checkpoints 0 min · Status: fertig
 
 ## Ergebnis
 Der Editor hat eine Kopfleiste `Schließen · Status · ↶ ↷ ⋮ · Speichern` mit Speicherstand in Worten (`aria-live`), ein Entwurf-Banner mit Zeitpunkt und „Verwerfen“ samt Rückgängig-Toast und ein Verlassen-Sheet (Speichern / Als Entwurf behalten / Verwerfen / Weiter bearbeiten) für alle Router-Wege. Tags lassen sich im Editor über Chips und das neue `TagPicker`-Sheet bearbeiten; „Ergibt“ nimmt Komma, Punkt und Brüche. Die Seite folgt Skizze 5.6, „Weitere Angaben“ steht zugeklappt am Ende. `Edit.vue` ist von 710 auf 494 Zeilen geschrumpft.
@@ -64,6 +64,20 @@ Der Editor hat eine Kopfleiste `Schließen · Status · ↶ ↷ ⋮ · Speichern
   - `build` grün (40,8 s)
   - Gesamtsuite mit `--sequence.shuffle --sequence.seed=42`: 603 grün
 - Nicht in dieser Runde: Konflikt mit U.4 in `scripts/shots/scenarios.ts` (laut Master nach dessen Merge)
+- Runde 2, Befund 1 (`main` mit U.4 hereinholen) → `f7ee58c`:
+  - Konflikt in `scenarios.ts` gelöst, beide Seiten behalten. Beide deklarierten `lasagne`; die Editor-Variante heißt jetzt `editLasagne`.
+  - `npm run shots -- --list` zeigt 24 Szenarien: 6× `edit-*` (U.5), 7 aus U.4, 11 bestehende.
+- Runde 2, Befund 2 (Folgepunkt aus U.4) → `267ae1f`:
+  - Vorschau und Bildbereich im Editor nutzen `own_picture_src` statt `picture_src`. Ohne eigenes Bild zeigt die Vorschau wie die Rezeptansicht den kompakten Kopf ohne Platzhalter.
+  - `EditImage` braucht keinen Abgleich mit der Platzhalter-URL mehr.
+  - Tests in `Edit.spec.ts` für Vorschau ohne und mit Bild. Gegenprobe mit `picture_src`: beide scheitern.
+  - Beim Gegenproben setzte `git checkout -- Edit.vue` auch die noch nicht committete Umstellung zurück. Ich habe sie sofort neu eingespielt und getestet; kein Verlust im Commit.
+- Verifikation nach Runde 2:
+  - `lint:check` 0 Probleme (9,9 s)
+  - `typecheck` grün (8,8 s)
+  - `test` 56 Dateien, 635 Tests grün (Vitest 5,4 s)
+  - `build` grün (4,2 s)
+  - Gesamtsuite mit `--sequence.shuffle --sequence.seed=1234`: 635 grün
 
 ## Abweichungen vom Auftrag
 - **Status-Zeile auf dem iPhone unter der Leiste** (< 576 px) statt zwischen den Knöpfen: Die ≈ 60–70 pt reichten in 13 px nicht ohne Wortbruch (Screenshot). Konzept 5.1 nennt das als Ausweg.
