@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, nextTick, onBeforeUnmount, watch } from "vue";
+import { ref, computed, nextTick } from "vue";
 import { useRouter, useRoute, onBeforeRouteLeave } from "vue-router";
 import { onKeyStroke } from "@vueuse/core";
 import SectionList from "@/components/edit/SectionList.vue";
@@ -15,20 +15,17 @@ import { useRecipeHelper } from "@/composables/useRecipeHelper";
 import { useToast } from "@/composables/useToast";
 import { useConfirm, type SheetAction } from "@/composables/useConfirm";
 import { useDraft, type DraftEntry } from "@/composables/useDraft";
-import { useDraftImages } from "@/composables/useDraftImages";
+import {
+  useEditImages,
+  IMAGE_DRAFT_FAILED_TEXT,
+} from "@/composables/useEditImages";
 import { useEditHistory } from "@/composables/useEditHistory";
 import { NEW_QUERY, useNewRecipe } from "@/composables/useNewRecipe";
 import { useRecipeStore } from "@/store/recipeStore";
-import { uploadImages } from "@/store/imageUploads";
 import { currentUserSub } from "@/auth/userManager";
 import { editStatus } from "@/js/editStatus";
 import { findInvalidQuantity } from "@/js/invalidQuantity";
 import { normalizeForEditor } from "@/js/recipeSections";
-import {
-  isEmptyImages,
-  queueImageUploads,
-  type DraftImages,
-} from "@/js/draftImages";
 import { editUrl } from "@/js/slug";
 import {
   EMPTY_RECIPE_TEXT,
@@ -97,26 +94,20 @@ const isDirty = computed(
     !!loadedSnapshot.value &&
     currentJson.value !== loadedSnapshot.value,
 );
-const file = ref<File | null>(null);
-const delete_image = ref(false);
-/** Vorlagenseiten eines neuen Rezepts aus dem KI-Import (noch nicht hochgeladen) */
-const sources = ref<Blob[]>(newMode.initialSources);
-const imageChanged = computed(
-  () => !!file.value || delete_image.value || sources.value.length > 0,
-);
+// Fotos: Felder, Entwurf in der IndexedDB, Upload nach dem Speichern
+const images = useEditImages({
+  uuid: idRef,
+  sub: userSub,
+  initialSources: newMode.initialSources,
+  ownPictureSrc: own_picture_src,
+  onDraftSaved: () => void flushDraft(),
+});
+const { file, deleteImage: delete_image, sources, pictureSrc } = images;
+const imageChanged = images.changed;
 const hasChanges = computed(() => isDirty.value || imageChanged.value);
 const saving = ref(false);
 const editRoot = ref<HTMLElement>();
 const showPreview = ref(false);
-
-// Gespeichertes Foto bis zum Neuladen des Rezepts anzeigen (Upload im Hintergrund)
-const committedPhoto = ref<string | null>(null);
-const pictureSrc = computed(() =>
-  committedPhoto.value === null ? own_picture_src.value : committedPhoto.value,
-);
-onBeforeUnmount(() => {
-  if (committedPhoto.value) URL.revokeObjectURL(committedPhoto.value);
-});
 
 // --- Entwurf ---
 const {
@@ -131,36 +122,8 @@ const {
 const DRAFT_FAILED_TEXT =
   "Entwurf nicht gesichert: Speicher auf diesem Gerät nicht verfügbar. Bitte speichern oder weiter bearbeiten.";
 
-// Fotos im Entwurf (IndexedDB); gesichert → Rezeptentwurf mitsichern, damit
-// er auf Home erscheint
-const draftImages = useDraftImages({
-  uuid: idRef,
-  sub: userSub,
-  file,
-  deleteImage: delete_image,
-  sources,
-  onSaved: () => void flushDraft(),
-});
-/** Foto-Änderung liegt (noch) nicht im Entwurf */
-const imageUnsaved = computed(
-  () => imageChanged.value && draftImages.state.value !== "saved",
-);
-const IMAGE_TOO_LARGE_TEXT =
-  "Fotos zu groß für den Entwurf (höchstens 25 MB). Sie gelten nur mit Speichern.";
-const IMAGE_DRAFT_FAILED_TEXT =
-  "Foto nicht im Entwurf gesichert: Speicher auf diesem Gerät nicht verfügbar. Es gilt nur mit Speichern.";
 const IMAGE_NOT_KEPT_TEXT =
   "Das Foto bleibt nicht im Entwurf, es gilt nur mit Speichern.";
-let warnedState: string | null = null;
-// Hinweis einmal je Fehlerart, nicht bei jeder Änderung
-function warnImageState(state: string) {
-  if (state === warnedState) return;
-  warnedState = state === "tooLarge" || state === "failed" ? state : null;
-  if (state === "tooLarge") toast(IMAGE_TOO_LARGE_TEXT, "warning");
-  else if (state === "failed" && imageChanged.value) {
-    toast(IMAGE_DRAFT_FAILED_TEXT, "warning");
-  }
-}
 
 // Banner bis zur ersten Änderung bzw. bis zum Schließen (Konzept 4.4)
 const bannerFor = ref<string | null>(null);
@@ -198,7 +161,7 @@ const { undo, redo, canUndo, canRedo, reset } = useEditHistory(
         reset();
         bannerFor.value = JSON.stringify(current_recipe.value);
       }
-      void draftImages.restore();
+      void images.restore();
       if (isNew.value && !current_recipe.value?.recipe_name) focusTitle();
       if (route.query?.draft) {
         router.replace({
@@ -214,7 +177,7 @@ const status = computed(() =>
   editStatus({
     saving: saving.value,
     dirty: hasChanges.value,
-    imagePending: imageUnsaved.value,
+    imagePending: images.unsaved.value,
     draftState: draftState.value,
     isNew: isNew.value,
     local:
@@ -238,62 +201,6 @@ const notLoadable = computed(
 );
 const NOT_LOADABLE_TEXT =
   "Rezept konnte nicht geladen werden. Bearbeiten ist erst wieder möglich, wenn der Server erreichbar ist.";
-const IMAGE_LATER_TEXT =
-  "Foto noch nicht übertragen, es wird beim nächsten Online-Start erneut versucht.";
-const IMAGE_FAILED_TEXT = "Foto konnte nicht hochgeladen werden.";
-const IMAGE_LOST_TEXT =
-  "Foto nicht gespeichert: Speicher auf diesem Gerät nicht verfügbar.";
-
-/**
- * Fotos nach dem Speichern: aus dem Entwurf in die Upload-Vormerkung, dann
- * hochladen, sobald der Server das Rezept hat (`local`: nach der Übertragung,
- * `recipeStore.transferPending`). Ohne IndexedDB direkt hochladen bzw. bei
- * `local` ehrlich melden.
- */
-async function commitImages(
-  uuid: string,
-  images: DraftImages,
-  status: "saved" | "created" | "local",
-) {
-  if (isEmptyImages(images)) return;
-  let queued = false;
-  if (userSub.value) {
-    try {
-      await queueImageUploads(userSub.value, uuid, images);
-      queued = true;
-    } catch (e) {
-      console.warn("Fotos nicht vorgemerkt", e);
-    }
-  }
-  // Anzeige bis zum Neuladen; die Felder leeren löscht die Fotos im Entwurf
-  if (images.photo !== undefined) {
-    if (committedPhoto.value) URL.revokeObjectURL(committedPhoto.value);
-    committedPhoto.value = images.photo
-      ? URL.createObjectURL(images.photo)
-      : "";
-  }
-  file.value = null;
-  delete_image.value = false;
-  sources.value = [];
-  if (status === "local") {
-    if (!queued) toast(IMAGE_LOST_TEXT, "warning");
-    return;
-  }
-  if (queued) {
-    void store.uploadQueuedImages().then((report) => {
-      if (report.remaining > 0) toast(IMAGE_LATER_TEXT, "warning");
-      else if (report.dropped > 0) toast(IMAGE_FAILED_TEXT, "danger");
-    });
-    return;
-  }
-  void uploadImages(uuid, images, {
-    onPhoto: (id, imageId) => {
-      const listed = store.recipes.find((r) => r.recipe_uuid === id);
-      if (listed) listed.first_image_id = imageId;
-    },
-  }).catch(() => toast(IMAGE_FAILED_TEXT, "danger"));
-}
-
 /**
  * Speichern. `true`, wenn nichts offen bleibt (gespeichert, vorgemerkt oder
  * unverändert); bei `failed` bleiben Entwurf und Änderungen, der Grund kommt
@@ -342,7 +249,7 @@ async function saveRecipe(): Promise<boolean> {
   }
   recipe.lastUpdated = new Date().toISOString();
   const uuid = recipe.recipe_uuid;
-  const images = draftImages.current();
+  const changes = images.current();
   const json = JSON.stringify(recipe);
   const creating = isNew.value;
   saving.value = true;
@@ -353,7 +260,7 @@ async function saveRecipe(): Promise<boolean> {
         toast(appendToast(result, "").message, "danger");
         return false;
       }
-      await commitImages(uuid, images, result.status);
+      await images.commit(uuid, changes, result.status);
       if (currentJson.value === json) discardDraft();
       loadedSnapshot.value = json;
       // Ab jetzt ein normales Rezept: Route ohne Kennzeichen
@@ -371,7 +278,7 @@ async function saveRecipe(): Promise<boolean> {
       toast(saveFailedMessage(result.error), "danger");
       return false;
     }
-    await commitImages(uuid, images, result.status);
+    await images.commit(uuid, changes, result.status);
     // Nur verwerfen, was gespeichert wurde (nicht spätere Eingaben)
     if (currentJson.value === json) discardDraft();
     loadedSnapshot.value = json;
@@ -392,9 +299,7 @@ async function saveRecipe(): Promise<boolean> {
 function resetToSaved() {
   current_recipe.value = JSON.parse(loadedSnapshot.value) as Recipe;
   // Felder leeren löscht auch die Fotos im Entwurf
-  file.value = null;
-  delete_image.value = false;
-  sources.value = [];
+  images.clear();
 }
 
 // ⋮ „Änderungen verwerfen …“: Rückfrage, bleibt im Editor
@@ -420,9 +325,7 @@ async function revertRecipe() {
   const original = store.recipes[selected.value];
   if (original) {
     // loadRecipe sets isLoaded=false → history pauses, then isLoaded=true → history resets
-    file.value = null;
-    delete_image.value = false;
-    sources.value = [];
+    images.clear();
     await loadRecipe(original);
     discardDraft();
     toast("Zurückgesetzt.", "info");
@@ -433,11 +336,7 @@ async function revertRecipe() {
 function discardFromBanner() {
   const entry: DraftEntry | null = peekDraft();
   const draftRecipe = current_recipe.value;
-  const images = {
-    file: file.value,
-    deleteImage: delete_image.value,
-    sources: sources.value,
-  };
+  const before = images.snapshot();
   bannerFor.value = null;
   resetToSaved();
   discardDraft();
@@ -447,9 +346,7 @@ function discardFromBanner() {
       onClick: () => {
         current_recipe.value = draftRecipe;
         if (entry) putDraft(entry);
-        file.value = images.file;
-        delete_image.value = images.deleteImage;
-        sources.value = images.sources;
+        images.apply(before);
       },
     },
   });
@@ -469,10 +366,7 @@ onBeforeRouteLeave(() => {
 async function askLeave(): Promise<boolean> {
   const name = current_recipe.value?.recipe_name?.trim();
   // Foto nicht im Entwurf (IndexedDB fehlt, zu groß): gilt nur mit Speichern
-  const imageLost =
-    imageChanged.value &&
-    (draftImages.state.value === "failed" ||
-      draftImages.state.value === "tooLarge");
+  const imageLost = images.lost.value;
   const actions: SheetAction[] = [
     { key: "save", label: "Speichern", variant: "primary" },
   ];
@@ -508,7 +402,7 @@ async function askLeave(): Promise<boolean> {
         return false;
       }
       // Fotos: laufendes Schreiben abwarten; neu gescheitert → melden, bleiben
-      if (!(await draftImages.flush()) && !imageLost && imageChanged.value) {
+      if (!(await images.flush()) && !imageLost && imageChanged.value) {
         toast(IMAGE_DRAFT_FAILED_TEXT, "danger");
         return false;
       }
@@ -518,7 +412,7 @@ async function askLeave(): Promise<boolean> {
       resetToSaved();
       discardDraft();
       // Löschen der Fotos im Entwurf abwarten: nichts bleibt zurück
-      await draftImages.flush();
+      await images.flush();
       return true;
     default:
       return false;
@@ -529,12 +423,6 @@ function close() {
   if (!window.history.state?.back) router.push("/");
   else router.back();
 }
-
-// Hinweis, sobald Fotos nicht in den Entwurf passen
-watch(
-  () => draftImages.state.value,
-  (state) => warnImageState(state),
-);
 </script>
 
 <template>
