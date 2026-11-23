@@ -47,6 +47,14 @@ import {
   transferPending,
   type TransferReport,
 } from "@/store/pendingCreates";
+import {
+  cancelDeletion,
+  clearDeletion,
+  dueDeletions,
+  heldDeletions,
+  scheduleDeletion,
+  UNDO_MS,
+} from "@/store/pendingDeletes";
 import { saveChange, sessionError, type SaveResult } from "@/store/saveRecipe";
 import {
   markListRows,
@@ -90,6 +98,47 @@ export type AppendResult =
 export type DeleteResult =
   { status: "deleted" } | { status: "failed"; error: unknown };
 
+/** Verzögerte Löschung vom Server abgelehnt (für den Toast) */
+export interface DeleteRejected {
+  recipe_name: string | undefined;
+  error: unknown;
+}
+
+// Verzögerte Löschungen dieses Tabs (U.18, `scheduleDelete`):
+// Timer bis zum Senden, ausgeblendete Zeilen samt Stelle (für Rückgängig
+// und das Wiederzeigen nach Ablehnung), laufendes Senden.
+const deleteTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const hiddenRows = new Map<string, { recipe: Recipe; index: number }>();
+const committing = new Set<string>();
+// Senden gescheitert (Ausfall): nächste Übertragung erneut, auch ohne IDB
+const retryDeletes = new Set<string>();
+
+/**
+ * Zum Löschen vorgemerkte Rezepte aus einer geladenen Liste nehmen und mit
+ * ihrer Stelle merken (Rückgängig, Ablehnung).
+ */
+function withoutHeld(recipes: Recipe[], held: ReadonlySet<string>): Recipe[] {
+  if (held.size === 0) return recipes;
+  const visible: Recipe[] = [];
+  recipes.forEach((recipe, index) => {
+    if (held.has(recipe.recipe_uuid)) {
+      hiddenRows.set(recipe.recipe_uuid, { recipe, index });
+    } else {
+      visible.push(recipe);
+    }
+  });
+  return visible;
+}
+
+/** Nur Tests: Timer und Merker der verzögerten Löschungen verwerfen. */
+export function resetScheduledDeletes(): void {
+  for (const timer of deleteTimers.values()) clearTimeout(timer);
+  deleteTimers.clear();
+  hiddenRows.clear();
+  committing.clear();
+  retryDeletes.clear();
+}
+
 // Bis die Rolle feststeht: keine Bearbeiten-Elemente (sicherer Vorgabewert)
 const default_settings: Settings = {
   role: "readonly",
@@ -131,6 +180,8 @@ export const useRecipeStore = defineStore("recipe", {
     rejectedIds: [] as string[],
     /** `sub` der Sitzung (auch abgelaufen), für Rechte in der Oberfläche */
     userSub: null as string | null,
+    /** Zuletzt abgelehnte verzögerte Löschung (für Toasts) */
+    deleteRejected: null as DeleteRejected | null,
   }),
 
   getters: {
@@ -196,10 +247,16 @@ export const useRecipeStore = defineStore("recipe", {
       if (await isAuthenticated()) await this.transferPending();
     },
 
-    /** Vorgemerkte Rezepte übertragen (nur mit gültiger Sitzung aufrufen). */
+    /**
+     * Vorgemerktes übertragen (nur mit gültiger Sitzung aufrufen): erst
+     * abgelaufene Löschungen, dann Anlagen (ohne die zum Löschen
+     * vorgemerkten).
+     */
     async transferPending(): Promise<void> {
+      await this.flushDueDeletes();
       const report = await transferPending({
         onCreated: (detail) => this.insertCreated(detailToRecipe(detail)),
+        held: await heldDeletions(),
       });
       // Parallele Aufrufer teilen den Lauf und damit dasselbe Objekt: Die
       // zweite Zuweisung ändert nichts, der Toast erscheint einmal.
@@ -240,11 +297,12 @@ export const useRecipeStore = defineStore("recipe", {
 
     /** Zeigt vorhandene Cache-Daten als vorläufigen Stand. */
     async showCachedData() {
-      const [settings, recipes, favorites, pending] = await Promise.all([
+      const [settings, recipes, favorites, pending, held] = await Promise.all([
         readSettings(),
         readRecipes(),
         readFavorites(),
         listPending(),
+        heldDeletions(),
       ]);
       if (!settings && !recipes && !favorites) return;
       // Nur übernehmen, solange nichts Verbindliches geladen ist
@@ -253,7 +311,9 @@ export const useRecipeStore = defineStore("recipe", {
         this.settings = settings;
         this.roleKnown = true;
       }
-      if (recipes) this.recipes = markListRows(recipes, pending);
+      if (recipes) {
+        this.recipes = withoutHeld(markListRows(recipes, pending), held);
+      }
       if (favorites) this.favorites = favorites;
       this.dataSource = "cache";
     },
@@ -310,7 +370,11 @@ export const useRecipeStore = defineStore("recipe", {
       const val = await readRecipes();
       if (val) {
         const pending = await listPending();
-        this.recipes = this.withPendingIds(markListRows(val, pending), pending);
+        const held = await heldDeletions();
+        this.recipes = withoutHeld(
+          this.withPendingIds(markListRows(val, pending), pending),
+          held,
+        );
         return "cache";
       }
       console.warn("Fallback to localstorage");
@@ -330,6 +394,7 @@ export const useRecipeStore = defineStore("recipe", {
       }
 
       recipes = this.withPendingIds(recipes, await listPending());
+      recipes = withoutHeld(recipes, await heldDeletions());
       void writeRecipes(recipes);
       this.recipes = recipes;
       return source;
@@ -421,6 +486,120 @@ export const useRecipeStore = defineStore("recipe", {
       const index = this.recipes.findIndex((r) => r.recipe_uuid === uuid);
       if (index >= 0) this.recipes.splice(index, 1);
       this.saveRecipes();
+    },
+
+    /**
+     * Löschen mit Rückgängig (U.18): nimmt das Rezept sofort aus der Liste,
+     * merkt die Löschung dauerhaft vor (`store/pendingDeletes.ts`) und
+     * sendet sie nach `UNDO_MS` über `deleteRecipe` (`commitDelete`). Auch
+     * offline: Die Löschung bleibt dann vorgemerkt. `failed` nur für ein
+     * unbekanntes Rezept.
+     */
+    async scheduleDelete(uuid: string): Promise<DeleteResult> {
+      const index = this.recipes.findIndex((r) => r.recipe_uuid === uuid);
+      if (index < 0) {
+        return { status: "failed", error: new Error("Rezept nicht gefunden") };
+      }
+      // Sofort und vor dem ersten `await` ausblenden (auch für Listenabrufe)
+      const [recipe] = this.recipes.splice(index, 1);
+      hiddenRows.set(uuid, { recipe, index });
+      const persisted = scheduleDeletion(uuid);
+      this.saveRecipes();
+      await persisted;
+      const previous = deleteTimers.get(uuid);
+      if (previous) clearTimeout(previous);
+      deleteTimers.set(
+        uuid,
+        setTimeout(() => {
+          deleteTimers.delete(uuid);
+          void this.commitDelete(uuid);
+        }, UNDO_MS),
+      );
+      return { status: "deleted" };
+    },
+
+    /**
+     * Rückgängig: Löschung zurücknehmen, das Rezept kommt an seine Stelle
+     * zurück, es geht kein `DELETE` raus. `false`, wenn die Frist abgelaufen
+     * ist bzw. das Senden läuft, oder wenn die Vormerkung nicht entfernt
+     * werden konnte (dann wird jetzt gelöscht).
+     */
+    async undoDelete(uuid: string): Promise<boolean> {
+      const timer = deleteTimers.get(uuid);
+      if (!timer || committing.has(uuid)) return false;
+      clearTimeout(timer);
+      deleteTimers.delete(uuid);
+      try {
+        await cancelDeletion(uuid);
+      } catch (e) {
+        console.warn("Undo of deletion not stored, deleting now", e);
+        void this.commitDelete(uuid);
+        return false;
+      }
+      this.restoreRow(uuid);
+      return true;
+    },
+
+    /** Ausgeblendetes Rezept an seiner Stelle wieder zeigen. */
+    restoreRow(uuid: string) {
+      const row = hiddenRows.get(uuid);
+      hiddenRows.delete(uuid);
+      if (!row || this.recipes.some((r) => r.recipe_uuid === uuid)) return;
+      this.recipes.splice(
+        Math.min(row.index, this.recipes.length),
+        0,
+        row.recipe,
+      );
+      this.saveRecipes();
+    },
+
+    /**
+     * Vorgemerkte Löschung senden (`deleteRecipe`: Vormerkung, Ersteller-
+     * Abgleich, 404 als Erfolg). Ausfall (offline, abgelaufene Sitzung,
+     * 5xx, Vormerkung nicht lesbar): bleibt vorgemerkt und ausgeblendet, die
+     * nächste Übertragung sendet erneut. Übrige 4xx: aufgegeben, das Rezept
+     * erscheint wieder, Meldung über `deleteRejected`.
+     */
+    async commitDelete(uuid: string): Promise<void> {
+      if (committing.has(uuid)) return;
+      committing.add(uuid);
+      try {
+        const result = await this.deleteRecipe(uuid);
+        retryDeletes.delete(uuid);
+        if (result.status === "deleted") {
+          hiddenRows.delete(uuid);
+          await clearDeletion(uuid);
+          return;
+        }
+        if (!isClientError(result.error)) {
+          console.warn("Deletion not sent, will retry", result.error);
+          retryDeletes.add(uuid);
+          return;
+        }
+        await clearDeletion(uuid);
+        const name = hiddenRows.get(uuid)?.recipe.recipe_name;
+        this.restoreRow(uuid);
+        this.deleteRejected = { recipe_name: name, error: result.error };
+      } finally {
+        committing.delete(uuid);
+      }
+    },
+
+    /**
+     * Abgelaufene Löschungen senden (Start, App war in der Frist
+     * geschlossen; offline). Nicht fällige bleiben dem auslösenden Tab.
+     */
+    async flushDueDeletes(): Promise<void> {
+      const due = new Set([...(await dueDeletions()), ...retryDeletes]);
+      for (const uuid of due) {
+        const timer = deleteTimers.get(uuid);
+        if (timer) {
+          // Timer gedrosselt (Hintergrund): Die Frist ist ohnehin um
+          clearTimeout(timer);
+          deleteTimers.delete(uuid);
+        }
+        await this.commitDelete(uuid);
+      }
     },
 
     /**
@@ -683,6 +862,9 @@ export const useRecipeStore = defineStore("recipe", {
       const seq = startListFetch();
       const items = await recipeApi.listAll();
       const { pending, deleted } = await readPending();
+      // Zum Löschen vorgemerkte (Rückgängig, ausstehend) nicht wieder zeigen;
+      // zuletzt gelesen, danach läuft alles ohne `await` bis zur Zuweisung
+      const held = await heldDeletions();
       // Gelöschte Vorgemerkte, deren `DELETE` aussteht, nicht wieder zeigen
       const fromApi = items
         .map(listItemToRecipe)
@@ -690,7 +872,7 @@ export const useRecipeStore = defineStore("recipe", {
       const merged = mergeFetched(seq, fromApi);
       if (!merged) return;
       // Vorgemerkte (noch nicht übertragene) Rezepte bleiben sichtbar.
-      this.recipes = this.withPendingIds(merged, pending);
+      this.recipes = withoutHeld(this.withPendingIds(merged, pending), held);
       void writeRecipes(deepCopyJSON(this.recipes));
       this.prefetchRecipeDetails(fromApi);
     },

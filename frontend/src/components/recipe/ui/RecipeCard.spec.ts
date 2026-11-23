@@ -23,10 +23,6 @@ const push = vi.hoisted(() => vi.fn());
 vi.mock("vue-router", () => ({ useRouter: () => ({ push }) }));
 const toast = vi.hoisted(() => vi.fn());
 vi.mock("@/composables/useToast", () => ({ useToast: () => ({ toast }) }));
-const confirm = vi.hoisted(() => vi.fn());
-vi.mock("@/composables/useConfirm", () => ({
-  useConfirm: () => ({ confirm }),
-}));
 vi.mock("@/composables/useDraftIndex", () => ({
   useDraftIndex: () => ({ hasDraft: () => false }),
 }));
@@ -161,19 +157,16 @@ describe("RecipeCard", () => {
     expect(star(w).exists()).toBe(false);
   });
 
-  it("Löschen fragt nach und meldet erst nach Bestätigung", async () => {
-    confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  it("Löschen meldet sofort, ohne Rückfrage (Rückgängig im Toast, U.18)", async () => {
     const w = render({ role: "admin" }, { canDelete: true });
-    for (let i = 0; i < 2; i++) {
-      await openMenu(w);
-      const item = body()
-        .findAll("[role='menuitem']")
-        .find((b) => b.text() === "Löschen");
-      await item!.trigger("click");
-      await flushPromises();
-    }
-    expect(confirm).toHaveBeenCalledTimes(2);
+    await openMenu(w);
+    const item = body()
+      .findAll("[role='menuitem']")
+      .find((b) => b.text() === "Löschen");
+    await item!.trigger("click");
+    await flushPromises();
     expect(w.emitted("delete")).toHaveLength(1);
+    expect(body().find("[role='dialog']").exists()).toBe(false);
   });
 
   it("Tags: Menü öffnet den TagPicker, Änderung sofort gespeichert", async () => {

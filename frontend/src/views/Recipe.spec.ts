@@ -5,35 +5,31 @@ import type { Recipe } from "@/types/recipe";
 import { canEdit } from "@/auth/role";
 import type { Settings } from "@/types/settings";
 
-const { store, push, toast, current, confirm, view, recent } = vi.hoisted(
-  () => ({
-    store: {
-      settings: {} as Settings,
-      favorites: [] as string[],
-      recipes: [] as Recipe[],
-      pendingIds: [] as string[],
-      recipeListSource: null as "api" | "cache" | "none" | null,
-      canEdit: false,
-      canDelete: (() => false) as (r: Recipe) => boolean,
-      localStatus: (() => null) as (
-        id: string,
-      ) => "pending" | "rejected" | null,
-      deleteRecipe: vi.fn(),
-      addFavorite: vi.fn(),
-      removeFavorite: vi.fn(),
-    },
-    push: vi.fn(),
-    toast: vi.fn(),
-    confirm: vi.fn(),
-    current: {
-      recipe_uuid: "r1",
-      recipe_name: "Apfelkuchen",
-    } as Recipe,
-    /** `useRecipeHelper` liefert kein Rezept (unbekannte ID, R-09) */
-    view: { missing: false },
-    recent: { trackRecipe: vi.fn(), forgetRecipe: vi.fn() },
-  }),
-);
+const { store, push, toast, current, view, recent } = vi.hoisted(() => ({
+  store: {
+    settings: {} as Settings,
+    favorites: [] as string[],
+    recipes: [] as Recipe[],
+    pendingIds: [] as string[],
+    recipeListSource: null as "api" | "cache" | "none" | null,
+    canEdit: false,
+    canDelete: (() => false) as (r: Recipe) => boolean,
+    localStatus: (() => null) as (id: string) => "pending" | "rejected" | null,
+    scheduleDelete: vi.fn(),
+    undoDelete: vi.fn(),
+    addFavorite: vi.fn(),
+    removeFavorite: vi.fn(),
+  },
+  push: vi.fn(),
+  toast: vi.fn(),
+  current: {
+    recipe_uuid: "r1",
+    recipe_name: "Apfelkuchen",
+  } as Recipe,
+  /** `useRecipeHelper` liefert kein Rezept (unbekannte ID, R-09) */
+  view: { missing: false },
+  recent: { trackRecipe: vi.fn(), forgetRecipe: vi.fn() },
+}));
 
 // Reaktiver Proxy über `store`: Schreiben über `liveStore()` löst Watcher in
 // der offenen Ansicht aus (R-09); rohe Zuweisungen an `store` wie bisher
@@ -60,9 +56,6 @@ vi.mock("@/composables/useRecipeHelper", () => ({
   }),
 }));
 vi.mock("vue-router", () => ({ useRouter: () => ({ push, back: vi.fn() }) }));
-vi.mock("@/composables/useConfirm", () => ({
-  useConfirm: () => ({ confirm }),
-}));
 
 import { ApiError } from "@/api/client";
 import { useRecipeStore } from "@/store/recipeStore";
@@ -103,7 +96,7 @@ async function openMenu(w: ReturnType<typeof render>) {
 describe("Recipe: Stern und Löschen", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    confirm.mockResolvedValue(true);
+    push.mockResolvedValue(undefined);
   });
 
   it("readonly: Stern ja, Menü mit „Bildschirm anlassen“ ohne Bearbeiten", async () => {
@@ -145,8 +138,29 @@ describe("Recipe: Stern und Löschen", () => {
     expect(button(w, "Löschen")).toBeUndefined();
   });
 
-  it("Löschen gescheitert: Meldung, bleibt auf der Seite", async () => {
-    store.deleteRecipe.mockResolvedValue({
+  it("Löschen ohne Rückfrage: erst zur Übersicht, dort Toast mit Rückgängig", async () => {
+    store.scheduleDelete.mockResolvedValue({ status: "deleted" });
+    const w = render({ role: "admin" }, true);
+    await openMenu(w);
+    await button(w, "Löschen")!.trigger("click");
+    await flushPromises();
+
+    expect(push).toHaveBeenCalledWith("/");
+    expect(store.scheduleDelete).toHaveBeenCalledWith("r1");
+    // Erst navigieren, sonst meldete die Ansicht kurz „nicht gefunden“
+    expect(push.mock.invocationCallOrder[0]).toBeLessThan(
+      store.scheduleDelete.mock.invocationCallOrder[0],
+    );
+    expect(toast).toHaveBeenCalledWith("Rezept gelöscht.", "info", {
+      action: expect.objectContaining({ label: "Rückgängig" }),
+    });
+    const [, , options] = toast.mock.calls[0];
+    options.action.onClick();
+    expect(store.undoDelete).toHaveBeenCalledWith("r1");
+  });
+
+  it("Löschen gescheitert: Meldung", async () => {
+    store.scheduleDelete.mockResolvedValue({
       status: "failed",
       error: new ApiError(403, ""),
     });
@@ -155,45 +169,24 @@ describe("Recipe: Stern und Löschen", () => {
     await button(w, "Löschen")!.trigger("click");
     await flushPromises();
 
-    expect(store.deleteRecipe).toHaveBeenCalledWith("r1");
+    expect(store.scheduleDelete).toHaveBeenCalledWith("r1");
     expect(toast).toHaveBeenCalledWith(
       "Rezept nicht gelöscht: keine Berechtigung.",
       "danger",
     );
-    expect(push).not.toHaveBeenCalled();
   });
 
-  it("Löschen erfolgreich: zurück zur Übersicht", async () => {
-    store.deleteRecipe.mockResolvedValue({ status: "deleted" });
-    const w = render({ role: "admin" }, true);
-    await openMenu(w);
-    await button(w, "Löschen")!.trigger("click");
-    await flushPromises();
-
-    expect(push).toHaveBeenCalledWith("/");
-    expect(toast).not.toHaveBeenCalled();
-  });
-
-  it("Löschen abgebrochen: Rückfrage mit Namen, nichts gelöscht", async () => {
-    confirm.mockResolvedValue(false);
+  it("Navigation abgebrochen: nichts gelöscht", async () => {
+    push.mockResolvedValue({ type: 4 }); // NavigationFailure (aborted)
     const w = render({ role: "editor" }, true);
     await openMenu(w);
     await button(w, "Löschen")!.trigger("click");
     await flushPromises();
 
-    expect(confirm).toHaveBeenCalledWith(
-      expect.objectContaining({
-        title: "Rezept „Apfelkuchen“ löschen?",
-        confirmLabel: "Löschen",
-        cancelLabel: "Behalten",
-        danger: true,
-      }),
-    );
-    expect(store.deleteRecipe).not.toHaveBeenCalled();
-    expect(push).not.toHaveBeenCalled();
+    expect(store.scheduleDelete).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
   });
 });
-
 describe("Recipe: ⋮-Menü mit Tastatur", () => {
   beforeEach(() => vi.clearAllMocks());
 

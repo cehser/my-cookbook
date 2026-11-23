@@ -10,8 +10,7 @@ import TagPicker from "@/components/common/TagPicker.vue";
 import { recipeUrl, editUrl } from "@/js/slug";
 import { canFavorite } from "@/auth/role";
 import { useToast } from "@/composables/useToast";
-import { deleteConfirmOptions, saveFailedMessage } from "@/js/appendFeedback";
-import { useConfirm } from "@/composables/useConfirm";
+import { saveFailedMessage } from "@/js/appendFeedback";
 import { formatRecipeTime } from "@/js/formatRecipeTime";
 
 /**
@@ -35,7 +34,6 @@ const store = useRecipeStore();
 const { hasDraft } = useDraftIndex();
 const router = useRouter();
 const { toast } = useToast();
-const { confirm } = useConfirm();
 
 // Stern ab Rolle `readonly`; Bearbeiten-Elemente nur mit Bearbeitungsrecht
 const showStar = computed(
@@ -104,11 +102,8 @@ const editRecipe = () => {
   router.push(editUrl(props.recipe.recipe_uuid, props.recipe.recipe_name));
 };
 
-const deleteRecipe = async () => {
-  if (await confirm(deleteConfirmOptions(props.recipe.recipe_name))) {
-    emit("delete");
-  }
-};
+// Ohne Rückfrage: Der Aufrufer löscht mit Rückgängig (useRecipeDelete)
+const deleteRecipe = () => emit("delete");
 
 // --- Tags ---------------------------------------------------------------
 // Sofort anzeigen, erst nach der letzten Antwort gilt wieder die Liste
