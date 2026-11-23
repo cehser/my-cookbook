@@ -1,6 +1,6 @@
 # Bericht U.19: Editor – Abschnitte nur bei Bedarf
 
-> Branch `U.19-editor-abschnitte` · Basis `042ccee` (HEAD-Start `8708335`, nur `docs(roadmap)` dazwischen; `main@d7b4ef2` mit U.14 und U.20 per `f3bcb01` hereingeholt) · Stand siehe letzter Commit · 2026-11-23 · Dauer: 21:35 – 21:59 (24 min, davon Warten an Checkpoints 0 min) · Status: fertig
+> Branch `U.19-editor-abschnitte` · Basis `042ccee` (HEAD-Start `8708335`, nur `docs(roadmap)` dazwischen; `main@d7b4ef2` mit U.14 und U.20 per `f3bcb01` hereingeholt) · Stand siehe letzter Commit · 2026-11-23 · Dauer: 21:35 – 21:59 (24 min) + Nacharbeit 1: 22:04 – 22:16 (12 min), davon Warten an Checkpoints 0 min · Status: fertig
 
 ## Ergebnis
 Ein Rezept ohne Abschnitte zeigt zwei schlichte Listen „Zutaten“ und „Schritte“ ohne Kartenrahmen, darunter „In Abschnitte aufteilen …“. Das Sheet verlangt zwei verschiedene Namen, unbenannte Kopien entstehen nicht mehr. Mit Abschnitten hat jede Überschrift ein ⋯-Menü (Umbenennen …, Nach oben, Nach unten, Löschen …) und am Ende steht „+ Abschnitt“ mit Namensabfrage. Löschen fragt „Inhalt in „…“ übernehmen“ oder „Abschnitt mit n Zutaten und m Schritten löschen“, danach gibt es Rückgängig. Verwaiste Einträge erscheinen beim Öffnen vorne als eigener Abschnitt, und das Rezept gilt dadurch nicht als geändert.
@@ -69,7 +69,30 @@ Nach dem Merge von `main`:
 - keine
 
 ## Nacharbeit
-- keine
+- Runde 1, Befund 1 (Normalisierung für Entwurf, KI-Import und Duplikat ungetestet) → `34e6e82`. Beim Testen kamen zwei Fehler zutage:
+  - **Entwurf:** Die Normalisierung nach `restoreDraft` galt als Änderung. Ein alter Entwurf stand danach auf „Nicht gespeichert“ und wurde mit neuem Zeitpunkt überschrieben. Jetzt normalisiert `parseDraft` die Abschnitte (wie U.20 die Zeiten), und der Aufruf in `Edit.vue` entfällt. Status „Entwurf gesichert“ und Zeitpunkt bleiben; weicht ein Entwurf nur durch die Normalisierung ab, zeigt der Editor „Gespeichert“.
+  - **KI-Import (und YAML):** `initRecipe` hängte verwaiste Abschnitte selbst **hinten** an, bevor der Editor sie sah (gegen D15). Ohne Angabe legte es zudem einen leeren Abschnitt neben benannte. Jetzt läuft `initRecipe` über `normalizeSections`: verwaiste stehen vorne, kein leerer daneben.
+  - `normalizeForEditor` ergänzt fehlende Listen (Entwürfe).
+  - Tests:
+    - `Edit.spec.ts` +4: alter Entwurf mit verwaistem und doppeltem „“; Entwurf, der nur durch die Normalisierung abweicht; KI-Import-Ergebnis über `initRecipe`; Duplikat über `deepCopyJSON` mit neuer ID
+    - `useDraft.spec.ts` +1
+    - `recipes.spec.ts` neu (+2)
+    - `recipeSections.spec.ts` +1
+  - KI-Import und Duplikat sind in `Edit.spec.ts` mit der Rezeptform geprüft, die der jeweilige Weg an den Editor übergibt (`initRecipe` bzw. Kopie). Der Ablauf über Router und `appendRecipe` ist nicht Teil des Tests; im Betrieb lädt `/edit` beide wie jedes Rezept über `onLoaded`.
+  - Fixtures `ORIGINAL`/`recipe()` in `useDraft.spec.ts` haben jetzt `sections: [{ section: "" }]` statt `[]`.
+- Runde 1, Befund 2 (`sectionLabel` trimmt nicht) → `2ed5a6a`:
+  - `sectionLabel` und `isStructured` trimmen.
+  - `RowMenu` nutzt `sectionLabel`, `SectionCard` markiert einen Namen aus Leerzeichen als unbenannt.
+  - Test in `SectionCard.spec.ts` (Überschrift und Ziel „Ohne Überschrift“), `recipeSections.spec.ts` +1
+- Doku → `7b2f983`: Rule `frontend.md` (Entwurf, `initRecipe`, `sectionLabel`), Konzept 8.1
+- Verifikation nach Runde 1:
+  - `lint:check` 0 Probleme (20,2 s)
+  - `typecheck` grün (12,7 s)
+  - `test` 69 Dateien, 876 Tests grün (Vitest 21,3 s)
+  - `build` grün (39,2 s)
+  - Gesamtsuite mit den Seeds 3, 42 und 1234: je 876 grün
+  - Tests +10
+  - `main` bis `3399084` enthält nur `docs(roadmap)`-Commits, kein erneuter Merge nötig.
 
 ## Abweichungen vom Auftrag
 - **Letzter Abschnitt ohne eigene Rückfrage** (Entscheidung nach Auftrag 5): Das Lösch-Sheet sagt vorher „Danach bleibt nur „Teig“, die Gliederung entfällt.“, und Rückgängig holt Namen und Gliederung zurück. Konzept 4.1 sieht vor, dass der Abschnitt „wieder unbenannt“ wird. Eine zweite Rückfrage direkt nach der ersten wäre für P4 ein Schritt ohne Nutzen, weil nichts verloren geht.
@@ -79,6 +102,7 @@ Nach dem Merge von `main`:
 - **Abschnitte ziehen** entfällt ganz, auch ab 768 px (der Auftrag lässt „gar nicht“ zu). Verschieben geht über das Menü.
 - **Umbenennen** im Sheet, nicht inline.
 - **Übernommener Inhalt** steht als Block hinter den Einträgen des Ziels, beim ersten Abschnitt vor denen des nächsten. Die Konzeptskizze legt das nicht fest.
+- **`initRecipe` geändert** (Nacharbeit 1): Es ordnet Abschnitte jetzt wie Regel 1 (verwaiste vorne). Das gilt auch für YAML-Import und das Laden über `initRecipe`; die Ansicht zeigte sie schon vorher so.
 - **Überschriften** nach dem Merge mit U.14: „Rezept-Inhalt“ h2, Abschnittstitel h3, „Zutaten“/„Schritte“ darunter h4. Ohne Abschnitte bleiben „Zutaten“/„Schritte“ h3 wie in U.14.
 
 ## Nachgetragen in Specs/Plänen
