@@ -39,6 +39,7 @@ vi.mock("@/composables/useRecipeHelper", () => ({
     do_recalc: ref(false),
     selected: ref(0),
     picture_src: ref(""),
+    own_picture_src: ref(""),
     setYieldsUnit: vi.fn(),
     setYieldsValue: vi.fn(),
     loadRecipe: vi.fn(),

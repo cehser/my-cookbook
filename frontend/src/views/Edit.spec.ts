@@ -18,7 +18,11 @@ const { store, toast, choose, confirm, router, current, leave } = vi.hoisted(
     choose: vi.fn(),
     confirm: vi.fn(),
     router: { push: vi.fn(), back: vi.fn(), replace: vi.fn() },
-    current: { value: null as Recipe | null, loadFailed: false },
+    current: {
+      value: null as Recipe | null,
+      loadFailed: false,
+      picture: "",
+    },
     leave: { guard: null as null | (() => Promise<boolean> | boolean) },
   }),
 );
@@ -37,7 +41,8 @@ vi.mock("@/composables/useRecipeHelper", () => ({
       loadFailed: ref(current.loadFailed),
       do_recalc: ref(false),
       selected: ref(0),
-      picture_src: ref(""),
+      picture_src: ref("/placeholder-image.png"),
+      own_picture_src: ref(current.picture),
       setYieldsUnit: vi.fn(),
       setYieldsValue: vi.fn(),
       loadRecipe: vi.fn(),
@@ -87,8 +92,13 @@ const ORIGINAL = {
 
 const wrappers: { unmount: () => void }[] = [];
 
-async function render(over: Partial<Recipe> = {}, loadFailed = false) {
+async function render(
+  over: Partial<Recipe> = {},
+  loadFailed = false,
+  picture = "",
+) {
   current.loadFailed = loadFailed;
+  current.picture = picture;
   current.value = structuredClone({ ...ORIGINAL, ...over }) as Recipe;
   const w = mount(EditView, {
     props: { id: "r1" },
@@ -97,7 +107,8 @@ async function render(over: Partial<Recipe> = {}, loadFailed = false) {
         SectionCard: true,
         RecipeDisplay: true,
         SourceImages: true,
-        BModal: true,
+        // Inhalt rendern, damit die Vorschau prüfbar ist
+        BModal: { template: "<div><slot /></div>" },
         TagPicker: true,
       },
     },
@@ -494,6 +505,25 @@ describe("Edit: Seitenreihenfolge", () => {
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(w.find("details.more-details").attributes("open")).toBeUndefined();
+  });
+
+  it("Vorschau ohne Bild: kein Platzhalter, wie die Rezeptansicht (own_picture_src)", async () => {
+    const w = await render();
+    const preview = w.findComponent({ name: "RecipeDisplay" });
+    expect(preview.exists()).toBe(true);
+    expect(preview.props("imageSrc")).toBe("");
+    expect(w.find(".edit-image img").exists()).toBe(false);
+  });
+
+  it("Vorschau und Bildbereich mit eigenem Bild: dessen URL, Entfernen möglich", async () => {
+    const w = await render({}, false, "/api/v1/images/abc");
+    expect(w.findComponent({ name: "RecipeDisplay" }).props("imageSrc")).toBe(
+      "/api/v1/images/abc",
+    );
+    expect(w.find(".edit-image img").attributes("src")).toBe(
+      "/api/v1/images/abc",
+    );
+    expect(w.text()).toContain("Entfernen");
   });
 
   it("Bild: ohne Bild kein Entfernen, kein „hierher ziehen“", async () => {

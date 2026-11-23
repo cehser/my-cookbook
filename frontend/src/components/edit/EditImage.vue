@@ -13,10 +13,8 @@ const deleteImage = defineModel<boolean>("deleteImage", { required: true });
 
 const input = ref<HTMLInputElement | null>(null);
 
-const PLACEHOLDER = "/placeholder-image.png";
-const hasPicture = computed(
-  () => !!props.pictureSrc && !props.pictureSrc.endsWith(PLACEHOLDER),
-);
+// `own_picture_src`: leer ohne eigenes Bild (kein Platzhalter)
+const hasPicture = computed(() => !!props.pictureSrc);
 
 const fileUrl = ref("");
 watch(

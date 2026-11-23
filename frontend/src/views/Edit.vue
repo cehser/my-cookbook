@@ -51,7 +51,7 @@ const {
   loadFailed,
   do_recalc,
   selected,
-  picture_src,
+  own_picture_src,
   setYieldsUnit,
   setYieldsValue,
   loadRecipe,
@@ -431,7 +431,7 @@ function close() {
           <EditImage
             v-model:file="file"
             v-model:delete-image="delete_image"
-            :picture-src="picture_src"
+            :picture-src="own_picture_src"
             :recipe-name="current_recipe.recipe_name"
           />
           <!-- Vorlage des Foto-Imports zum Abgleich (nur sichtbar, wenn vorhanden) -->
@@ -502,7 +502,7 @@ function close() {
       <RecipeDisplay
         v-if="current_recipe"
         :recipe="current_recipe"
-        :image-src="picture_src"
+        :image-src="own_picture_src"
       />
     </BModal>
   </div>
