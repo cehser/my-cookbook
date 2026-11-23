@@ -18,6 +18,7 @@ import {
   readStoredRole,
   roleLabel,
   sameUser,
+  storeRole,
 } from "@/auth/role";
 
 const SUB = "3f2b8c1e-0a4d-4e5f-9b6a-7c8d9e0f1a2b";
@@ -118,6 +119,18 @@ describe("readStoredRole", () => {
     expect(readStoredRole(SUB.replace(/-/g, ""))).toBe("editor");
     expect(readStoredRole("11111111-2222-3333-4444-555555555555")).toBe(null);
     expect(readStoredRole(null)).toBe(null);
+  });
+
+  it("storeRole überschreibt die gespeicherte Rolle ohne /me", async () => {
+    vi.mocked(api.get).mockResolvedValue({
+      oidc_sub: SUB,
+      display_name: "Lena Neumann",
+      role: "admin",
+    });
+    await fetchRole();
+    storeRole(SUB, "editor");
+    expect(readStoredRole(SUB)).toBe("editor");
+    expect(api.get).toHaveBeenCalledOnce();
   });
 });
 

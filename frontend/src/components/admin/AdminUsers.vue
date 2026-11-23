@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from "vue";
 import { adminApi, type AdminUser } from "@/api/admin";
-import { fetchRole, roleLabel, sameUser } from "@/auth/role";
+import { roleLabel, sameUser, storeRole } from "@/auth/role";
+import { writeSettings } from "@/js/offlineCache";
 import { useConfirm } from "@/composables/useConfirm";
 import { useToast } from "@/composables/useToast";
 import { useRecipeStore } from "@/store/recipeStore";
@@ -96,12 +97,6 @@ async function changeRole(user: UserEntry, newRole: string, ev?: Event) {
   user.saving = true;
   try {
     await adminApi.updateRole(user.oidc_sub, newRole);
-    toast(`${fullName(user)}: ${roleLabel(newRole)}`, "success");
-    if (isSelf(user)) {
-      // Rolle für Oberfläche (Store) und Guards (localStorage) neu laden;
-      // die Seite verlässt die Verwaltung, sobald die Rolle nicht mehr admin ist.
-      await Promise.all([store.loadSettings(true), fetchRole()]);
-    }
   } catch (e) {
     user.role = oldRole;
     resetSelect();
@@ -109,9 +104,26 @@ async function changeRole(user: UserEntry, newRole: string, ev?: Event) {
       "Rolle nicht geändert: " + ((e as Error).message || "Fehler"),
       "danger",
     );
+    return;
   } finally {
     user.saving = false;
   }
+  toast(`${fullName(user)}: ${roleLabel(newRole)}`, "success");
+  if (isSelf(user)) applyOwnRole(newRole);
+}
+
+/**
+ * Eigene Rolle nach bestätigtem `PUT` verbindlich übernehmen: Store (Oberfläche),
+ * IDB-Cache und localStorage (Guards). Kein Neuladen über `/me/settings`: Fällt
+ * das aus, käme aus dem Cache wieder die alte Rolle. Die Verwaltung verlässt
+ * die Seite selbst, sobald `store.settings.role` nicht mehr admin ist.
+ */
+function applyOwnRole(role: string) {
+  store.settings = { ...store.settings, role };
+  writeSettings(store.settings).catch(() => {
+    /* Cache nicht schreibbar: die nächste Server-Antwort gilt */
+  });
+  if (store.userSub) storeRole(store.userSub, role);
 }
 </script>
 

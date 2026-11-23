@@ -1,11 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 
-const { toast, confirm, store, fetchRole } = vi.hoisted(() => ({
+const { toast, confirm, store, storeRole, writeSettings } = vi.hoisted(() => ({
   toast: vi.fn(),
   confirm: vi.fn(),
-  fetchRole: vi.fn(),
-  store: { userSub: "sub-self" as string | null, loadSettings: vi.fn() },
+  storeRole: vi.fn(),
+  writeSettings: vi.fn(),
+  store: {
+    userSub: "sub-self" as string | null,
+    settings: { role: "admin" },
+    loadSettings: vi.fn(),
+  },
 }));
 
 vi.mock("@/api/admin", () => ({
@@ -18,8 +23,9 @@ vi.mock("@/composables/useConfirm", () => ({
 vi.mock("@/store/recipeStore", () => ({ useRecipeStore: () => store }));
 vi.mock("@/auth/role", async (orig) => ({
   ...(await orig<typeof import("@/auth/role")>()),
-  fetchRole,
+  storeRole,
 }));
+vi.mock("@/js/offlineCache", () => ({ writeSettings }));
 
 import { adminApi, type AdminUser } from "@/api/admin";
 import AdminUsers from "./AdminUsers.vue";
@@ -57,8 +63,10 @@ describe("AdminUsers", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     store.userSub = "sub-self";
-    store.loadSettings.mockResolvedValue("api");
-    fetchRole.mockResolvedValue("editor");
+    store.settings = { role: "admin" };
+    writeSettings.mockResolvedValue(undefined);
+    // /me/settings nicht erreichbar: ein Neuladen fiele auf den Cache zurück
+    store.loadSettings.mockRejectedValue(new Error("503"));
   });
 
   it("Wartende oben mit „Freischalten als …“, danach Mitglieder mit deutschen Rollen", async () => {
@@ -133,7 +141,8 @@ describe("AdminUsers", () => {
     await roleSelect(w, "Max").setValue("readonly");
     await flushPromises();
     expect(adminApi.updateRole).toHaveBeenCalledWith("sub-max", "readonly");
-    expect(store.loadSettings).not.toHaveBeenCalled();
+    expect(store.settings.role).toBe("admin");
+    expect(storeRole).not.toHaveBeenCalled();
     w.unmount();
   });
 
@@ -150,7 +159,7 @@ describe("AdminUsers", () => {
     w.unmount();
   });
 
-  it("eigenes Konto: Rückfrage, danach Rolle neu laden", async () => {
+  it("eigenes Konto: Rückfrage, danach neue Rolle verbindlich übernommen (ohne /me/settings)", async () => {
     confirm.mockResolvedValue(true);
     vi.mocked(adminApi.updateRole).mockResolvedValue({
       ...self(),
@@ -167,8 +176,43 @@ describe("AdminUsers", () => {
       }),
     );
     expect(adminApi.updateRole).toHaveBeenCalledWith("sub-self", "editor");
-    expect(store.loadSettings).toHaveBeenCalledWith(true);
-    expect(fetchRole).toHaveBeenCalled();
+    // Store, IDB-Cache und Guard-Rolle tragen die neue Rolle, auch wenn
+    // /me/settings scheitert (kein Neuladen, kein Rückfall auf „admin“)
+    expect(store.settings.role).toBe("editor");
+    expect(writeSettings).toHaveBeenCalledWith({ role: "editor" });
+    expect(storeRole).toHaveBeenCalledWith("sub-self", "editor");
+    expect(store.loadSettings).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith("Chris: Bearbeiten", "success");
+    w.unmount();
+  });
+
+  it("eigenes Konto: scheitert der PUT, bleibt die eigene Rolle admin", async () => {
+    confirm.mockResolvedValue(true);
+    vi.mocked(adminApi.updateRole).mockRejectedValue(new Error("503"));
+    const w = await mountUsers();
+    await roleSelect(w, "Chris").setValue("readonly");
+    await flushPromises();
+    expect(store.settings.role).toBe("admin");
+    expect(writeSettings).not.toHaveBeenCalled();
+    expect(storeRole).not.toHaveBeenCalled();
+    expect((roleSelect(w, "Chris").element as HTMLSelectElement).value).toBe(
+      "admin",
+    );
+    w.unmount();
+  });
+
+  it("eigenes Konto: Cache nicht schreibbar, Rolle trotzdem übernommen", async () => {
+    confirm.mockResolvedValue(true);
+    writeSettings.mockRejectedValue(new Error("IDB"));
+    vi.mocked(adminApi.updateRole).mockResolvedValue({
+      ...self(),
+      role: "readonly",
+    });
+    const w = await mountUsers();
+    await roleSelect(w, "Chris").setValue("readonly");
+    await flushPromises();
+    expect(store.settings.role).toBe("readonly");
+    expect(storeRole).toHaveBeenCalledWith("sub-self", "readonly");
     w.unmount();
   });
 
