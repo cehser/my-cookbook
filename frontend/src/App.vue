@@ -121,13 +121,13 @@ onMounted(() => {
         {{ hintText }}
       </span>
     </div>
-    <div class="app-shell" :class="{ 'has-bottom-nav': showBottomNav }">
+    <main class="app-shell" :class="{ 'has-bottom-nav': showBottomNav }">
       <router-view v-slot="{ Component }">
         <transition name="page" mode="out-in">
           <component :is="Component" />
         </transition>
       </router-view>
-    </div>
+    </main>
     <BottomNav v-if="showBottomNav" />
     <TransferNotice />
     <AppConfirmHost />
@@ -226,6 +226,7 @@ onMounted(() => {
 
   /* --- Z-Index Layers -------------------- */
   --z-fab: 1000;
+  --z-bottom-nav: 1040;
   --z-mobile-bar: 100;
   --z-overlay: 1050;
   --z-actions: 10;

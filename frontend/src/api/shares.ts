@@ -14,6 +14,11 @@ export interface ShareConfig {
   max_share_days: number;
 }
 
+/** Öffentlicher Link eines Share-Tokens (Route `/s/:token`). */
+export function shareUrl(token: string): string {
+  return `${window.location.origin}/s/${token}`;
+}
+
 export const sharesApi = {
   getConfig: () => api.get<ShareConfig>("/shares/config"),
 

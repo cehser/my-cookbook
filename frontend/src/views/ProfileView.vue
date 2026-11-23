@@ -57,6 +57,7 @@ async function handleLogout() {
 
 <template>
   <div id="profile-view">
+    <h1 class="visually-hidden">Profil</h1>
     <BContainer class="py-3">
       <!-- User Info -->
       <div class="d-flex align-items-center gap-3 mb-4">
@@ -79,7 +80,7 @@ async function handleLogout() {
       </div>
 
       <!-- Appearance -->
-      <h6 class="section-label">Darstellung</h6>
+      <h2 class="section-label">Darstellung</h2>
 
       <div class="settings-card mb-1">
         <div class="theme-toggle">

@@ -60,11 +60,11 @@
     padding-left: calc(var(--space-4) - 4px);
   }
 
-  .ingredients-column .ingredients-section h5 {
+  .ingredients-column .ingredients-section h3 {
     transition: color var(--transition-normal);
   }
 
-  .ingredients-column .ingredients-section.active h5 {
+  .ingredients-column .ingredients-section.active h3 {
     color: var(--color-primary);
     font-weight: var(--font-weight-semibold);
   }
@@ -88,7 +88,7 @@
   margin-bottom: var(--space-5);
 }
 
-.ingredients-section h5 {
+.ingredients-section h3 {
   font-size: var(--font-size-lg);
   font-weight: var(--font-weight-semibold);
   margin-bottom: var(--space-3);
@@ -101,7 +101,7 @@
   scroll-margin-top: 100px;
 }
 
-.step-section h4 {
+.step-section h3 {
   margin-top: var(--space-2);
   margin-bottom: var(--space-3);
 }

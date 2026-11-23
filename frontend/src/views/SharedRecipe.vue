@@ -88,6 +88,9 @@ onMounted(async () => {
     </nav>
 
     <!-- Loading -->
+    <h1 v-if="loading || error || !current_recipe" class="visually-hidden">
+      Geteiltes Rezept
+    </h1>
     <div v-if="loading" class="text-center mt-5">
       <div class="spinner-border" role="status">
         <span class="visually-hidden">Laden...</span>

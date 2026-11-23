@@ -169,7 +169,7 @@ const END = Number.MAX_SAFE_INTEGER;
     <div class="card-body section-body">
       <!-- Ingredients Column -->
       <div class="section-col section-ingredients">
-        <h6 class="section-col-title"><i class="bi bi-basket"></i> Zutaten</h6>
+        <h3 class="section-col-title"><i class="bi bi-basket"></i> Zutaten</h3>
 
         <div ref="ingredientListRef" class="ingredient-list">
           <IngredientRow
@@ -197,9 +197,9 @@ const END = Number.MAX_SAFE_INTEGER;
 
       <!-- Steps Column -->
       <div class="section-col section-steps">
-        <h6 class="section-col-title">
+        <h3 class="section-col-title">
           <i class="bi bi-list-ol"></i> Schritte
-        </h6>
+        </h3>
 
         <div ref="stepListRef" class="step-list">
           <!-- Nummer je Abschnitt (R-13, E-11) -->

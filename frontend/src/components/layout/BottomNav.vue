@@ -74,7 +74,7 @@ const activeTab = computed(() => {
   padding-bottom: env(safe-area-inset-bottom, 0);
   background: var(--color-chrome);
   border-top: 1px solid var(--color-chrome-border);
-  z-index: 1040;
+  z-index: var(--z-bottom-nav);
 }
 
 .bottom-nav-item {

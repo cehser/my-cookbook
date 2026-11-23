@@ -92,6 +92,19 @@ export function deleteConfirmOptions(name: string | undefined): ConfirmOptions {
   };
 }
 
+/** Rückfrage vor dem Widerrufen eines Share-Links (Rezeptansicht, Verwaltung). */
+export function revokeShareConfirmOptions(
+  name: string | undefined,
+): ConfirmOptions {
+  return {
+    title: name ? `Link für „${name}“ widerrufen?` : "Link widerrufen?",
+    text: "Wer den Link hat, kann das Rezept danach nicht mehr öffnen.",
+    confirmLabel: "Widerrufen",
+    cancelLabel: "Behalten",
+    danger: true,
+  };
+}
+
 /** Fehlermeldung, wenn das Löschen scheiterte; das Rezept bleibt. */
 export function deleteFailedMessage(error: unknown): string {
   return `Rezept nicht gelöscht: ${rejectReason(error)}.`;

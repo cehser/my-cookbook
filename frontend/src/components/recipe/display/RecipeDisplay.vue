@@ -30,10 +30,13 @@ const props = withDefaults(
     editMode?: boolean;
     /** Kennzeichnung im Kopf (`store.localStatus`), wie an der Karte */
     localStatus?: "pending" | "rejected" | null;
+    /** Rezeptname als `h1` der Seite; in der Vorschau des Editors `h2` */
+    titleTag?: "h1" | "h2";
   }>(),
   {
     editMode: false,
     localStatus: null,
+    titleTag: "h1",
   },
 );
 
@@ -182,7 +185,7 @@ defineExpose({ reinitObserver });
         <div ref="stickyEl" class="sticky-wrapper">
           <div class="card rounded-0">
             <div class="card-header">
-              <h3 class="card-title mb-0">Zutaten</h3>
+              <h2 class="card-title h3 mb-0">Zutaten</h2>
 
               <PortionControl
                 v-if="!editMode"
@@ -215,13 +218,17 @@ defineExpose({ reinitObserver });
       </aside>
 
       <!-- Right Column: Recipe Content -->
-      <main class="steps-column">
+      <div class="steps-column">
         <div class="card rounded-0">
-          <RecipeHeader v-bind="headerProps" @info="showMetadata = true" />
+          <RecipeHeader
+            v-bind="headerProps"
+            :title-tag="titleTag"
+            @info="showMetadata = true"
+          />
 
           <div class="card-body">
             <RecipeNotes :notes="recipe.notes" />
-            <h3>Zubereitung</h3>
+            <h2 class="h3">Zubereitung</h2>
             <StepSection
               :sections="recipe.sections"
               :steps="recipe.steps"
@@ -234,7 +241,7 @@ defineExpose({ reinitObserver });
             <slot name="after-steps" />
           </div>
         </div>
-      </main>
+      </div>
     </div>
   </div>
 
@@ -242,10 +249,14 @@ defineExpose({ reinitObserver });
   <div v-else class="recipe-container mobile-view">
     <div class="recipe-content">
       <div class="card rounded-0">
-        <RecipeHeader v-bind="headerProps" @info="showMetadata = true" />
+        <RecipeHeader
+          v-bind="headerProps"
+          :title-tag="titleTag"
+          @info="showMetadata = true"
+        />
         <div class="card-body">
           <RecipeNotes :notes="recipe.notes" />
-          <h3>Zubereitung</h3>
+          <h2 class="h3">Zubereitung</h2>
           <StepSection
             :sections="recipe.sections"
             :steps="recipe.steps"

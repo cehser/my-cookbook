@@ -78,6 +78,12 @@ describe("App.vue", () => {
     mounted.splice(0).forEach((w) => w.unmount());
   });
 
+  it("umschließt die Router-Ansicht mit <main> (X-09)", () => {
+    const w = mountApp();
+    expect(w.findAll("main")).toHaveLength(1);
+    expect(w.find("main router-view-stub").exists()).toBe(true);
+  });
+
   it("lädt beim Start Daten und Bilder", async () => {
     mountApp();
     await flushPromises();

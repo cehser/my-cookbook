@@ -3,15 +3,21 @@ import { computed, ref } from "vue";
 import { useRecipeStore } from "@/store/recipeStore";
 import { useDraftIndex } from "@/composables/useDraftIndex";
 import { useRouter } from "vue-router";
-import { onKeyStroke } from "@vueuse/core";
 import type { Recipe } from "@/types/recipe";
 import LocalStatusBadge from "@/components/recipe/ui/LocalStatusBadge.vue";
+import AppMenu from "@/components/common/AppMenu.vue";
+import TagPicker from "@/components/common/TagPicker.vue";
 import { recipeUrl, editUrl } from "@/js/slug";
 import { canFavorite } from "@/auth/role";
 import { useToast } from "@/composables/useToast";
 import { deleteConfirmOptions, saveFailedMessage } from "@/js/appendFeedback";
 import { useConfirm } from "@/composables/useConfirm";
 
+/**
+ * Rezeptkarte (H-05, H-06): Der Link umfasst nur Bild und Titel; Stern und
+ * ⋮-Menü (`AppMenu`) liegen als Knöpfe daneben. Tags ändert das Menü über
+ * den `TagPicker`, jede Änderung geht sofort per `setRecipeTags` raus.
+ */
 const props = defineProps<{
   recipe: Recipe;
   picture_src: string;
@@ -22,7 +28,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   delete: [];
-  "update:recipe": [recipe: Recipe];
 }>();
 
 const store = useRecipeStore();
@@ -30,41 +35,16 @@ const { hasDraft } = useDraftIndex();
 const router = useRouter();
 const { toast } = useToast();
 const { confirm } = useConfirm();
-const newTag = ref("");
-const showTagEditor = ref(false);
-const fabMenuOpen = ref(false);
-
-// Global ESC handler for tag editor
-onKeyStroke("Escape", () => {
-  if (showTagEditor.value) {
-    showTagEditor.value = false;
-  }
-});
 
 // Stern ab Rolle `readonly`; Bearbeiten-Elemente nur mit Bearbeitungsrecht
 const showStar = computed(
   () => !props.compact && canFavorite(store.settings.role),
 );
+const showMenu = computed(() => store.canEdit && !props.compact);
 const mayDelete = computed(() => store.canDelete(props.recipe));
-const mayEdit = computed(() => store.canEdit);
 
 const isFavorite = computed(() => {
   return store.favorites.includes(props.recipe.recipe_uuid);
-});
-
-const allTags = computed(() => {
-  const tags = new Set<string>();
-  const recipes = store.recipes;
-  recipes.forEach((recipe: Recipe) => {
-    if (recipe.tags) {
-      recipe.tags.forEach((tag: string) => tags.add(tag));
-    }
-  });
-  return Array.from(tags).sort();
-});
-
-const availableTags = computed(() => {
-  return allTags.value.filter((tag) => !tags.value.includes(tag));
 });
 
 // Safe search highlighting without v-html (XSS protection)
@@ -81,19 +61,16 @@ const highlightedNameParts = computed(() => {
   const text = props.recipe.recipe_name;
 
   while ((match = regex.exec(text)) !== null) {
-    // Add text before match
     if (match.index > lastIndex) {
       parts.push({
         text: text.substring(lastIndex, match.index),
         highlight: false,
       });
     }
-    // Add highlighted match
     parts.push({ text: match[0], highlight: true });
     lastIndex = regex.lastIndex;
   }
 
-  // Add remaining text
   if (lastIndex < text.length) {
     parts.push({ text: text.substring(lastIndex), highlight: false });
   }
@@ -134,153 +111,83 @@ const deleteRecipe = async () => {
   }
 };
 
-// Tags: sofort anzeigen, erst nach Erfolg in der Liste; bei Fehler zurück
+// --- Tags ---------------------------------------------------------------
+// Sofort anzeigen, erst nach der letzten Antwort gilt wieder die Liste
+// (Erfolg: neuer Stand, Fehler: alter Stand). Änderungen während eines
+// laufenden PUT werden gesammelt und danach als ein PUT nachgeschickt, damit
+// sich Anfragen nicht überholen.
 const shownTags = ref<string[] | null>(null);
 const tags = computed(() => shownTags.value ?? props.recipe.tags ?? []);
-let tagSaves = 0;
+let saving = false;
+let queued: string[] | null = null;
 
-const saveTags = async (next: string[]) => {
+async function saveTags(next: string[]) {
   shownTags.value = next;
-  tagSaves++;
-  const result = await store.setRecipeTags(props.recipe.recipe_uuid, next);
-  if (result.status === "failed") {
-    toast(saveFailedMessage(result.error), "danger");
+  if (saving) {
+    queued = next;
+    return;
   }
-  // Erst nach der letzten Antwort die Liste zeigen (Erfolg: neuer Stand)
-  if (--tagSaves === 0) shownTags.value = null;
-};
+  saving = true;
+  let target: string[] | null = next;
+  try {
+    while (target) {
+      queued = null;
+      let result;
+      try {
+        result = await store.setRecipeTags(props.recipe.recipe_uuid, target);
+      } catch (e) {
+        // Unerwarteter Fehler (nicht als `failed` gemeldet): wie gescheitert
+        result = { status: "failed" as const, error: e };
+      }
+      if (result.status === "failed") {
+        toast(saveFailedMessage(result.error), "danger");
+      }
+      target = queued;
+    }
+  } finally {
+    // Nie hängen bleiben: nächste Änderung startet wieder einen PUT
+    saving = false;
+    queued = null;
+    shownTags.value = null;
+  }
+}
 
-const addTag = () => {
-  const tag = newTag.value.trim();
-  if (!tag) return;
-  if (!tags.value.includes(tag)) void saveTags([...tags.value, tag]);
-  newTag.value = "";
-};
+const selectedTags = computed({
+  get: () => tags.value,
+  set: (next: string[]) => void saveTags(next),
+});
 
-const removeTag = (index: number) => {
-  void saveTags(tags.value.filter((_, i) => i !== index));
-};
-
-const addExistingTag = (tag: string) => {
-  if (!tags.value.includes(tag)) void saveTags([...tags.value, tag]);
-};
+// Sheet erst beim ersten Öffnen mounten (nicht je Karte vorab)
+const pickerOpen = ref(false);
+const pickerUsed = ref(false);
+function openTags() {
+  pickerUsed.value = true;
+  pickerOpen.value = true;
+}
 
 const localStatus = computed(() => store.localStatus(props.recipe.recipe_uuid));
+const menu = ref<InstanceType<typeof AppMenu> | null>(null);
 </script>
 
 <template>
   <div class="card recipe_card_container">
-    <router-link
-      :to="recipeLink"
-      class="recipe-card-link"
-      :class="{ 'pointer-events-none': showTagEditor }"
-    >
-      <div class="recipe_card_container">
-        <img class="" id="recipe_img" :src="picture_src" alt="Card image cap" />
-
-        <!-- Favoriten-Stern (immer sichtbar, linke obere Ecke) -->
-        <div
-          v-if="showStar"
-          class="favorite-star"
-          role="button"
-          :aria-label="
-            isFavorite ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen'
-          "
-          @click.prevent="toggleFavorite"
-        >
-          <i
-            class="bi"
-            :class="
-              isFavorite ? 'bi-star-fill text-warning' : 'bi-star text-white'
-            "
-            :title="
-              isFavorite ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen'
-            "
-          ></i>
-        </div>
-
-        <!-- FAB mit Menü (rechts unten in der Karte) -->
-        <div v-if="mayEdit && !compact" class="card-fab-container" @click.stop>
-          <transition name="fab-items">
-            <div v-if="fabMenuOpen" class="card-fab-menu">
-              <BButton
-                @click.prevent.stop="
-                  showTagEditor = !showTagEditor;
-                  fabMenuOpen = false;
-                "
-                variant="light"
-                size="sm"
-                class="card-fab-menu-item"
-                :class="{ active: showTagEditor }"
-                title="Tags bearbeiten"
-              >
-                <i class="bi bi-tags"></i>
-                <span>Tags</span>
-              </BButton>
-              <BButton
-                @click.prevent="
-                  editRecipe();
-                  fabMenuOpen = false;
-                "
-                variant="light"
-                size="sm"
-                class="card-fab-menu-item"
-                title="Bearbeiten"
-              >
-                <i class="bi bi-pencil"></i>
-                <span>Bearbeiten</span>
-              </BButton>
-              <BButton
-                v-if="mayDelete"
-                @click.prevent="
-                  deleteRecipe();
-                  fabMenuOpen = false;
-                "
-                variant="danger"
-                size="sm"
-                class="card-fab-menu-item"
-                title="Löschen"
-              >
-                <i class="bi bi-trash"></i>
-                <span>Löschen</span>
-              </BButton>
-            </div>
-          </transition>
-          <BButton
-            @click.prevent.stop="fabMenuOpen = !fabMenuOpen"
-            class="card-fab-button"
-            variant="primary"
-            size="sm"
-            :class="{ 'fab-open': fabMenuOpen }"
-            title="Aktionen"
-            aria-label="Aktionen"
-          >
-            <i
-              class="bi"
-              :class="fabMenuOpen ? 'bi-x-lg' : 'bi-three-dots-vertical'"
-            ></i>
-          </BButton>
-        </div>
-      </div>
+    <router-link :to="recipeLink" class="recipe-card-link">
+      <img :src="picture_src" alt="" />
 
       <div class="card-bottom" :class="{ 'card-body-compact': compact }">
-        <!-- Tags floating on image (above title overlay) -->
         <LocalStatusBadge
           v-if="localStatus"
           class="card-local-badge"
           :status="localStatus"
         />
+        <!-- Nur Anzeige; geändert wird über das Menü -->
         <div v-if="!compact && tags.length" class="recipe-tags-floating">
-          <span
-            v-for="(tag, idx) in tags"
-            :key="idx"
-            class="badge bg-secondary me-1"
-            >{{ tag }}</span
-          >
+          <span v-for="tag in tags" :key="tag" class="badge bg-secondary">{{
+            tag
+          }}</span>
         </div>
-        <!-- Title overlay -->
         <div class="recipe_title">
-          <h2
+          <h3
             class="card-title d-flex flex-row justify-content-between align-items-center"
           >
             <span class="card-title-text">
@@ -295,15 +202,17 @@ const localStatus = computed(() => store.localStatus(props.recipe.recipe_uuid));
               v-if="isDraft && !compact"
               class="bi bi-pencil draft-icon"
               title="Entwurf"
+              aria-label="Entwurf"
             ></i>
-          </h2>
+          </h3>
           <template v-if="!compact">
             <p class="card-text recipe-subtitle">
               {{ recipe.subtitle || "\u00A0" }}
             </p>
             <div v-if="displayTime" class="recipe-badges mt-1 mb-1">
               <span class="badge bg-light text-muted me-1">
-                <i class="bi bi-clock"></i> {{ displayTime }}
+                <i class="bi bi-clock" aria-hidden="true"></i>
+                {{ displayTime }}
               </span>
             </div>
           </template>
@@ -311,74 +220,58 @@ const localStatus = computed(() => store.localStatus(props.recipe.recipe_uuid));
       </div>
     </router-link>
 
-    <!-- Tag-Editor außerhalb des Links -->
-    <div
-      v-if="mayEdit && showTagEditor"
-      class="tag-editor"
-      @click.stop
-      @mousedown.stop
-      @keyup.esc="showTagEditor = false"
-      tabindex="-1"
+    <!-- Stern und Menü außerhalb des Links (H-06) -->
+    <button
+      v-if="showStar"
+      type="button"
+      class="favorite-star"
+      :aria-label="
+        isFavorite ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen'
+      "
+      :title="
+        isFavorite ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen'
+      "
+      @click="toggleFavorite"
     >
-      <!-- Schließen-Button -->
-      <BButton
-        variant="link"
-        size="sm"
-        class="tag-editor-close"
-        @click.prevent.stop="showTagEditor = false"
-        title="Schließen (ESC)"
-        aria-label="Schließen"
-      >
-        <i class="bi bi-x-lg"></i>
-      </BButton>
+      <i
+        class="bi"
+        :class="isFavorite ? 'bi-star-fill text-warning' : 'bi-star text-white'"
+        aria-hidden="true"
+      ></i>
+    </button>
 
-      <!-- Neue Tags hinzufügen -->
-      <div class="d-flex gap-1 mb-2">
-        <BFormInput
-          v-model="newTag"
-          size="sm"
-          placeholder="Neuer Tag..."
-          @keyup.enter="addTag"
-          @click.stop
-          @mousedown.stop
-        />
-        <BButton size="sm" variant="primary" @click.prevent.stop="addTag">
-          <i class="bi bi-plus-lg"></i>
-        </BButton>
-      </div>
+    <AppMenu
+      v-if="showMenu"
+      ref="menu"
+      class="card-menu"
+      :class="{ 'is-open': menu?.open }"
+      :label="`Aktionen für ${recipe.recipe_name}`"
+      toggle-class="card-menu-toggle"
+    >
+      <button type="button" role="menuitem" @click="openTags">
+        <i class="bi bi-tags" aria-hidden="true"></i> Tags
+      </button>
+      <button type="button" role="menuitem" @click="editRecipe">
+        <i class="bi bi-pencil" aria-hidden="true"></i> Bearbeiten
+      </button>
+      <template v-if="mayDelete">
+        <hr role="separator" />
+        <button
+          type="button"
+          role="menuitem"
+          class="text-danger"
+          @click="deleteRecipe"
+        >
+          <i class="bi bi-trash" aria-hidden="true"></i> Löschen
+        </button>
+      </template>
+    </AppMenu>
 
-      <!-- Aktuelle Tags -->
-      <div v-if="tags.length" class="mb-2">
-        <small class="text-muted d-block mb-1">Aktuelle Tags:</small>
-        <div class="d-flex flex-wrap gap-1">
-          <span
-            v-for="(tag, idx) in tags"
-            :key="idx"
-            class="badge bg-primary"
-            style="cursor: pointer"
-            @click.prevent.stop="removeTag(idx)"
-          >
-            {{ tag }} <i class="bi bi-x"></i>
-          </span>
-        </div>
-      </div>
-
-      <!-- Verfügbare Tags -->
-      <div v-if="availableTags.length" class="mt-2">
-        <small class="text-muted d-block mb-1">Verfügbare Tags:</small>
-        <div class="d-flex flex-wrap gap-1">
-          <span
-            v-for="tag in availableTags"
-            :key="tag"
-            class="badge bg-light text-dark border"
-            style="cursor: pointer"
-            @click.prevent.stop="addExistingTag(tag)"
-          >
-            <i class="bi bi-plus-circle"></i> {{ tag }}
-          </span>
-        </div>
-      </div>
-    </div>
+    <TagPicker
+      v-if="showMenu && pickerUsed"
+      v-model:open="pickerOpen"
+      v-model:selected="selectedTags"
+    />
   </div>
 </template>
 
@@ -387,17 +280,13 @@ const localStatus = computed(() => store.localStatus(props.recipe.recipe_uuid));
   text-decoration: none;
   color: inherit;
   display: block;
-}
-
-.recipe-card-link.pointer-events-none {
-  pointer-events: none;
-  cursor: default;
+  position: absolute;
+  inset: 0;
 }
 
 .recipe_card_container img {
   position: absolute;
   border-radius: var(--radius-sm);
-
   object-fit: cover;
   object-position: center;
   width: 100%;
@@ -438,7 +327,6 @@ const localStatus = computed(() => store.localStatus(props.recipe.recipe_uuid));
   background-color: rgba(30, 28, 26, 0.75);
 }
 
-/* Card title sizing */
 .card-title {
   font-size: var(--font-size-base);
   margin-bottom: 0;
@@ -462,176 +350,57 @@ const localStatus = computed(() => store.localStatus(props.recipe.recipe_uuid));
   }
 }
 
-.quick-actions {
-  position: absolute;
-  top: var(--space-2);
-  right: var(--space-2);
-  display: flex;
-  gap: var(--space-1);
-  z-index: var(--z-actions);
-}
-
-/* Edit und Delete buttons nur beim Hover zeigen */
-.quick-actions .action-btn {
-  opacity: 0;
-  transition: opacity var(--transition-fast);
-}
-
-.recipe_card_container:hover .quick-actions .action-btn {
-  opacity: 1;
-}
-
-/* FAB Container in der Karte (rechts oben) */
-.card-fab-container {
-  position: absolute;
-  top: var(--space-2);
-  right: var(--space-2);
-  z-index: var(--z-actions);
-  display: flex;
-  flex-direction: column-reverse;
-  align-items: flex-end;
-}
-
-.card-fab-menu {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin-top: var(--space-2);
-  align-items: flex-end;
-}
-
-.card-fab-menu-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  box-shadow: var(--shadow-md);
-  white-space: nowrap;
-  min-width: 120px;
-  justify-content: flex-start;
-}
-
-.card-fab-menu-item i {
-  font-size: 1rem;
-}
-
-.card-fab-button {
-  width: var(--fab-size-small);
-  height: var(--fab-size-small);
-  border-radius: var(--radius-circle);
-  padding: 0;
+/* Stern links oben, ⋮ rechts oben: 44 × 44 (H-06) */
+.favorite-star,
+.card-menu :deep(.card-menu-toggle) {
+  width: var(--action-btn-size);
+  height: var(--action-btn-size);
   display: flex;
   align-items: center;
   justify-content: center;
-  background: transparent !important;
-  border: none !important;
-  box-shadow: none !important;
-  transition:
-    var(--transition-all-normal),
-    background-color var(--transition-fast);
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-circle);
+  background: transparent;
   color: white;
   filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.85));
+  cursor: pointer;
+  transition: background-color var(--transition-fast);
 }
 
-.card-fab-button:hover {
-  background: rgba(255, 255, 255, 0.2) !important;
-}
-
-.card-fab-button.fab-open {
-  transform: rotate(90deg);
-  background: rgba(255, 255, 255, 0.2) !important;
-}
-
-.card-fab-button i {
-  font-size: 1.2rem;
-}
-
-/* FAB Animation */
-.fab-items-enter-active,
-.fab-items-leave-active {
-  transition: var(--transition-all-normal);
-}
-
-.fab-items-enter-from,
-.fab-items-leave-to {
-  opacity: 0;
-  transform: translateY(-20px);
-}
-
-.fab-items-enter-to,
-.fab-items-leave-from {
-  opacity: 1;
-  transform: translateY(0);
-}
-
-/* Favoriten-Stern in der oberen linken Ecke */
 .favorite-star {
   position: absolute;
-  top: var(--space-2);
-  left: var(--space-2);
+  top: var(--space-1);
+  left: var(--space-1);
   z-index: var(--z-actions);
-  cursor: pointer;
   font-size: var(--font-size-xl);
-  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.85));
-  transition: transform var(--transition-fast);
 }
 
-.favorite-star:hover {
-  transform: scale(1.2);
-}
-
-/* Tag-Editor */
-.tag-editor {
-  background: var(--color-surface-raised);
-  padding: var(--space-2);
-  padding-top: var(--space-6);
-  border-radius: var(--radius-sm);
-  position: absolute;
-  bottom: 3.5rem;
-  left: var(--space-2);
-  right: var(--space-2);
-  z-index: 11;
-  box-shadow: var(--shadow-md);
-}
-
-.tag-editor:focus {
-  outline: none;
-}
-
-.tag-editor-close {
+/* Spezifischer als `.app-menu { position: relative }` in AppMenu */
+.recipe_card_container > .card-menu {
   position: absolute;
   top: var(--space-1);
   right: var(--space-1);
-  color: var(--color-text-muted);
-  padding: var(--space-1) var(--space-2);
-  line-height: 1;
-  z-index: 12;
+  z-index: var(--z-actions);
 }
 
-.tag-editor-close:hover {
-  color: var(--color-text);
+/* Offenes Menü über allen Karten, dem FAB und der Bottom Nav (H-05); die
+   Fläche des Menüs deckt beide ab und fängt Tipps daneben ab. Unter den
+   Sheets (ab 1050). */
+.recipe_card_container > .card-menu.is-open {
+  z-index: calc(var(--z-bottom-nav) + 1);
 }
 
-.recipe_card_container:hover .tag-editor {
-  display: block;
+.card-menu :deep(.card-menu-toggle) {
+  font-size: 1.2rem;
 }
 
-.action-btn {
-  width: var(--action-btn-size-small);
-  height: var(--action-btn-size-small);
-  padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: var(--shadow-sm);
+.favorite-star:hover,
+.card-menu :deep(.card-menu-toggle:hover),
+.card-menu :deep(.card-menu-toggle[aria-expanded="true"]) {
+  background: rgba(255, 255, 255, 0.2);
 }
 
-.action-btn i {
-  font-size: 1.1rem;
-}
-
-.action-btn.btn-light:hover {
-  background-color: var(--color-divider);
-}
 .recipe_title p {
   -webkit-line-clamp: 1;
   line-clamp: 1;

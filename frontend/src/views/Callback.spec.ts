@@ -51,6 +51,16 @@ describe("Callback.vue", () => {
     await flushPromises();
     expect(w.find(".spinner-border").exists()).toBe(true);
     expect(w.find("[role=alert]").exists()).toBe(false);
+    expect(w.findAll("h1").map((h) => h.text())).toEqual(["Anmeldung"]);
+  });
+
+  it("Fehler: Meldung als einzige Überschrift h1", async () => {
+    vi.mocked(onCallback).mockResolvedValue(false);
+    const w = mount(Callback);
+    await flushPromises();
+    expect(w.findAll("h1").map((h) => h.text())).toEqual([
+      "Anmeldung fehlgeschlagen",
+    ]);
   });
 
   it("verarbeitet den Code pro Anzeige nur einmal, auch bei Neuzeichnen", async () => {
