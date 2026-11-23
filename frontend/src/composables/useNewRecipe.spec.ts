@@ -82,6 +82,16 @@ describe("useNewRecipe (7.1)", () => {
     expect(router.replace).toHaveBeenCalledWith("/edit/r1/apfelkuchen");
   });
 
+  it("Rezept kommt per push in die vorhandene Liste: ebenso normaler Modus", async () => {
+    live.recipes = [{ ...EXISTING, recipe_uuid: "anderes" }];
+    const { mode, onKnown } = setup("r1");
+    expect(mode.isNew.value).toBe(true);
+    live.recipes.push(EXISTING);
+    await nextTick();
+    expect(mode.isNew.value).toBe(false);
+    expect(onKnown).toHaveBeenCalledOnce();
+  });
+
   it("S1: Liste kommt nach, aber schon geändert: bleibt neu, Anlegen mit `onlyNew` scheitert sicher am 409", async () => {
     const { mode, onKnown } = setup("r1", { changed: true });
     live.recipes = [EXISTING];

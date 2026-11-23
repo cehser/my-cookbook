@@ -148,16 +148,14 @@ export function useNewRecipe({
   // Liste kommt nach (Kaltstart, Deep-Link): vorhandenes Rezept nie als neu
   // behandeln. Mit Änderungen bleibt der Modus, das Anlegen scheitert dann
   // sicher am 409 (`onlyNew`).
-  watch(
-    () => store.recipes,
-    () => {
-      const hit = listed();
-      if (!isNew.value || creating || !hit || hasChanges()) return;
-      isNew.value = false;
-      void router.replace(editUrl(id, hit.recipe_name));
-      onKnown(hit);
-    },
-  );
+  // Auf den Treffer selbst achten: Die Liste wird auch per push/splice
+  // geändert (insertCreated, Vormerkung), nicht nur ersetzt
+  watch(listed, (hit) => {
+    if (!isNew.value || creating || !hit || hasChanges()) return;
+    isNew.value = false;
+    void router.replace(editUrl(id, hit.recipe_name));
+    onKnown(hit);
+  });
 
   /**
    * Erstes Speichern: anlegen (`appendRecipe` mit `onlyNew`), melden, Route
