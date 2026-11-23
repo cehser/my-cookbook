@@ -82,7 +82,7 @@ function updateRejectedMessage(error: unknown, name?: string): string {
   return `${what} angelegt, letzte Änderung nicht übertragen: ${rejectReason(error)}.`;
 }
 
-/** Rückfrage vor dem Widerrufen eines Share-Links (Rezeptansicht, Verwaltung). */
+/** Rückfrage vor dem Widerrufen eines geteilten Links (Rezeptansicht, Verwaltung). */
 export function revokeShareConfirmOptions(
   name: string | undefined,
 ): ConfirmOptions {

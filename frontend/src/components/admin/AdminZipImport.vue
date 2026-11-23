@@ -65,7 +65,7 @@ async function onFile(ev: Event) {
       title: "Vorhandene Rezepte überschreiben?",
       text: "Rezepte mit gleicher ID werden samt Tags und Bildern durch die Fassung aus dem ZIP ersetzt.",
       confirmLabel: "Überschreiben",
-      cancelLabel: "Abbrechen",
+      cancelLabel: "Nicht importieren",
       danger: true,
     });
     if (!ok) return;

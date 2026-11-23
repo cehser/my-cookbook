@@ -31,7 +31,7 @@ export const scenarios: Scenario[] = [
       },
     },
     themes: ["hell"],
-    waitForText: "Nutzer, KI, Freigaben, Wartung",
+    waitForText: "Nutzer, KI, Links, Wartung",
   },
   {
     name: "profil-pending",

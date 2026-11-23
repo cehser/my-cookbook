@@ -31,7 +31,7 @@ onMounted(async () => {
       if (response.status === 404) {
         error.value = "Dieser Link ist ungültig oder abgelaufen.";
       } else if (response.status === 410) {
-        error.value = "Dieser Share-Link ist abgelaufen.";
+        error.value = "Dieser Link ist abgelaufen.";
       } else {
         error.value = "Fehler beim Laden des Rezepts.";
       }

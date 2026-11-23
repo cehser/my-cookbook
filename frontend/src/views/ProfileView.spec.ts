@@ -112,7 +112,7 @@ describe("ProfileView", () => {
     const w = render("admin", 2);
     const link = w.find(".admin-link");
     expect(link.text()).toContain("Verwaltung");
-    expect(link.text()).toContain("Nutzer, KI, Freigaben, Wartung");
+    expect(link.text()).toContain("Nutzer, KI, Links, Wartung");
     expect(link.find(".pending-badge").text()).toBe("2");
     await link.trigger("click");
     expect(push).toHaveBeenCalledWith("/administration#nutzer");

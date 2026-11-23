@@ -57,7 +57,7 @@ async function loadShares() {
     shares.value = await adminApi.listShares();
     now.value = Date.now();
   } catch {
-    sharesError.value = "Freigaben konnten nicht geladen werden.";
+    sharesError.value = "Geteilte Links konnten nicht geladen werden.";
   } finally {
     sharesLoading.value = false;
   }
@@ -156,13 +156,11 @@ async function revokeShare(share: AdminShare) {
       </label>
     </div>
 
-    <div v-if="sharesLoading" class="admin-hint">Lade Freigaben…</div>
+    <div v-if="sharesLoading" class="admin-hint">Lade geteilte Links…</div>
     <div v-else-if="sharesError" class="admin-error">{{ sharesError }}</div>
     <template v-else>
       <h3 class="section-label">Aktiv</h3>
-      <p v-if="!activeShares.length" class="admin-hint">
-        Keine aktiven Freigaben.
-      </p>
+      <p v-if="!activeShares.length" class="admin-hint">Keine aktiven Links.</p>
       <ul v-else class="admin-list admin-share-list">
         <li v-for="s in activeShares" :key="s.id" class="admin-card share-card">
           <div class="admin-row-title">{{ s.recipe_name }}</div>

@@ -65,7 +65,7 @@ describe("AdminAi", () => {
     await runButton(w).trigger("click");
     await flushPromises();
 
-    // Nur die Modelle: die Share-Laufzeit gehört zu den Freigaben
+    // Nur die Modelle: die Share-Laufzeit gehört zu den geteilten Links
     expect(adminApi.updateSettings).toHaveBeenCalledWith({
       ai_model_text: "neu-text",
       ai_model_image: "neu-bild",

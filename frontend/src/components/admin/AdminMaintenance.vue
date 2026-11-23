@@ -41,7 +41,7 @@ async function migrateImages() {
     title: `Bilder von ${n} ${n === 1 ? "Rezept" : "Rezepten"} übernehmen?`,
     text: "Lädt jedes verlinkte Bild herunter und speichert es am Rezept. Kann einige Minuten dauern; nicht erreichbare Bilder bleiben verlinkt.",
     confirmLabel: "Übernehmen",
-    cancelLabel: "Abbrechen",
+    cancelLabel: "Nicht jetzt",
   });
   if (!ok) return;
   migrateRunning.value = true;
@@ -65,7 +65,7 @@ async function cleanupImages() {
     title: "Verwaiste Bilder bereinigen?",
     text: "Entfernt Bild-Einträge, deren Dateien fehlen, und veraltete Bild-Verweise in Rezepten. Das lässt sich nicht rückgängig machen.",
     confirmLabel: "Bereinigen",
-    cancelLabel: "Abbrechen",
+    cancelLabel: "Nicht bereinigen",
     danger: true,
   });
   if (!ok) return;

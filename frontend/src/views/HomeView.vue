@@ -171,8 +171,8 @@ function onAIImport() {
         <i class="bi bi-hourglass-split fs-1 d-block mb-2"></i>
         <h2 class="h5">Dein Account wartet auf Freigabe</h2>
         <p class="mb-0">
-          Ein Administrator muss deinen Zugang erst freischalten, bevor du
-          Rezepte sehen kannst.
+          Jemand mit der Rolle „Verwalten“ muss deinen Zugang erst freischalten,
+          bevor du Rezepte sehen kannst.
         </p>
       </div>
 

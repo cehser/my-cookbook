@@ -72,10 +72,10 @@ async function confirmChange(user: UserEntry, newRole: string) {
       ? `Eigene Rolle auf „${roleLabel(newRole)}“ ändern?`
       : `${name} auf „${roleLabel(newRole)}“ herabstufen?`,
     text: self
-      ? "Du verlierst danach den Zugang zur Verwaltung. Zurückstufen kann dich nur ein anderer Admin."
+      ? "Du verlierst danach den Zugang zur Verwaltung. Zurückstufen kann dich nur jemand anderes mit der Rolle „Verwalten“."
       : `${name} verliert Rechte, die „${roleLabel(user.role)}“ erlaubt.`,
     confirmLabel: self ? "Rolle ändern" : "Herabstufen",
-    cancelLabel: "Abbrechen",
+    cancelLabel: "Rolle behalten",
     danger: true,
   });
 }

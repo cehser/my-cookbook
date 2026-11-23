@@ -24,7 +24,11 @@ const page = () => new Blob(["x"], { type: "image/jpeg" });
 describe("aiErrorMessage", () => {
   it.each([
     [401, "", "Die Sitzung ist abgelaufen. Bitte neu anmelden."],
-    [403, "", "Für den KI-Import fehlt die Berechtigung (Rolle Editor nötig)."],
+    [
+      403,
+      "",
+      "Für den KI-Import fehlt die Berechtigung (Rolle „Bearbeiten“ nötig).",
+    ],
     [
       413,
       "",

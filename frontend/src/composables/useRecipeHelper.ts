@@ -112,7 +112,7 @@ export function useRecipeHelper(
     ) {
       return current_recipe.value.yields[0].unit;
     }
-    return "Units";
+    return "Portionen";
   });
 
   // Computed: Yields value (getter only, setter via setYieldsValue)

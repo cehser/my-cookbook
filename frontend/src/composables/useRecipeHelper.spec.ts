@@ -162,7 +162,7 @@ describe("useRecipeHelper: Skalierung", () => {
     const h = await setup(recipe({ yields: undefined }));
     h.setYieldsUnit("Stück");
     expect(h.yields_value.value).toBe(1);
-    expect(h.yields_unit.value).toBe("Units");
+    expect(h.yields_unit.value).toBe("Portionen");
     expect(h.current_recipe.value!.yields).toBeUndefined();
   });
 

@@ -119,7 +119,7 @@ async function handleLogout() {
         <i class="bi bi-shield-lock"></i>
         <span class="admin-link-text">
           <span>Verwaltung</span>
-          <small>Nutzer, KI, Freigaben, Wartung</small>
+          <small>Nutzer, KI, Links, Wartung</small>
         </span>
         <span
           v-if="pendingCount"

@@ -95,10 +95,10 @@ export const scenarios: Scenario[] = [
     waitForText: "Max Neumann",
   },
   {
-    name: "verwaltung-freigaben",
+    name: "verwaltung-links",
     description:
-      "Verwaltung › Freigaben (U.9): Max. Laufzeit, Karte mit „Link kopieren“/„Widerrufen“, inaktive eingeklappt",
-    route: "/administration#freigaben",
+      "Verwaltung › Geteilte Links (U.9, U.10): Max. Laufzeit, Karte mit „Link kopieren“/„Widerrufen“, inaktive eingeklappt",
+    route: "/administration#links",
     seed: { user: adminSelf },
     responses: adminResponses,
     waitForText: "Link kopieren",

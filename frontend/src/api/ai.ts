@@ -42,7 +42,7 @@ function extractDetail(raw: string): string {
   return "";
 }
 
-/** Verständliche Meldung für jeden Fehler beim AI-Import. */
+/** Verständliche Meldung für jeden Fehler beim KI-Import. */
 export function aiErrorMessage(e: unknown): string {
   if (e instanceof AiImportError) return e.message;
   if (e instanceof ApiTimeoutError) {
@@ -54,7 +54,7 @@ export function aiErrorMessage(e: unknown): string {
       case 401:
         return "Die Sitzung ist abgelaufen. Bitte neu anmelden.";
       case 403:
-        return "Für den KI-Import fehlt die Berechtigung (Rolle Editor nötig).";
+        return "Für den KI-Import fehlt die Berechtigung (Rolle „Bearbeiten“ nötig).";
       case 413:
         return `Die Bilder sind zu groß. Maximum: ${MAX_IMAGE_MB} MB je Bild, ${MAX_TOTAL_MB} MB gesamt.`;
       case 429:
