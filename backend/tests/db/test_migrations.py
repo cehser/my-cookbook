@@ -121,6 +121,10 @@ def test_008_times_as_minutes_up_down_up() -> None:
         for rid, (text, _) in zip(ids, _BAKE_TIMES, strict=True)
     ]
     rows.append((other, {"author": "ohne Zeiten"}))
+    # Notizen als Liste bzw. nicht ergänzbar: Text nie verlieren
+    as_list, odd = uuid.uuid4(), uuid.uuid4()
+    rows.append((as_list, {"bake_time": "ca. 25 Min", "notes": ["Alt"]}))
+    rows.append((odd, {"bake_time": "ca. 25 Min", "notes": {"x": 1}}))
     _execute(
         *(
             "INSERT INTO recipes (id, recipe_name, data, updated_at) VALUES "
@@ -137,6 +141,8 @@ def test_008_times_as_minutes_up_down_up() -> None:
     assert unparsed["notes"] == "Alt\nBackzeit: 130°–150° ca. 25 Min Umluft"
     assert data[ids[0]]["notes"] is None
     assert data[other] == {"author": "ohne Zeiten"}
+    assert data[as_list] == {"bake_time": None, "notes": ["Alt", "Backzeit: ca. 25 Min"]}
+    assert data[odd] == {"bake_time": "ca. 25 Min", "notes": {"x": 1}}
     # updated_at bleibt (keine inhaltliche Änderung durch Nutzer)
     stamps = {r[0] for r in _execute("SELECT DISTINCT updated_at FROM recipes")}
     assert len(stamps) == 1 and next(iter(stamps)).year == 2020
@@ -152,6 +158,7 @@ def test_008_times_as_minutes_up_down_up() -> None:
     assert [data[rid]["bake_time"] for rid in ids] == [m for _, m in _BAKE_TIMES]
     # Notiz nicht doppelt nach up, down, up
     assert data[ids[-1]]["notes"] == "Alt\nBackzeit: 130°–150° ca. 25 Min Umluft"
+    assert data[as_list]["notes"] == ["Alt", "Backzeit: ca. 25 Min"]
 
     reset_schema()
     command.upgrade(cfg, "head")
