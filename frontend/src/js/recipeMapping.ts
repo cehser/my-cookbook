@@ -4,6 +4,7 @@ import type {
   RecipeListItem,
 } from "@/api/recipes";
 import type { Recipe } from "@/types/recipe";
+import { normalizeRecipeTimes } from "@/js/recipeTime";
 
 /**
  * Speichern bzw. Anlegen abgelehnt: Die Fassung stammt nur aus der
@@ -46,7 +47,7 @@ export function detailToRecipe(detail: RecipeDetail): Recipe {
     listOnly: _lo,
     ...data
   } = (detail.data ?? {}) as Record<string, unknown>;
-  return {
+  return normalizeRecipeTimes({
     recipe_uuid: detail.id,
     recipe_name: detail.recipe_name,
     lastUpdated: detail.updated_at,
@@ -57,7 +58,7 @@ export function detailToRecipe(detail: RecipeDetail): Recipe {
     ...data,
     first_image_id: detail.first_image_id ?? undefined,
     created_by: detail.created_by ?? undefined,
-  };
+  });
 }
 
 /**

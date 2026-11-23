@@ -15,8 +15,8 @@ const lasagne = {
   data: {
     subtitle: "klassisch mit Ragù und Béchamel",
     author: "Oma",
-    prep_time: "45 Minuten",
-    total_time: "3 Stunden 30 Minuten",
+    prep_time: 45,
+    total_time: 210,
     difficulty: "medium",
     notes:
       "Ragù am Vortag kochen, dann schmeckt es besser.\nLasagne vor dem Anschneiden 10 Minuten ruhen lassen.",
@@ -73,7 +73,7 @@ const linsen = {
   recipe_name: "Linsensuppe",
   tags: ["Suppe"],
   data: {
-    total_time: "40 Min.",
+    total_time: 40,
     yields: [{ unit: "Portionen", value: 4 }],
     ingredients: [
       { name: "Linsen", amounts: [{ amount: 250, unit: "g" }], section: "" },

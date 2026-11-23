@@ -3,6 +3,7 @@ import { computed, ref, onMounted } from "vue";
 import RecipeDisplay from "@/components/recipe/display/RecipeDisplay.vue";
 import type { Recipe } from "@/types/recipe";
 import { formatDate } from "@/js/formatDate";
+import { normalizeRecipeTimes } from "@/js/recipeTime";
 import { useWakeLock } from "@/composables/useWakeLock";
 
 const props = defineProps<{ token: string }>();
@@ -38,7 +39,7 @@ onMounted(async () => {
     }
     const json = await response.json();
     const data = json.data || {};
-    current_recipe.value = {
+    current_recipe.value = normalizeRecipeTimes({
       recipe_uuid: "",
       recipe_name: json.recipe_name,
       subtitle: data.subtitle,
@@ -61,7 +62,7 @@ onMounted(async () => {
       imageurl: null,
       lastUpdated: json.shared_at,
       first_image_id: json.first_image_id,
-    };
+    });
     if (json.first_image_id) {
       imageSrc.value = `/api/v1/images/${json.first_image_id}`;
     }

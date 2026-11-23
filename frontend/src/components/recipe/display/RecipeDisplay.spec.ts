@@ -366,13 +366,11 @@ describe("RecipeDisplay: Rezeptinhalt (U.4)", () => {
   });
 
   it("Infozeile nur mit vorhandenen Werten", async () => {
-    const w = await render(
-      lasagne({ total_time: "3 Stunden", difficulty: "medium" }),
-    );
+    const w = await render(lasagne({ total_time: 210, difficulty: "medium" }));
     const items = () =>
       w.findAll(".info-line li").map((li) => li.text().replace(/\s+/g, " "));
     expect(items()).toEqual([
-      "Gesamtzeit: 3 Stunden",
+      "Gesamtzeit: 3 Std. 30 Min.",
       "Menge: 6 Portionen",
       "Schwierigkeit: Mittel",
     ]);
@@ -406,9 +404,9 @@ describe("RecipeDisplay: Rezeptinhalt (U.4)", () => {
     expect(w.find(".recipe-notes").exists()).toBe(false);
   });
 
-  it("Informationen: Zeiten wie gespeichert, ohne angehängtes „Min“ (R-08)", async () => {
+  it("Informationen: Minuten ab 60 als Stunden, ohne doppeltes „Min“ (R-08, U.20)", async () => {
     const w = await render(
-      lasagne({ prep_time: "45 Minuten", total_time: "1h 30 Min." }),
+      lasagne({ prep_time: 45, bake_time: 60, total_time: 90 }),
       390,
     );
     await w.find("button[aria-label='Informationen']").trigger("click");
@@ -416,7 +414,11 @@ describe("RecipeDisplay: Rezeptinhalt (U.4)", () => {
     const times = page()
       .findAll("[role=dialog] .meta-time")
       .map((p) => p.text());
-    expect(times).toEqual(["Vorbereitung: 45 Minuten", "Gesamt: 1h 30 Min."]);
+    expect(times).toEqual([
+      "Vorbereitung: 45 Min.",
+      "Backen: 1 Std.",
+      "Gesamt: 1 Std. 30 Min.",
+    ]);
     expect(page().find("[role=dialog]").text()).not.toMatch(
       /Min\s+Min|Minuten Min/,
     );

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, nextTick, ref } from "vue";
 import { mount, type VueWrapper } from "@vue/test-utils";
-import { useDraft, type DraftEntry } from "@/composables/useDraft";
+import { parseDraft, useDraft, type DraftEntry } from "@/composables/useDraft";
 import type { Recipe } from "@/types/recipe";
 
 function recipe(name = "A"): Recipe {
@@ -290,5 +290,22 @@ describe("useDraft: draftState und Zeitstempel", () => {
     expect(stored1()).toEqual(entry);
     expect(api.draftState.value).toBe("saved");
     expect(api.hasDraft.value).toBe(true);
+  });
+});
+
+describe("parseDraft: Zeiten älterer Entwürfe (U.20)", () => {
+  it("rechnet Text in Minuten um, neues und altes Format", () => {
+    const old = {
+      ...recipe(),
+      total_time: "1h 30 Min.",
+      bake_time: "ca. 5 Min",
+    };
+    const wrapped = parseDraft(JSON.stringify({ savedAt: "t", recipe: old }))!;
+    const bare = parseDraft(JSON.stringify(old))!;
+    for (const { recipe: r } of [wrapped, bare]) {
+      expect(r.total_time).toBe(90);
+      expect(r.bake_time).toBeNull();
+      expect(r.notes).toBe("Backzeit: ca. 5 Min");
+    }
   });
 });
