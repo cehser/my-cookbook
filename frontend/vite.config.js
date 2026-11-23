@@ -108,8 +108,9 @@ export default defineConfig({
         start_url: ".",
         lang: "de",
         display: "standalone",
-        theme_color: "#4DBA87",
-        background_color: "#000000",
+        // Chrome-Farbe der Kopfzeile (--color-chrome hell in App.vue, X-10)
+        theme_color: "#3b3531",
+        background_color: "#3b3531",
         icons: [
           {
             src: "/img/favicon.svg",
