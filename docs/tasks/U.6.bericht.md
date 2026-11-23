@@ -1,6 +1,6 @@
 # Bericht U.6: Editor – Zeilen
 
-> Branch `U.6-editor-zeilen` · Basis `2052ab8` (HEAD-Start `7f93983`, nur `docs(roadmap)` dazwischen) · Stand siehe letzter Commit · 2026-11-23 · Dauer: 20:42 – 21:08 (26 min, davon Warten an Checkpoints 0 min) · Status: fertig
+> Branch `U.6-editor-zeilen` · Basis `2052ab8` (HEAD-Start `7f93983`, nur `docs(roadmap)` dazwischen) · Stand siehe letzter Commit · 2026-11-23 · Dauer: 20:42 – 21:08 (26 min) + Nacharbeit 1: 21:12 – 21:31 (19 min), davon Warten an Checkpoints 0 min · Status: fertig
 
 ## Ergebnis
 Zutaten stehen als eine Zeile `Menge | Einheit | Name | ⋯`. „Weiter“ führt durch die Felder bis in die nächste Zeile, am Listenende entsteht eine neue. Mengen nehmen Komma, Punkt und Brüche, leer heißt `null`, Unlesbares wird rot mit Hinweis. Notiz, Verarbeitung (`processing`, jetzt im Editor änderbar), Nach oben/unten, In Abschnitt … und Löschen liegen im ⋯-Menü. Löschen wirkt sofort und bietet 5 s „Rückgängig“. In den Zeilen gibt es keine Papierkörbe mehr. Leere Zeilen fallen beim Speichern weg, danach meldet der Editor „Gespeichert“. Wird ein Rezept ganz leer, kommt der Hinweis statt eines 422.
@@ -69,11 +69,35 @@ Zutaten stehen als eine Zeile `Menge | Einheit | Name | ⋯`. „Weiter“ führ
 - keine
 
 ## Nacharbeit
-- keine
+- Runde 1, Befund 0 (main mit W.49 hereinholen) → `a8eb224`: Konflikt modify/delete in `scripts/shots/scenarios.ts` gelöst. Die `edit-zeilen-*`-Szenarien liegen jetzt in `scenarios/editor.ts` (`editRowScenarios()`, nutzt `user` aus `common.ts`), `scenarios.ts` ist gelöscht. `npm run shots -- --list` zeigt alle bisherigen und die fünf `edit-zeilen-*`; Probelauf `edit-zeilen-zutaten` ok.
+- Runde 1, Befund 1 (processing als String) → `77fe844`:
+  - neu `js/textList.ts` mit derselben Normalisierung wie die Ansicht (Liste, einzelner Text, Zahl)
+  - `IngredientsSection` nutzt sie jetzt ebenfalls
+  - `IngredientRow` und `StepRow` lesen Notizen und Verarbeitung darüber
+  - `recipeRows` wertet einen Text als Inhalt
+  - Tests: Verarbeitung als Liste und als Text, Notizen als Text bei Zutat und Schritt (`SectionCard.spec.ts`), `recipeRows.spec.ts` +1
+- Runde 1, Befund 3 (Toast nach ↶ wirkungslos) → `5c6e14e`: `useToast` liefert ein Handle `{ hide, closed }`. `useRowDelete` beobachtet das Rezept und schließt den Toast, sobald es ersetzt wird; eine Änderung am selben Rezept lässt ihn stehen. Test in `Edit.spec.ts`.
+- Runde 1, Befund 2 (Speichern bei roter Menge) → `165536c`:
+  - `saveRecipe` sucht über `js/invalidQuantity.ts` das erste rote Mengenfeld (`aria-invalid`, Zutat oder Ergibt) und speichert dann nicht. Das gilt vor „Unverändert.“ und damit auch für Strg+S.
+  - Hinweis „Menge in Zeile n korrigieren.“, mit Abschnitten „Menge in Zeile n („Füllung“) korrigieren.“, bei Ergibt „Menge bei „Ergibt“ korrigieren.“
+  - Fokus auf das Feld nach `nextTick`. Im Verlassen-Sheet liefert der Guard `false`, der Editor bleibt offen.
+  - Abschnittsname aus `data-section-name` an der Karte
+  - 6 Tests in `Edit.spec.ts`; die Specs zu Befund 3 stecken im selben Commit
+- Optional (amounts[1] bleibt): war schon abgedeckt, `SectionCard.spec.ts` „„%s“ → %s, weitere Mengen bleiben“ (5 Fälle).
+- Doku → `e98c10d`: Rule `frontend.md` (Sperre, Toast-Handle, `textList`), Konzept 8.1
+- Verifikation nach Runde 1:
+  - `lint:check` 0 Probleme (10,5 s)
+  - `typecheck` grün (9,4 s)
+  - `test` 62 Dateien, 741 Tests grün (Vitest 11,1 s)
+  - `build` grün (60,3 s, Kaltlauf)
+  - Gesamtsuite mit den Seeds 3, 42 und 1234: je 741 grün
+  - Tests +11 (Edit.spec +7, SectionCard.spec +3, recipeRows.spec +1)
+- Für deine Geräteprüfung zusätzlich: Speichern im Verlassen-Sheet bei roter Menge. Landet der Fokus nach dem Schließen des Sheets im Feld? In Specs ist das mit gemocktem Sheet geprüft, nicht mit echtem `AppConfirmHost`.
 
 ## Abweichungen vom Auftrag
-- **Rückgängig nach Löschen** setzt denselben Eintrag direkt an dieselbe Stelle zurück, statt `undo()` aus `useEditHistory` zu rufen. Grund: Der Verlauf ist 500 ms entprellt. `undo()` nähme sonst Eingaben nach dem Löschen mit zurück oder träfe, je nach Zeitpunkt, den Schritt davor. ↶ macht das Löschen weiterhin als normalen Verlaufsschritt rückgängig. Ist das Rezept inzwischen ersetzt (↶, Verwerfen, Entwurf), tut „Rückgängig“ im Toast nichts.
+- **Rückgängig nach Löschen** setzt denselben Eintrag direkt an dieselbe Stelle zurück, statt `undo()` aus `useEditHistory` zu rufen. Grund: Der Verlauf ist 500 ms entprellt. `undo()` nähme sonst Eingaben nach dem Löschen mit zurück oder träfe, je nach Zeitpunkt, den Schritt davor. ↶ macht das Löschen weiterhin als normalen Verlaufsschritt rückgängig. Wird das Rezept ersetzt (↶, Verwerfen, Entwurf), schließt der Toast (Nacharbeit 1).
 - **⋯-Menü** ist ein Popover über `AppMenu`, kein Sheet (der Auftrag lässt beides zu). „In Abschnitt …“ zeigt je Ziel einen eigenen Eintrag statt eines Untermenüs.
+- **Unlesbare Menge sperrt Speichern** (Vorgabe Master aus Nacharbeit 1).
 - **Hinweis bei leerem Rezept** erscheint als Toast beim Tipp auf Speichern; der Knopf bleibt aktiv, die Zeilen bleiben stehen. Gesperrt wird nur, wenn der gespeicherte Stand Zeilen hatte; das spiegelt W.40 („schon leer darf leer bleiben“). Gilt auch für „Speichern“ im Verlassen-Sheet: Der Editor bleibt dann offen.
 - **Leere Zeile** heißt zusätzlich: keine Notiz, keine Verarbeitung, keine weitere Menge. Eine Zeile nur mit Notiz wird also nicht still verworfen.
 - **Verarbeitung:** Mehrere vorhandene Einträge stehen mit „, “ verbunden in einem Feld. Nach einer Änderung werden sie als ein Eintrag gespeichert; die Anzeige ändert sich dadurch nicht.
