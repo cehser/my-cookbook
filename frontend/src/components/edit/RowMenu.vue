@@ -117,6 +117,10 @@ function move(direction: "up" | "down") {
   color: var(--color-text);
 }
 
+.row-menu :deep(.app-menu-list) {
+  min-width: 260px;
+}
+
 /* Nicht verfügbar (erste/letzte Zeile): ausgegraut wie im ⋮ der Kopfleiste */
 .row-menu :deep([role="menuitem"][aria-disabled="true"]) {
   opacity: 0.45;

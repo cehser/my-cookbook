@@ -154,6 +154,8 @@ defineExpose({ focus });
   resize: none;
   overflow: hidden;
   line-height: 1.35;
+  padding-top: 10px;
+  padding-bottom: 10px;
 }
 
 .step-extra {

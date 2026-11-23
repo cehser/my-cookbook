@@ -293,6 +293,12 @@ defineExpose({ focus });
   flex-shrink: 0;
 }
 
+.ingredient-row .ingredient-amount,
+.ingredient-row .ingredient-unit {
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
 /* Mitwachsend: lange Namen brechen um statt abgeschnitten zu werden */
 .ingredient-name {
   flex: 1;
@@ -300,6 +306,9 @@ defineExpose({ focus });
   resize: none;
   overflow: hidden;
   line-height: 1.35;
+  /* einzeilig auf Höhe der Nachbarfelder (44 pt) */
+  padding-top: 10px;
+  padding-bottom: 10px;
 }
 
 .ingredient-amount.is-invalid {
