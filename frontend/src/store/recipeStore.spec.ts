@@ -153,6 +153,23 @@ describe("recipeStore: Rolle und Bearbeitungsrecht", () => {
     expect(store.settings.role).toBe("readonly");
     expect(store.roleKnown).toBe(false);
   });
+
+  it("roleKnown beim Start aus dem Cache (Hydration), nicht aus Rezepten allein", async () => {
+    // Nur Rezepte im Cache: Datenquelle cache, die Rolle bleibt unbekannt
+    vi.mocked(readRecipes).mockResolvedValue([]);
+    const onlyRecipes = useRecipeStore();
+    await onlyRecipes.showCachedData();
+    expect(onlyRecipes.dataSource).toBe("cache");
+    expect(onlyRecipes.roleKnown).toBe(false);
+
+    setActivePinia(createPinia());
+    vi.mocked(readSettings).mockResolvedValue({ role: "editor" });
+    const store = useRecipeStore();
+    await store.showCachedData();
+    expect(store.dataSource).toBe("cache");
+    expect(store.settings.role).toBe("editor");
+    expect(store.roleKnown).toBe(true);
+  });
 });
 
 describe("recipeStore.setRecipePicture", () => {

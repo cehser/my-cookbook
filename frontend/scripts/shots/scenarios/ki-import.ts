@@ -1,0 +1,75 @@
+/** KI-Import als AppSheet (U.7): FAB → „KI-Import“, drei erzeugte Seiten, Erkennen. */
+
+import type { Scenario, Step } from "../types.ts";
+import { apfelkuchen, user } from "./common.ts";
+
+const openImport: Step[] = [
+  ".fab-button",
+  ".fab-menu-item:has-text('KI-Import')",
+];
+const threePages: Step = {
+  upload: "[role=dialog] input[type=file]",
+  images: ["Hefezopf", "Seite 2", "Seite 3"],
+  waitFor: "[role=dialog] .page-item >> nth=2",
+};
+const recognizeButton: Step =
+  "[role=dialog] .tab-pane.active button:has-text('Erkennen')";
+const aiResult = {
+  model: "gpt-6-luna",
+  recipe: {
+    recipe_name: "Hefezopf",
+    subtitle: "Omas Rezept, drei Seiten",
+    ingredients: [],
+    steps: [],
+  },
+};
+
+export const scenarios: Scenario[] = [
+  {
+    name: "ki-import-seiten",
+    description:
+      "Startseite als editor (U.7): KI-Import mit drei Seiten, ◀▶ und Entfernen je Seite",
+    route: "/",
+    seed: { user, serverRecipes: [apfelkuchen] },
+    waitForText: "Alle Rezepte",
+    clicks: [...openImport, threePages],
+  },
+  {
+    name: "ki-import-erkennung",
+    description:
+      "KI-Import (U.7): Erkennung läuft, Statuszeile mit Dauerhinweis und „Abbrechen“",
+    route: "/",
+    seed: { user, serverRecipes: [apfelkuchen] },
+    responses: {
+      "POST /ai/import/image": {
+        status: 200,
+        body: aiResult,
+        delayMs: 60_000,
+      },
+    },
+    waitForText: "Alle Rezepte",
+    clicks: [
+      ...openImport,
+      threePages,
+      recognizeButton,
+      { scrollTo: "[role=dialog] [role=status]" },
+    ],
+  },
+  {
+    name: "ki-import-ergebnis",
+    description:
+      "KI-Import (U.7): Rezept erkannt, „Rezept importieren“ und „Verwerfen“",
+    route: "/",
+    seed: { user, serverRecipes: [apfelkuchen] },
+    responses: {
+      "POST /ai/import/image": { status: 200, body: aiResult },
+    },
+    waitForText: "Alle Rezepte",
+    clicks: [
+      ...openImport,
+      threePages,
+      recognizeButton,
+      { scrollTo: "[role=dialog] .recipe-preview" },
+    ],
+  },
+];

@@ -6,12 +6,10 @@ Aufwand: XS ≲ 30 min · S ≲ 1 h · M ≈ 2–4 h · L ≈ 1 Tag+
 Erledigt (Archiv): Sprints 0–3, UX-1 bis UX-7, Sprint 9 (Design-System) → [ui-roadmap-2025-26.md](docs/plans/ui-roadmap-2025-26.md)
 
 ## W — Wartung 🔜
-Projektstandard, Altlasten, Qualitätssicherung und Zuverlässigkeit. Reihenfolge der offenen Punkte: W.48 frei; W.21 nach Release von PostgreSQL 19.1 (vor dem Umzug Gesamtexport ziehen).
-Erledigt (Archiv): W.1, W.2, W.3, W.4, W.5, W.6, W.7, W.8, W.9, W.10, W.11, W.12, W.13, W.14, W.15, W.16, W.17, W.18, W.19, W.20, W.22, W.23, W.25, W.26, W.27, W.28, W.29, W.30, W.31, W.32, W.33, W.34, W.35, W.36, W.37, W.38, W.40, W.41, W.42, W.43, W.45, W.46, W.47 · verworfen: W.39 → [roadmap-archiv.md](docs/roadmap-archiv.md)
+Projektstandard, Altlasten, Qualitätssicherung und Zuverlässigkeit. Reihenfolge der offenen Punkte: W.21 nach Release von PostgreSQL 19.1 (vor dem Umzug Gesamtexport ziehen).
+Erledigt (Archiv): W.1, W.2, W.3, W.4, W.5, W.6, W.7, W.8, W.9, W.10, W.11, W.12, W.13, W.14, W.15, W.16, W.17, W.18, W.19, W.20, W.22, W.23, W.25, W.26, W.27, W.28, W.29, W.30, W.31, W.32, W.33, W.34, W.35, W.36, W.37, W.38, W.40, W.41, W.42, W.43, W.45, W.46, W.47, W.48, W.49 · verworfen: W.39 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
 - [ ] W.21 PostgreSQL 16 → 19: Dump/Restore als Skript mit Zielversion als Parameter (`scripts/pg-major-upgrade.sh`: Backup, Stopp, neues Volume an `/var/lib/postgresql` – ab 18 liegt PGDATA unter `/<major>/docker`, Restore, Gegenprüfung; altes Volume als Rückweg), CI, DB-Tests, Compose-Beispiel und Doku auf 19, Probelauf mit Kopie der Produktivdaten, Checkpoint vor dem Live-Schritt · M · Opus · nach Release von 19.1 (voraussichtlich 2027-02; PG 16 hat Support bis 2028-11) · Server ohne Git-Checkout (Skript per `scp`), vorher Backup laut README
-- [~] W.48 Vitest dauerhaft in zufälliger Reihenfolge, Seed im Log, übrige Specs prüfen, Test `roleKnown` über Hydration · XS–S · Opus · 2026-11-23 · nach U.5 und U.4 · [Auftrag](docs/tasks/W.48-shuffle-dauerhaft.md)
-- [~] W.49 Screenshot-Szenarien je Thema aufteilen (`scripts/shots/scenarios/`, gemeinsame Bausteine in `common.ts`), damit parallele Aufträge nicht mehr in einer Datei kollidieren · XS · Sonnet · 2026-11-23 · [Auftrag](docs/tasks/W.49-szenarien-je-thema.md)
 
 ## U — UX-2
 Bewertung und Verbesserung der Bedienung in Rezeptansicht, Bearbeitung, Profil und Verwaltung. Grundlage: [Audit](docs/plans/ux-audit.md) (61 Befunde, IDs in Klammern), Editor nach [Konzept](docs/plans/konzept-editor.md) (D1–D15 entschieden 2026-11-23). Reihenfolge: Editor U.6 → U.19, danach 7.1; U.20 frei (vor 10.1); U.10 frei; danach U.14. Touch-Ziele (X-03) je Ansicht im jeweiligen Punkt. Offene Entscheidung beim Zuschnitt: Glossar (X-06, bei U.10).
@@ -22,7 +20,7 @@ Erledigt (Archiv): U.1, U.3, U.4, U.5, U.7, U.8, U.9, U.11, U.12, U.13, U.15, U.
 - [~] U.14 Karten, Tags und Seitenstruktur (`TagPicker` an der Karte, Kartenmenü, Karten barrierefrei, „Beispiel“ weg, Teilen, `<main>`/`h1`; H-04–H-06, X-09, R-12) · S–M · Opus · 2026-11-23 · [Auftrag](docs/tasks/U.14-karten-und-tags.md)
 - [ ] U.18 Löschen mit Rückgängig statt Rückfrage: Rezept sofort ausblenden, Toast „Rezept gelöscht · Rückgängig“ (5 s), DELETE verzögert mit Vormerkung nach `pendingCreates`-Muster (X-08) · M · Opus · nach U.11 · [Bericht U.11](docs/tasks/U.11.bericht.md)
 - [ ] U.19 Editor: Abschnitte nur bei Bedarf nach [Konzept](docs/plans/konzept-editor.md) 4.1 (D2 B): Aufteilen-Sheet, Abschnittsmenü, Löschen mit Wahl und Rückgängig (D4), eindeutige Namen und Normalisierung (D3, Regeln 1–3, verwaiste vorne D15); E-06, E-12, E-13 · M · Opus · nach U.6
-- [~] U.20 Zeiten als Minuten mit Migration 008, Anzeige ab 60 Min. „1 Std. 30 Min.“ (R-08); Checkpoints Erkundung und Probelauf · M–L · Opus · Start manuell · 2026-11-23 · [Auftrag](docs/tasks/U.20-zeiten-als-minuten.md)
+- [~] U.20 Zeiten als Minuten mit Migration 008 (Bestand: 6× `bake_time`; nicht Umrechenbares → Notizen), Anzeige ab 60 Min. „1 Std. 30 Min.“ (R-08) · M · Opus · 2026-11-23 · [Auftrag](docs/tasks/U.20-zeiten-als-minuten.md)
 
 ## 5 — Einkaufsliste-Export
 Zutaten eines Rezepts als Einkaufsliste per Clipboard und Native Share. Plan: [ui-roadmap-2025-26.md](docs/plans/ui-roadmap-2025-26.md#sprint-5-einkaufsliste-export-1-2-tage--quick-win)
