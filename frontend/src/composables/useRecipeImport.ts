@@ -1,7 +1,7 @@
 /**
  * Ablauf „Rezept importieren“ des AI-Imports: Anlegen → Vorlagen hochladen →
- * Zurücksetzen → Bearbeitung öffnen. Eingabe, Anzeige und Seitenauswahl
- * bleiben in `AIRecipeImport.vue`.
+ * Zurücksetzen → Bearbeitung öffnen. Eingabe und Erkennung liegen in
+ * `useImportPages.ts`, die Anzeige in `AIRecipeImport.vue`.
  */
 
 import { ref } from "vue";
