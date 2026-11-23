@@ -77,6 +77,17 @@ import { appendFailedMessage } from "@/js/appendFeedback";
 import type { Settings } from "@/types/settings";
 import type { Recipe } from "@/types/recipe";
 
+// Jeder Test beginnt ohne Altlasten, auch in zufälliger Reihenfolge
+// (`vitest run --sequence.shuffle`): `resetAllMocks` setzt Implementierungen
+// aus Tests zurück (auf die der Mock-Fabriken oben), `clearAllMocks` in den
+// Blöcken nur die Aufrufe.
+beforeEach(() => {
+  vi.resetAllMocks();
+  setActivePinia(createPinia());
+  idb.pending = undefined;
+  localStorage.clear();
+});
+
 describe("recipeStore: Rolle und Bearbeitungsrecht", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -542,6 +553,8 @@ describe("recipeStore: vorgemerkte Rezepte", () => {
     const loading = store.loadRecipesFromApi();
     await vi.waitFor(() => expect(readPendingCreates).toHaveBeenCalled());
 
+    // Ersteller-Abgleich vor dem DELETE: eigenes Rezept (verlorene Antwort)
+    vi.mocked(recipeApi.get).mockResolvedValue(detail("lokal-1"));
     const deleting = store.deleteRecipe("lokal-1");
     slowRead.resolve(stored); // Lesung von vor dem Löschen
     await Promise.all([loading, deleting]);
@@ -1349,6 +1362,8 @@ describe("recipeStore: gelöschte vorgemerkte Rezepte kehren nicht zurück", () 
       structuredClone((idb.pending ?? []) as PendingCreate[]),
     );
     vi.mocked(recipeApi.delete).mockResolvedValue(undefined);
+    // Ersteller-Abgleich vor dem DELETE: eigenes Rezept
+    vi.mocked(recipeApi.get).mockResolvedValue(detail("lokal-1"));
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
   });
 
