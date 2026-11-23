@@ -36,9 +36,9 @@ Ein Anlegeweg, angelegt wird erst beim Speichern; der Wizard aus [ui-roadmap-202
 - [ ] 7.1 Anlegen erst beim Speichern, ein Anlegeweg (H-03, A-02, Duplizieren als Entwurf; Speichern erst mit Zutat oder Schritt) · M · Opus · nach U.19
 
 ## 10 — PDF-Export
-Rezepte als PDF exportieren (Drucken, Weitergeben). Ansatz offen: Print-CSS im Browser oder serverseitige Erzeugung.
+Einzelne Rezepte als PDF mit festem Layout aus der App teilen. Ansatz (2026-11-23): PDF im Browser mit pdfmake (nachgeladen, offline), kein Druck-CSS, keine Erzeugung auf dem Server.
 
-- [ ] 10.1 PDF-Export der Rezepte · M · Opus
+- [~] 10.1 PDF-Export eines Rezepts: ⋮ → „Als PDF teilen“, A4 mit eingebetteter Schrift, Portionen übernommen · M · Opus · 2026-11-23 · [Auftrag](docs/tasks/10.1-pdf-export.md)
 
 ## 11 — Export/Import
 Admins exportieren den Rezeptbestand samt Bildern als ZIP und spielen ihn wieder ein. Plan: [export-import.md](docs/plans/export-import.md)
