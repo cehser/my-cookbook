@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, useId } from "vue";
 import { useTextareaAutosize } from "@vueuse/core";
 import RowMenu from "@/components/edit/RowMenu.vue";
+import { textList } from "@/js/textList";
 import type { Step } from "@/types/recipe";
 
 /**
@@ -31,8 +32,10 @@ const { textarea } = useTextareaAutosize({
   input: computed(() => props.step.step),
 });
 
-const hasNotes = computed(() => (props.step.notes?.length ?? 0) > 0);
-const notesText = computed(() => (props.step.notes ?? []).join("\n"));
+// Altbestand: einzelner Text statt Liste (textList wie die Rezeptansicht)
+const notes = computed(() => textList(props.step.notes));
+const hasNotes = computed(() => notes.value.length > 0);
+const notesText = computed(() => notes.value.join("\n"));
 
 async function toggleNotes() {
   const adding = !hasNotes.value;

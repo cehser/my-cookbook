@@ -41,6 +41,11 @@ describe("isEmptyIngredient", () => {
     ],
     ["nur Notiz", { notes: ["gesiebt"] }, false],
     ["nur Verarbeitung", { processing: ["gewürfelt"] }, false],
+    [
+      "Verarbeitung als Text (Altbestand)",
+      { processing: "gewürfelt" as unknown as string[] },
+      false,
+    ],
   ])("%s → %s", (_, over, empty) => {
     expect(isEmptyIngredient(ing(over))).toBe(empty);
   });

@@ -275,3 +275,41 @@ describe("Schrittzeile", () => {
     expect(w.emitted("add-step")).toEqual([[""]]);
   });
 });
+
+describe("Altbestand", () => {
+  it.each<[string, unknown, string]>([
+    ["Liste", ["fein", "gewürfelt"], "fein, gewürfelt"],
+    ["einzelner Text", "fein gewürfelt", "fein gewürfelt"],
+  ])(
+    "Verarbeitung als %s: Zeile rendert, Feld zeigt den Text",
+    (_, processing, text) => {
+      const w = render({
+        ingredients: [
+          { ...ing("Zwiebel", 1), processing } as unknown as Ingredient,
+        ],
+      });
+      expect(rows(w)).toHaveLength(1);
+      expect(
+        (field(w, 0, "processing").element as HTMLInputElement).value,
+      ).toBe(text);
+    },
+  );
+
+  it("Notizen als einzelner Text bei Zutat und Schritt", () => {
+    const w = render({
+      ingredients: [
+        { ...ing("Salz", null), notes: "Prise" } as unknown as Ingredient,
+      ],
+      steps: [
+        { step: "Rühren", section: "", notes: "kräftig" } as unknown as Step,
+      ],
+    });
+    expect((field(w, 0, "notes").element as HTMLTextAreaElement).value).toBe(
+      "Prise",
+    );
+    expect(
+      (w.find(".step-row [data-field=notes]").element as HTMLTextAreaElement)
+        .value,
+    ).toBe("kräftig");
+  });
+});

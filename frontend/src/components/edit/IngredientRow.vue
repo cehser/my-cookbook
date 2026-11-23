@@ -3,6 +3,7 @@ import { computed, nextTick, ref, useId } from "vue";
 import { useTextareaAutosize } from "@vueuse/core";
 import RowMenu from "@/components/edit/RowMenu.vue";
 import { useQuantityInput } from "@/composables/useQuantityInput";
+import { textList } from "@/js/textList";
 import type { Ingredient } from "@/types/recipe";
 
 /**
@@ -37,15 +38,14 @@ const processingRef = ref<HTMLInputElement | null>(null);
 
 // Feld vorhanden = Eintrag im Array, auch leer: Das Feld bleibt beim Leeren
 // stehen, erst ✕ oder das Menü entfernt es; leere Einträge fallen beim
-// Speichern weg (js/recipeRows.ts)
-const hasNotes = computed(() => (props.ingredient.notes?.length ?? 0) > 0);
-const hasProcessing = computed(
-  () => (props.ingredient.processing?.length ?? 0) > 0,
-);
-const notesText = computed(() => (props.ingredient.notes ?? []).join("\n"));
-const processingText = computed(() =>
-  (props.ingredient.processing ?? []).join(", "),
-);
+// Speichern weg (js/recipeRows.ts). Altbestand: einzelner Text statt Liste
+// (textList wie die Rezeptansicht)
+const notes = computed(() => textList(props.ingredient.notes));
+const processing = computed(() => textList(props.ingredient.processing));
+const hasNotes = computed(() => notes.value.length > 0);
+const hasProcessing = computed(() => processing.value.length > 0);
+const notesText = computed(() => notes.value.join("\n"));
+const processingText = computed(() => processing.value.join(", "));
 const name = computed(() => props.ingredient.name);
 const menuLabel = computed(() =>
   props.ingredient.name.trim()

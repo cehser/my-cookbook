@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import type { Ingredient, Section } from "@/types/recipe";
 import { currentSectionOnly, effectiveSections } from "@/js/recipeSections";
+import { textList } from "@/js/textList";
 import ItemNotes from "./ItemNotes.vue";
 
 const props = withDefaults(
@@ -33,10 +34,7 @@ function getUnit(ingredient: Ingredient) {
 
 /** Verarbeitung hinter dem Namen: „Zwiebel, fein gewürfelt“ (R-03) */
 function processingText(ingredient: Ingredient) {
-  const p: unknown = ingredient.processing;
-  const list = Array.isArray(p) ? p : [p];
-  return list
-    .filter((x): x is string => typeof x === "string")
+  return textList(ingredient.processing)
     .map((x) => x.trim())
     .filter(Boolean)
     .join(", ");

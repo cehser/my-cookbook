@@ -4,12 +4,14 @@
  * leere Notiz- und Verarbeitungseinträge (E-15). Das geschieht am Rezept im
  * Editor, nicht erst im Payload, damit `isDirty` nach dem Speichern stimmt.
  */
+import { textList } from "@/js/textList";
 import type { Ingredient, Recipe, Step } from "@/types/recipe";
 
 type Rows = Pick<Recipe, "ingredients" | "steps">;
 
 const blank = (s: unknown) => typeof s !== "string" || !s.trim();
-const hasText = (list: unknown) => Array.isArray(list) && !list.every(blank);
+// Altbestand: einzelner Text statt Liste zählt ebenso
+const hasText = (list: unknown) => !textList(list).every(blank);
 
 /** Weder Menge noch Einheit noch Name, keine Notiz, keine Verarbeitung */
 export function isEmptyIngredient(ing: Ingredient): boolean {
