@@ -1,6 +1,6 @@
 # Bericht W.50: Letzter Admin geschützt, Altlasten im Store, Aufräumen der IndexedDB
 
-> Branch `W.50-admin-schutz-und-aufraeumen` · Basis `559fb96` (HEAD-Start `de3d734`, dazwischen nur `docs(roadmap)`) · Stand siehe letzter Commit · 2026-11-24 · Dauer: 07:52 – 08:40 (48 min, davon Warten an Checkpoints 0 min) · Status: fertig
+> Branch `W.50-admin-schutz-und-aufraeumen` · Basis `559fb96` (HEAD-Start `de3d734`, dazwischen nur `docs(roadmap)`) · Stand siehe letzter Commit · 2026-11-24 · Dauer: 07:52 – 08:40 (48 min, davon Warten an Checkpoints 0 min), Nacharbeit 1: 08:44 – 08:51 (7 min) · Status: fertig
 
 ## Ergebnis
 Den letzten Admin lehnt `PUT /v1/admin/users/{id}/role` mit 409 ab, auch beim eigenen Konto. Die Prüfung läuft unter einer Sperre der Admin-Zeilen, deshalb kommen bei gegenseitigem Herabstufen nicht beide durch. In der Verwaltung erscheint die Meldung des Servers, und das Select springt zurück. Das Bild-Altsystem (`setRecipePicture`, `recipe_pictures`, `js/fileStorage.ts`) ist entfernt. Beim Start räumt `store/idbCleanup.ts` im Leerlauf `recipe_pictures`, verwaiste Entwurfsfotos und verwaiste Upload-Vormerkungen des eigenen Nutzers auf.
@@ -12,7 +12,11 @@ Den letzten Admin lehnt `PUT /v1/admin/users/{id}/role` mit 409 ab, auch beim ei
 - `f70e9ab` feat(frontend): Verwaiste Fotos und Upload-Vormerkungen beim Start aufräumen
 - `d6941dd` docs(frontend): Rules zu letztem Admin und Aufräumen beim Start
 - `4a8e445` docs(ai): Rule ai-import nach Entfernen von setRecipePicture nachziehen
-- (dieser Bericht)
+- `f222c44` docs(roadmap): Bericht W.50
+- `e422224` fix(frontend): Aufräumen liest Upload-Vormerkungen zuerst, löscht gefundene Schlüssel (Nacharbeit 1)
+- `473ca50` docs(ai): setRecipePicture im Plan als entfernt vermerken (Nacharbeit 1)
+- `cd55e14` docs(frontend): Rule zum Aufräumen an Lesereihenfolge anpassen (Nacharbeit 1)
+- (Ergänzung dieses Berichts)
 
 ## Verifikation
 - Backend: `uv sync --frozen` ✓, `uv audit --frozen --preview-features audit-command` → keine Funde (Exit 0), `ruff check` ✓, `ruff format --check` ✓ (75 Dateien), `uv run pytest --durations=10` mit DB → **296 passed in 19,03 s**, davon `-m db` 49 passed in 12,56 s (gegen `postgres:16-alpine`, `-p 127.0.0.1::5432`, danach entfernt)
@@ -36,7 +40,12 @@ Den letzten Admin lehnt `PUT /v1/admin/users/{id}/role` mit 409 ab, auch beim ei
 - keine
 
 ## Nacharbeit
-- keine
+- Runde 1 (08:44 – 08:51, 7 min):
+  1. **Rennen beim Aufräumen der Upload-Vormerkungen** → `e422224`. Neue Lesereihenfolge: `listStoredImages("upload")`, dann `readPendingCreates`, dann Löschfrist und Liste. Ein lokal angelegtes Rezept steht vor seinen Fotos in der Vormerkung (`addPending` vor `queueImageUploads`). Jede gelesene Upload-Vormerkung findet ihr Rezept deshalb in der danach gelesenen Vormerkung, oder es ist schon übertragen (Liste bzw. Server). Test „Rennen: währenddessen lokal angelegtes Rezept behält seine Fotos“: Der Mock von `readPendingCreates` legt nach seinem Schnappschuss Rezept und Upload an. Gegenprobe mit der alten Reihenfolge: Der Test scheitert.
+  2. **Gefundenen Schlüssel löschen** → `e422224` (gleicher Commit: dieselben Zeilen in `cleanupUploads`/`cleanupDraftImages`, getrennt nicht sinnvoll stagebar). `StoredImagesInfo` trägt jetzt `key`. `deleteStoredImages(info)` ersetzt `deleteQueuedUpload` und `deleteDraftImages` im Aufräumen. Test: `sub` in anderer Schreibweise (`AAAA-bbbb` ↔ `aaaabbbb`), beide Einträge entfernt.
+  3. **Plan** `docs/plans/zuverlaessigkeit-login-ai-import.md`: `setRecipePicture` an beiden Stellen als entfernt vermerkt → `473ca50`.
+  - Rule `frontend.md` (Lesereihenfolge, Schlüssel) → `cd55e14`
+  - Frontend-Verifikation wiederholt: `lint:check` ✓, `typecheck` ✓, Vitest **82 Dateien, 1021 passed, 20,09 s** (Seed 1795506560585), `build` ✓. Prüfzeit 2:52 min. Backend unverändert, nicht wiederholt.
 
 ## Abweichungen vom Auftrag
 - **W.52, Umfang:** Zusätzlich entfernt: der ungenutzte Typ `RecipeImages` und `mergeCookbooks`/`filesEqual` in `js/recipes.ts`, beide ohne Aufrufer und Reste des Bild-Altsystems. `git grep` auf `recipe_pictures|setRecipePicture|RecipePictures|fileStorage` findet außerhalb von Aufträgen und Plänen nur noch das gewollte Löschen in `idbCleanup.ts` und seinen Test.
@@ -47,7 +56,7 @@ Den letzten Admin lehnt `PUT /v1/admin/users/{id}/role` mit 409 ab, auch beim ei
 - **W.50, Tests:** Statt eines Tests „anderer Admin, nicht letzter“ gibt es zwei: „anderer stuft anderen herab (200)“ und „anderer versucht den letzten herabzustufen (409)“. Dazu kommt der Test der Gleichzeitigkeit.
 
 ## Nachgetragen in Specs/Plänen
-- nichts (Rules siehe oben)
+- `docs/plans/zuverlaessigkeit-login-ai-import.md`: `setRecipePicture` als entfernt vermerkt (Nacharbeit 1)
 
 ## Befunde für andere Projekte
 - keine
