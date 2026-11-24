@@ -12,10 +12,11 @@ Erledigt (Archiv): W.1, W.2, W.3, W.4, W.5, W.6, W.7, W.8, W.9, W.10, W.11, W.12
 - [ ] W.21 PostgreSQL 16 → 19: Dump/Restore als Skript mit Zielversion als Parameter (`scripts/pg-major-upgrade.sh`: Backup, Stopp, neues Volume an `/var/lib/postgresql` – ab 18 liegt PGDATA unter `/<major>/docker`, Restore, Gegenprüfung; altes Volume als Rückweg), CI, DB-Tests, Compose-Beispiel und Doku auf 19, Probelauf mit Kopie der Produktivdaten, Checkpoint vor dem Live-Schritt · M · Opus · nach Release von 19.1 (voraussichtlich 2027-02; PG 16 hat Support bis 2028-11) · Server ohne Git-Checkout (Skript per `scp`), vorher Backup laut README
 
 ## U — UX-2
-Bewertung und Verbesserung der Bedienung in Rezeptansicht, Bearbeitung, Profil und Verwaltung. Grundlage: [Audit](docs/plans/ux-audit.md) (61 Befunde, IDs in Klammern), Editor nach [Konzept](docs/plans/konzept-editor.md) (D1–D15 entschieden 2026-11-23). Reihenfolge: U.22 in Arbeit. Touch-Ziele (X-03) je Ansicht im jeweiligen Punkt.
+Bewertung und Verbesserung der Bedienung in Rezeptansicht, Bearbeitung, Profil und Verwaltung. Grundlage: [Audit](docs/plans/ux-audit.md) (61 Befunde, IDs in Klammern), Editor nach [Konzept](docs/plans/konzept-editor.md) (D1–D15 entschieden 2026-11-23). Reihenfolge: U.22, U.26 in Arbeit. Touch-Ziele (X-03) je Ansicht im jeweiligen Punkt.
 Erledigt (Archiv): U.1, U.3, U.4, U.5, U.6, U.7, U.8, U.9, U.10, U.11, U.12, U.13, U.14, U.15, U.16, U.17, U.18, U.19, U.20, U.21, U.23, U.24 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
 - [~] U.22 „Bild übernehmen“ für Bearbeiter (Hinweis „Bild nur verlinkt“, Endpunkt je Rezept mit SSRF-Schutz, Ursache des Download-Fehlers; E6) · S · Opus · 2026-11-24 · [Auftrag](docs/tasks/U.22-bild-uebernehmen.md)
+- [~] U.26 Brüche in der Rezeptansicht und im PDF (½ ⅓ ⅔ ¼ ¾, auch nach dem Umrechnen; Idee 5) · S · Opus · 2026-11-24 · [Auftrag](docs/tasks/U.26-brueche-in-der-ansicht.md)
 
 
 ## 5 — Einkaufsliste-Export
@@ -46,7 +47,7 @@ Erledigt (Archiv): 11.1, 11.2 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 ## 12 — Offline-Bearbeitung
 Rezepte auch ohne Netz anlegen und bearbeiten, Synchronisation beim Wiederverbinden. Zuletzt, nach allen anderen Abschnitten; setzt W.11 voraus.
 
-- [ ] 12.1 Konzept: Änderungs-Warteschlange, Konflikte (bisher nur `updated_at`), IDs vom Client (Backend vergibt heute die ID), Bilder offline, Token-Ablauf offline; Ergebnis als Plan mit Umsetzungspunkten · M · Opus
+- [~] 12.1 Konzept: Änderungs-Warteschlange, Konflikte (bisher nur `updated_at`), Bilder offline, Token-Ablauf offline; Ergebnis als Plan mit Umsetzungspunkten · M · Opus · 2026-11-24 · [Auftrag](docs/tasks/12.1-konzept-offline-bearbeitung.md)
 
 ## Später
 - [ ] S.1 Rezept-Tracking serverseitig: „Zuletzt geöffnet“ je User, „Beliebt“ über alle → [IDEAS.md](docs/IDEAS.md#1-rezept-tracking-beliebt--zuletzt-geöffnet)
