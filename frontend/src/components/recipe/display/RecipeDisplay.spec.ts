@@ -177,6 +177,26 @@ describe("RecipeDisplay am Tablet", () => {
     expect(amount(1).find(".visually-hidden").exists()).toBe(false);
   });
 
+  it("ohne Bruchzeichen kein zweiter Text, auch gerundet oder negativ (U.26)", async () => {
+    const w = await render(
+      lasagne({
+        ingredients: [
+          ing("Zimt", 0.99, "TL", "Ragù"),
+          ing("Salz", -0.5, "TL", "Ragù"),
+        ],
+      }),
+    );
+    const rows = w.findAll(".ingredient-amount");
+    expect(rows.map((r) => r.text().replace(/\s+/g, " "))).toEqual([
+      "1 TL",
+      "-0,5 TL",
+    ]);
+    expect(w.findAll(".ingredient-amount .visually-hidden")).toHaveLength(0);
+    expect(w.findAll('.ingredient-amount [aria-hidden="true"]')).toHaveLength(
+      0,
+    );
+  });
+
   it("sperrt − bei 1 und + bei 100, ignoriert ungültige Eingaben", async () => {
     const w = await render(lasagne({ yields: [{ value: 1, unit: "Stück" }] }));
     const minus = w.find('[aria-label="Portion weniger"]');

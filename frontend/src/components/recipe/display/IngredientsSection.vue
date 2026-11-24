@@ -3,7 +3,7 @@ import { computed } from "vue";
 import type { Ingredient, Section } from "@/types/recipe";
 import { currentSectionOnly, effectiveSections } from "@/js/recipeSections";
 import { textList } from "@/js/textList";
-import { formatScaledAmount } from "@/js/quantity";
+import { formatScaledAmount, hasFraction } from "@/js/quantity";
 import ItemNotes from "./ItemNotes.vue";
 
 const props = withDefaults(
@@ -53,7 +53,7 @@ function formatAmount(ingredient: Ingredient) {
   const decimal = formatScaledAmount(amount, props.factor, {
     fractions: false,
   });
-  return { shown, spoken: /[^\d.,]/.test(shown) ? decimal : null };
+  return { shown, spoken: hasFraction(shown) ? decimal : null };
 }
 
 const amounts = computed(
