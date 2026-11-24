@@ -5,9 +5,11 @@ import { infoTimes } from "@/js/formatRecipeTime";
 import { DIFFICULTY_LABELS } from "@/js/recipeLabels";
 
 /**
- * Infozeile unter dem Titel (R-04, U.21): Zeit, Portionen, Schwierigkeit,
- * nur vorhandene Werte. Mit Gesamtzeit nur diese, sonst alle vorhandenen
- * Einzelzeiten mit Kurzbezeichnung („Backen 45 Min.“).
+ * Infozeile unter dem Titel (R-04, U.21, W.64): Zeiten, Portionen,
+ * Schwierigkeit, nur vorhandene Werte. Gesamtzeit zuerst mit Uhr und
+ * Bezeichnung nur für Screenreader, danach die vorhandenen Einzelzeiten mit
+ * Kurzbezeichnung („1 Std. 40 Min. · Backen 45 Min.“); ohne Gesamtzeit trägt
+ * die erste Einzelzeit die Uhr.
  */
 const props = defineProps<{
   recipe: Recipe;

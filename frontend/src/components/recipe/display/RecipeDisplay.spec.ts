@@ -447,15 +447,23 @@ describe("RecipeDisplay: Rezeptinhalt (U.4)", () => {
   const infoItems = (w: VueWrapper) =>
     w.findAll(".info-line li").map((li) => li.text().replace(/\s+/g, " "));
 
-  it("Infozeile mit Gesamtzeit: nur diese, Einzelzeiten entfallen (U.21)", async () => {
+  it("Infozeile mit Gesamtzeit: diese zuerst, dann die Einzelzeiten (W.64)", async () => {
     const w = await render(
       lasagne({ prep_time: 45, bake_time: 60, total_time: 90 }),
       390,
     );
     expect(infoItems(w)).toEqual([
       "Gesamtzeit: 1 Std. 30 Min.",
+      "Vorbereitung 45 Min.",
+      "Backen 1 Std.",
       "Menge: 6 Portionen",
     ]);
+    // Uhr nur an der Gesamtzeit, Bezeichnung dort nur für Screenreader
+    expect(w.findAll(".info-line .bi-clock")).toHaveLength(1);
+    expect(
+      w.find(".info-line li .bi-clock").element.parentElement!.textContent,
+    ).toContain("Gesamtzeit");
+    expect(w.find(".info-line li .visually-hidden").text()).toBe("Gesamtzeit:");
     expect(w.find(".info-line").text()).not.toMatch(/Min\s+Min|Minuten Min/);
   });
 
