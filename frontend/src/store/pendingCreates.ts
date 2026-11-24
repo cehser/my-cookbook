@@ -42,6 +42,7 @@ import {
   dropPendingUpdate,
   noteCreateConflict,
   queueUpdate,
+  readPendingUpdates,
 } from "@/store/pendingUpdates";
 import { isOwnRecipe, serverCreator } from "@/store/serverCreator";
 import type { Recipe } from "@/types/recipe";
@@ -407,7 +408,7 @@ type PushOutcome = CreateOutcome | { status: "conflict"; error: ConflictError };
  * Vorgemerkten Stand per PUT auf den Server bringen, bedingt auf die
  * Revision von `base` (Antwort von POST, GET bzw. vorigem PUT, 12.5): Hat
  * inzwischen ein anderer geändert, `conflict` statt stillem Überschreiben.
- * Ohne Revision in `base` (Altantwort) unbedingt wie vor 12.5.
+ * Jede Antwort trägt eine Revision (Pflichtfeld seit 12.2).
  */
 async function pushUpdate(
   recipe: Recipe,
@@ -415,16 +416,11 @@ async function pushUpdate(
 ): Promise<PushOutcome> {
   const payload = recipeToPayload(recipe);
   try {
-    const detail = await recipeApi.update(
-      recipe.recipe_uuid,
-      base.revision
-        ? {
-            ...payload,
-            base_revision: base.revision,
-            revision: generateUUID(),
-          }
-        : payload,
-    );
+    const detail = await recipeApi.update(recipe.recipe_uuid, {
+      ...payload,
+      base_revision: base.revision,
+      revision: generateUUID(),
+    });
     return { status: "created", detail };
   } catch (e) {
     if (e instanceof ConflictError) return { status: "conflict", error: e };
@@ -509,6 +505,11 @@ export interface TransferReport {
    * Änderung wurde abgelehnt; die Änderung ist verworfen.
    */
   updateRejected: { recipe_name: string; error: unknown }[];
+  /**
+   * Halbe Übergaben eines früheren Laufs abgeschlossen (12.5): Der Stand
+   * liegt jetzt nur noch als `conflict` in `pendingUpdates`.
+   */
+  handedOver?: number;
 }
 
 export interface TransferHandlers {
@@ -563,6 +564,14 @@ async function doTransfer({
     return report;
   }
   try {
+    // Halbe Übergaben (12.5): Rezepte mit vorgemerkter Änderung hat der
+    // Server schon, mit fremdem Stand; sie werden nicht erneut gesendet
+    const sub = await currentUserSub();
+    const handingOver = new Set(
+      sub
+        ? (await readPendingUpdates(sub)).map((u) => u.recipe.recipe_uuid)
+        : [],
+    );
     // Erst vorgemerkte Löschungen, dann Anlagen
     for (const entry of entries.filter((e) => e.deleted)) {
       if (!(await finishDeletion(entry))) {
@@ -581,15 +590,21 @@ async function doTransfer({
       // diesem Lauf (`deleteOnServer`)
       transferring = listed.recipe_uuid;
       const outcome = await stillOpen(listed.recipe_uuid)
-        .then((entry) =>
-          entry
-            ? transferOne(entry.recipe, onCreated, entry.onlyNew === true)
-            : ("skipped" as const),
-        )
+        .then((entry): Promise<TransferOutcome> | "skipped" => {
+          if (!entry) return "skipped";
+          if (sub && handingOver.has(listed.recipe_uuid)) {
+            return resumeHandOver(sub, entry.recipe);
+          }
+          return transferOne(entry.recipe, onCreated, entry.onlyNew === true);
+        })
         .finally(() => {
           transferring = null;
         });
       if (outcome === "skipped") continue;
+      if (outcome === "handedOver") {
+        report.handedOver = (report.handedOver ?? 0) + 1;
+        continue;
+      }
       if (outcome === "transferred") {
         report.transferred++;
       } else if (outcome.kind === "updateRejected") {
@@ -606,6 +621,13 @@ async function doTransfer({
 }
 
 type TransferItem = TransferReport["rejected"][number];
+
+/** Ergebnis je Rezept im Lauf (`transferOne` bzw. `resumeHandOver`). */
+type TransferOutcome =
+  | "transferred"
+  | "skipped"
+  | "handedOver"
+  | { kind: "rejected" | "updateRejected"; item: TransferItem };
 
 /** Vorgemerkte Löschung abschließen; `false` bei Ausfall. */
 async function finishDeletion(entry: PendingCreate): Promise<boolean> {
@@ -717,11 +739,32 @@ async function handOverConflict(
   );
   if (!entry) return "skipped";
   if (entry.deleted) return deleteAfterTransfer(uuid);
-  let local = entry.recipe;
-  await noteCreateConflict(sub, local, base, current);
+  await noteCreateConflict(sub, entry.recipe, base, current);
+  const finished = await finishHandOver(sub, uuid, entry.recipe);
+  if (finished === "skipped") return "skipped";
+  onCreated(current);
+  return {
+    kind: "updateRejected",
+    item: { recipe_name: finished.recipe_name, error },
+  };
+}
+
+/**
+ * Zweiter Teil der Übergabe (der `conflict`-Eintrag steht schon): Stand
+ * `local` aus `pendingCreates` entfernen. Inzwischen bearbeitet → neuen
+ * Stand in den Eintrag (`queueUpdate`, `conflict` bleibt) und erneut;
+ * inzwischen gelöscht → auf dem Server löschen und den Eintrag verwerfen.
+ * Liefert den zuletzt übergebenen Stand; `skipped`, wenn die Übergabe
+ * offen bleibt (gelöscht oder weiter bearbeitet, nächster Lauf setzt fort).
+ */
+async function finishHandOver(
+  sub: string,
+  uuid: string,
+  local: Recipe,
+): Promise<Recipe | "skipped"> {
   for (let edits = 0; ; edits++) {
     const settled = await settle(local);
-    if (settled.status === "done") break;
+    if (settled.status === "done") return local;
     if (settled.status === "deleted") {
       await deleteAfterTransfer(uuid);
       await dropPendingUpdate(sub, uuid);
@@ -732,9 +775,21 @@ async function handOverConflict(
     local = settled.recipe;
     await queueUpdate(sub, local, null);
   }
-  onCreated(current);
-  return {
-    kind: "updateRejected",
-    item: { recipe_name: local.recipe_name, error },
-  };
+}
+
+/**
+ * Halbe Übergabe aus einem früheren Lauf fortsetzen (Abbruch nach
+ * `noteCreateConflict`, etwa IndexedDB-Fehler oder weiter bearbeitet): Der
+ * Server hat das Rezept mit einer fremden Änderung. Nicht erneut senden (die
+ * Anlage gälte als eigene Wiederholung und der PUT gegen die GET-Revision
+ * überschriebe die fremde Änderung still), sondern den Stand in den Eintrag
+ * übernehmen und aus `pendingCreates` entfernen.
+ */
+async function resumeHandOver(
+  sub: string,
+  local: Recipe,
+): Promise<"handedOver" | "skipped"> {
+  await queueUpdate(sub, local, null);
+  const finished = await finishHandOver(sub, local.recipe_uuid, local);
+  return finished === "skipped" ? "skipped" : "handedOver";
 }

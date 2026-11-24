@@ -69,8 +69,11 @@ export async function runTransfer(host: TransferHost): Promise<void> {
   if (report.transferred > 0 || report.rejected.length > 0) {
     host.onTransferReport(report);
   }
-  // Ablehnungen kennzeichnen (die Vormerkung kennt die IDs)
-  if (report.rejected.length > 0) host.notePending(await listPending());
+  // Ablehnungen kennzeichnen bzw. übergebene Rezepte (12.5) nicht mehr als
+  // vorgemerkt führen (die Vormerkung kennt die IDs)
+  if (report.rejected.length > 0 || report.handedOver) {
+    host.notePending(await listPending());
+  }
   await host.transferUpdates();
   await host.transferFavorites();
   // Danach Fotos der inzwischen angelegten Rezepte (7.1); verworfene melden

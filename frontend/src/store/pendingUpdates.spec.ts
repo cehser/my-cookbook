@@ -419,16 +419,20 @@ describe("pendingUpdates: Übertragung (12.5)", () => {
     expect(store.listRevisions.r1).toBe(c2);
   });
 
-  it("409 auf genau diesen Stand (`changeId`): gilt als übertragen", async () => {
+  it("Schutz: 409 auf genau diesen Stand (vom Server nicht erzeugt, er antwortet dann 200): neue `changeId`, kein 422", async () => {
     await queueUpdate("user-a", recipe("r1", "Meins"), base("r1"));
     const c1 = entry("r1")!.changeId;
-    vi.mocked(recipeApi.update).mockRejectedValue(
-      new ConflictError({}, detail("r1", c1, "Meins")),
-    );
+    vi.mocked(recipeApi.update)
+      .mockRejectedValueOnce(new ConflictError({}, detail("r1", c1, "Meins")))
+      .mockImplementationOnce(async (id, body) =>
+        detail(id, body.revision!, body.recipe_name),
+      );
 
     await storeWith("r1").transferPending();
 
-    expect(puts()).toHaveLength(1);
+    const [, second] = puts();
+    expect(second.base).toBe(c1);
+    expect(second.revision).not.toBe(c1);
     expect(stored()).toEqual([]);
   });
 
@@ -573,21 +577,168 @@ describe("pendingUpdates: PUT nach dem Anlegen (12.5)", () => {
       "Von anderem Gerät",
     ]);
   });
+});
 
-  it("Altantwort ohne Revision: PUT ohne Basis wie vor 12.5", async () => {
-    vi.mocked(recipeApi.create).mockRejectedValue(new ApiError(409, ""));
-    vi.mocked(recipeApi.get).mockResolvedValue({
-      ...detail("n1", "", "Alt"),
-      revision: undefined as unknown as string,
-    });
-    vi.mocked(recipeApi.update).mockResolvedValue(detail("n1", "s1", "Meins"));
+describe("pendingUpdates: Übergabe aus `pendingCreates` (12.5, Nacharbeit 1)", () => {
+  const pendingCreates = () =>
+    (idb.data.get("pendingCreates") ?? []) as PendingCreate[];
+  const current = detail("n1", "fremd", "Von anderem Gerät");
 
-    const result = await useRecipeStore().appendRecipe(recipe("n1", "Meins"));
-
-    expect(result.status).toBe("created");
-    expect(puts()).toEqual([
-      { id: "n1", base: undefined, revision: undefined, name: "Meins" },
+  /**
+   * Vorgemerkte Anlage „Meins“; im Lauf: POST 409 (Antwort ging verloren),
+   * GET zeigt den eigenen Stand „Alt“ (g1), PUT gegen g1 trifft auf einen
+   * fremden Stand.
+   */
+  function lostPostThenForeignChange() {
+    idb.data.set("pendingCreates", [
+      { recipe: recipe("n1", "Meins"), sub: "user-a" },
     ]);
+    vi.mocked(recipeApi.create).mockRejectedValue(new ApiError(409, ""));
+    vi.mocked(recipeApi.get).mockResolvedValue(detail("n1", "g1", "Alt"));
+    vi.mocked(recipeApi.update).mockRejectedValue(
+      new ConflictError({}, current),
+    );
+    const store = useRecipeStore();
+    store.recipes = [recipe("n1", "Meins")];
+    store.pendingIds = ["n1"];
+    return store;
+  }
+
+  /**
+   * Vor jedem Schreiben in die IndexedDB `hook(key)` aufrufen; `pendingCreates`
+   * nach dem `conflict`-Eintrag (`afterConflict`) ist die Übergabe.
+   */
+  async function onWrite(hook: (key: string, afterConflict: boolean) => void) {
+    const { update } = await import("idb-keyval");
+    const original = vi.mocked(update).getMockImplementation()!;
+    let afterConflict = false;
+    vi.mocked(update).mockImplementation(async (key, change) => {
+      if (key === "pendingUpdates") afterConflict = true;
+      hook(key as string, afterConflict);
+      await original(key, change);
+    });
+    return () => vi.mocked(update).mockImplementation(original);
+  }
+
+  const setPendingCreate = (patch: Partial<PendingCreate>) =>
+    idb.data.set("pendingCreates", [{ ...pendingCreates()[0], ...patch }]);
+
+  it("Übertragung: POST 409 → GET → PUT 409 → `conflict`-Eintrag mit Basis des GET", async () => {
+    const store = lostPostThenForeignChange();
+
+    await store.transferPending();
+
+    expect(recipeApi.get).toHaveBeenCalledExactlyOnceWith("n1");
+    expect(puts()).toEqual([
+      expect.objectContaining({ id: "n1", base: "g1", name: "Meins" }),
+    ]);
+    expect(pendingCreates()).toEqual([]);
+    expect(entry("n1")).toMatchObject({
+      state: "conflict",
+      recipe: { recipe_name: "Meins" },
+      base: { recipe_name: "Alt" },
+      baseRevision: "g1",
+      serverRevision: "fremd",
+    });
+    expect(store.recipes[0].recipe_name).toBe("Von anderem Gerät");
+    expect(store.pendingIds).toEqual([]);
+    expect(store.transferReport?.updateRejected).toEqual([
+      { recipe_name: "Meins", error: expect.any(ConflictError) },
+    ]);
+  });
+
+  it("Bearbeitung während der Übergabe: neuer Stand im `conflict`-Eintrag, raus aus `pendingCreates`", async () => {
+    const store = lostPostThenForeignChange();
+    let edited = false;
+    await onWrite((key, afterConflict) => {
+      if (key !== "pendingCreates" || !afterConflict || edited) return;
+      edited = true;
+      setPendingCreate({ recipe: recipe("n1", "Meins 2") });
+    });
+
+    await store.transferPending();
+
+    expect(edited).toBe(true);
+    expect(pendingCreates()).toEqual([]);
+    expect(entry("n1")).toMatchObject({
+      state: "conflict",
+      recipe: { recipe_name: "Meins 2" },
+      baseRevision: "g1",
+    });
+    expect(store.transferReport?.updateRejected[0].recipe_name).toBe("Meins 2");
+  });
+
+  it("Löschung während der Übergabe: auf dem Server gelöscht, `conflict`-Eintrag verworfen", async () => {
+    const store = lostPostThenForeignChange();
+    let deleted = false;
+    await onWrite((key, afterConflict) => {
+      if (key !== "pendingCreates" || !afterConflict || deleted) return;
+      deleted = true;
+      setPendingCreate({ deleted: true });
+    });
+
+    await store.transferPending();
+
+    expect(deleted).toBe(true);
+    expect(recipeApi.delete).toHaveBeenCalledExactlyOnceWith("n1");
+    expect(pendingCreates()).toEqual([]);
     expect(stored()).toEqual([]);
+  });
+
+  it("vor dem Schreiben gelöscht (während des PUT): löschen, kein `conflict`-Eintrag", async () => {
+    const store = lostPostThenForeignChange();
+    vi.mocked(recipeApi.update).mockImplementation(async () => {
+      setPendingCreate({ deleted: true });
+      throw new ConflictError({}, current);
+    });
+    const { update } = await import("idb-keyval");
+
+    await store.transferPending();
+
+    expect(recipeApi.delete).toHaveBeenCalledExactlyOnceWith("n1");
+    expect(pendingCreates()).toEqual([]);
+    expect(stored()).toEqual([]);
+    expect(
+      vi.mocked(update).mock.calls.filter(([k]) => k === "pendingUpdates"),
+    ).toEqual([]);
+  });
+
+  it("halbe Übergabe: nächster Lauf sendet nicht erneut, sondern schließt sie ab", async () => {
+    const store = lostPostThenForeignChange();
+    // Lauf 1: `conflict`-Eintrag geschrieben, Entfernen aus `pendingCreates`
+    // scheitert (IndexedDB)
+    const restore = await onWrite((key, afterConflict) => {
+      if (key === "pendingCreates" && afterConflict) {
+        throw new Error("IDB gesperrt");
+      }
+    });
+    await store.transferPending();
+    restore();
+    expect(pendingCreates()).toHaveLength(1);
+    expect(entry("n1")!.state).toBe("conflict");
+    const calls = {
+      create: vi.mocked(recipeApi.create).mock.calls.length,
+      put: puts().length,
+    };
+
+    // Dazwischen bearbeitet; Lauf 2: Server steht auf „fremd“. Ein erneutes
+    // Senden (POST 409 → GET → PUT gegen „fremd“) überschriebe es still.
+    setPendingCreate({ recipe: recipe("n1", "Meins 2") });
+    vi.mocked(recipeApi.get).mockResolvedValue(current);
+    vi.mocked(recipeApi.update).mockResolvedValue(
+      detail("n1", "überschrieben", "Meins 2"),
+    );
+    await store.transferPending();
+
+    expect(vi.mocked(recipeApi.create).mock.calls).toHaveLength(calls.create);
+    expect(puts()).toHaveLength(calls.put);
+    expect(pendingCreates()).toEqual([]);
+    expect(entry("n1")).toMatchObject({
+      state: "conflict",
+      recipe: { recipe_name: "Meins 2" },
+      baseRevision: "g1",
+      serverRevision: "fremd",
+    });
+    expect(store.pendingIds).toEqual([]);
   });
 });
