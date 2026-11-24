@@ -6,7 +6,7 @@ Aufwand: XS ≲ 30 min · S ≲ 1 h · M ≈ 2–4 h · L ≈ 1 Tag+
 Erledigt (Archiv): Sprints 0–3, UX-1 bis UX-7, Sprint 9 (Design-System) → [ui-roadmap-2025-26.md](docs/plans/ui-roadmap-2025-26.md)
 
 ## W — Wartung 🔜
-Projektstandard, Altlasten, Qualitätssicherung und Zuverlässigkeit. Reihenfolge der offenen Punkte: W.73 nach 12.4 (vor 12.5); W.56 + W.59, W.58; W.21 nach Release von PostgreSQL 19.1 (vor dem Umzug Gesamtexport ziehen).
+Projektstandard, Altlasten, Qualitätssicherung und Zuverlässigkeit. Reihenfolge der offenen Punkte: W.73 (vor 12.5); W.56 + W.59, W.58; W.21 nach Release von PostgreSQL 19.1 (vor dem Umzug Gesamtexport ziehen).
 Erledigt (Archiv): W.1, W.2, W.3, W.4, W.5, W.6, W.7, W.8, W.9, W.10, W.11, W.12, W.13, W.14, W.15, W.16, W.17, W.18, W.19, W.20, W.22, W.23, W.25, W.26, W.27, W.28, W.29, W.30, W.31, W.32, W.33, W.34, W.35, W.36, W.37, W.38, W.40, W.41, W.42, W.43, W.45, W.46, W.47, W.48, W.49, W.50, W.52, W.53 · verworfen: W.39, W.51 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
 - [ ] W.73 `recipeStore.ts` (~960 Z.) und `Edit.vue` (~590 Z.) schneiden: Listenrevisionen, `noteServerVersion`, `loadCompleteEntry` in eigenes Store-Modul; `saveRecipe`/`saveExisting`/`resolveConflict` in `useEditSave` auf `useEditBase`; ohne Verhaltensänderung · S · Opus · Prüfung 12.4 · nach 12.4, vor 12.5
@@ -49,9 +49,8 @@ Erledigt (Archiv): 11.1, 11.2 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 ## 12 — Offline-Bearbeitung
 Rezepte auch ohne Netz anlegen und bearbeiten, Synchronisation beim Wiederverbinden. Plan: [konzept-offline-bearbeitung.md](docs/plans/konzept-offline-bearbeitung.md) (O1–O18 entschieden 2026-11-24, wie empfohlen). Reihenfolge: 12.2 → 12.3 → 12.4 → 12.5 → 12.6 → 12.7/12.8/12.9 → 12.10; jeder Punkt einzeln deploybar.
 
-Erledigt (Archiv): 12.1, 12.2, 12.3 → [roadmap-archiv.md](docs/roadmap-archiv.md)
+Erledigt (Archiv): 12.1, 12.2, 12.3, 12.4 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
-- [~] 12.4 Basis im Editor, bedingtes Speichern online, Minimal-Konflikt-Sheet, Entwurf mit Basis (`draftBase`), `lastUpdated`-Fix · M · Opus · 2026-11-24 · [Auftrag](docs/tasks/12.4-basis-im-editor.md)
 - [ ] 12.5 Vormerkung und Übertragung von Änderungen (`pendingUpdates`, `navigator.locks`, `sentChangeIds`, Fehlerfälle), noch inaktiv · M · Opus · nach 12.4
 - [ ] 12.6 Offline speichern aktivieren: Überlagerung, Kennzeichen, Uploads nach PUT, Texte und Glossar · M · Opus · nach 12.5
 - [ ] 12.7 Abgleich je Block (`recipeMerge`), Voll-Sheet, Kopie behalten · L · Opus · nach 12.6
