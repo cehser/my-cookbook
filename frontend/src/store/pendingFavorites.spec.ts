@@ -70,6 +70,12 @@ import { installLocks, uninstallLocks } from "@/store/transferLock.fake";
 import { TRANSFER_LOCK } from "@/store/transferLock";
 import type { Recipe } from "@/types/recipe";
 
+function deferred<T = void>() {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((res) => (resolve = res));
+  return { promise, resolve };
+}
+
 const vormerkung = () =>
   (idb.data.get("pendingFavorites") ?? []) as PendingFavorite[];
 
@@ -158,6 +164,49 @@ describe("Favoriten offline (W.54)", () => {
     expect(favoritesApi.add).toHaveBeenCalledExactlyOnceWith("r3");
   });
 
+  it("Stern setzen, Senden hängt, Stern wieder entfernen: Endzustand entfernt", async () => {
+    const store = await restart("valid");
+    const post = deferred();
+    vi.mocked(favoritesApi.add).mockReturnValueOnce(post.promise);
+
+    const adding = store.addFavorite("r2");
+    await vi.waitFor(() => expect(favoritesApi.add).toHaveBeenCalled());
+    const removing = store.removeFavorite("r2");
+    await vi.waitFor(() =>
+      expect(vormerkung()).toEqual([
+        { uuid: "r2", sub: "user-a", action: "remove" },
+      ]),
+    );
+    post.resolve(); // POST kommt erst jetzt an
+    await Promise.all([adding, removing]);
+
+    // Server: erst hinzugefügt, dann wieder entfernt; nichts mehr offen
+    expect(favoritesApi.remove).toHaveBeenCalledExactlyOnceWith("r2");
+    expect(vormerkung()).toEqual([]);
+    expect(store.favorites).toEqual([]); // Serverliste leer, r2 entfernt
+  });
+
+  it("späterer Stern überholt den früheren vor dem Senden: nur der letzte Zustand geht raus", async () => {
+    const store = await restart("valid");
+    // Die Sitzungsprüfung des ersten Sterns hängt (z. B. Erneuerung)
+    const slowAuth = deferred<boolean>();
+    vi.mocked(isAuthenticated).mockClear();
+    vi.mocked(isAuthenticated)
+      .mockReturnValueOnce(slowAuth.promise)
+      .mockResolvedValue(true);
+
+    const adding = store.addFavorite("r2");
+    await vi.waitFor(() => expect(isAuthenticated).toHaveBeenCalledOnce());
+    await store.removeFavorite("r2");
+    slowAuth.resolve(true);
+    await adding;
+
+    expect(favoritesApi.add).not.toHaveBeenCalled();
+    expect(favoritesApi.remove).toHaveBeenCalledExactlyOnceWith("r2");
+    expect(vormerkung()).toEqual([]);
+    expect(store.favorites).toEqual([]); // Serverliste leer, r2 entfernt
+  });
+
   it("Ausfall beim Stern: bleibt vorgemerkt; 4xx verwirft", async () => {
     const store = await restart("valid");
     vi.mocked(favoritesApi.add).mockRejectedValueOnce(new ApiError(503, ""));
@@ -230,25 +279,100 @@ describe("Favoriten offline (W.54)", () => {
 });
 
 describe("Übertragung unter dem Lock (W.55)", () => {
-  it("anderer Tab überträgt gerade: dieser Lauf wird übersprungen", async () => {
+  const created = (id: string) =>
+    ({
+      id,
+      recipe_name: id,
+      data: {},
+      tags: [],
+      created_by: "user-a",
+    }) as unknown as RecipeDetail;
+
+  /**
+   * Offline vorgemerkt: fällige Löschung von „alt“, Anlage „lokal-1“,
+   * Favorit „r2“. Danach Sitzung gültig; Foto-Uploads als Spy.
+   */
+  async function everythingPending() {
     const store = await restart("offline");
+    store.recipes = [{ recipe_uuid: "alt", recipe_name: "alt" } as Recipe];
+    idb.data.set("pendingDeletes", [
+      { uuid: "alt", sub: "user-a", dueAt: Date.now() - 1 },
+    ]);
+    const local = {
+      recipe_uuid: "lokal-1",
+      recipe_name: "Apfelkuchen",
+      ingredients: [],
+      steps: [{ step: "Backen" }],
+      sections: [],
+    } as unknown as Recipe;
+    expect((await store.appendRecipe(local)).status).toBe("local");
     await store.addFavorite("r2");
     session("valid");
+    vi.mocked(recipeApi.get).mockResolvedValue(created("alt"));
+    vi.mocked(recipeApi.delete).mockResolvedValue(undefined);
+    vi.mocked(recipeApi.create).mockResolvedValue(created("lokal-1"));
+    const uploads = vi
+      .spyOn(store, "uploadQueuedImages")
+      .mockResolvedValue({ uploaded: 0, dropped: 0, remaining: 0 });
+    return { store, uploads };
+  }
+
+  function expectNothingTransferred(uploads: { mock: { calls: unknown[] } }) {
+    expect(recipeApi.delete).not.toHaveBeenCalled();
+    expect(recipeApi.create).not.toHaveBeenCalled();
+    expect(favoritesApi.add).not.toHaveBeenCalled();
+    expect(uploads.mock.calls).toHaveLength(0);
+  }
+
+  it("anderer Tab überträgt gerade: Löschungen, Anlagen, Favoriten und Fotos warten", async () => {
+    const { store, uploads } = await everythingPending();
     const locks = installLocks();
     const release = locks.holdElsewhere(TRANSFER_LOCK);
 
     await store.transferPending();
-    expect(favoritesApi.add).not.toHaveBeenCalled();
+    expectNothingTransferred(uploads);
     expect(vormerkung()).toHaveLength(1);
+    expect(idb.data.get("pendingDeletes")).toHaveLength(1);
 
-    // Lock frei: der nächste Auslöser überträgt
+    // Lock frei: der nächste Auslöser überträgt alles
     release();
     await vi.waitFor(() => expect(locks.held(TRANSFER_LOCK)).toBe(false));
     await store.transferPending();
+    expect(recipeApi.delete).toHaveBeenCalledExactlyOnceWith("alt");
+    expect(recipeApi.create).toHaveBeenCalledOnce();
     expect(favoritesApi.add).toHaveBeenCalledExactlyOnceWith("r2");
+    expect(uploads).toHaveBeenCalledOnce();
     expect(locks.requests.at(-1)).toEqual({
       name: TRANSFER_LOCK,
       ifAvailable: true,
     });
+  });
+
+  it("zweiter Aufruf im selben Tab während des Laufs: kein zweiter Lauf", async () => {
+    const { store, uploads } = await everythingPending();
+    const locks = installLocks();
+    const slowCreate = deferred<RecipeDetail>();
+    vi.mocked(recipeApi.create).mockReturnValueOnce(slowCreate.promise);
+
+    const first = store.transferPending();
+    try {
+      await vi.waitFor(() => expect(recipeApi.create).toHaveBeenCalled());
+      const flush = vi.spyOn(store, "flushDueDeletes");
+      // Kehrt zurück, ohne auf den laufenden Lauf zu warten (ran: false)
+      let secondDone = false;
+      void store.transferPending().then(() => (secondDone = true));
+      await vi.waitFor(() => expect(secondDone).toBe(true));
+      expect(flush).not.toHaveBeenCalled();
+      expect(uploads).not.toHaveBeenCalled();
+    } finally {
+      // Immer freigeben: Ein hängender Lauf bliebe als Modulzustand stehen
+      slowCreate.resolve(created("lokal-1"));
+      await first;
+    }
+    expect(recipeApi.delete).toHaveBeenCalledOnce();
+    expect(recipeApi.create).toHaveBeenCalledOnce();
+    expect(favoritesApi.add).toHaveBeenCalledOnce();
+    expect(uploads).toHaveBeenCalledOnce();
+    expect(locks.held(TRANSFER_LOCK)).toBe(false);
   });
 });
