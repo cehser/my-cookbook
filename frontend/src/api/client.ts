@@ -14,6 +14,7 @@
  */
 
 import { getAccessToken, renewAfterUnauthorized } from "@/auth/session";
+import type { RecipeDetail } from "@/api/recipes";
 
 const API_BASE = "/api/v1";
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -110,11 +111,11 @@ async function apiFetch<T>(
         signal,
       });
       if (!response.ok) {
-        const detail = await response.text().catch(() => response.statusText);
+        const detail = await readErrorBody(response);
         if (response.status === 401) {
           return { unauthorized: true as const, detail };
         }
-        throw new ApiError(response.status, detail);
+        throw errorFor(response.status, detail);
       }
       if (response.status === 204) {
         return { unauthorized: false as const, data: undefined as T };
@@ -141,13 +142,93 @@ async function apiFetch<T>(
   return result.data;
 }
 
+/**
+ * Fehlerantwort lesen: bei `Content-Type: application/json` geparst (12.4),
+ * sonst als Text wie bisher (auch wenn das JSON nicht lesbar ist).
+ */
+async function readErrorBody(response: Response): Promise<unknown> {
+  const text = await response.text().catch(() => response.statusText);
+  const type = response.headers.get("Content-Type") ?? "";
+  if (!/\bjson\b/i.test(type)) return text;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
+  }
+}
+
+/**
+ * `detail` einer FastAPI-Fehlerantwort (`{"detail": …}`): aus dem geparsten
+ * Body bzw. aus Rohtext, der JSON ist (z. B. `postFormWithProgress`, Bilder).
+ * Sonst `undefined`.
+ */
+export function serverDetail(body: unknown): unknown {
+  let parsed = body;
+  if (typeof body === "string") {
+    try {
+      parsed = JSON.parse(body) as unknown;
+    } catch {
+      return undefined;
+    }
+  }
+  if (parsed && typeof parsed === "object" && "detail" in parsed) {
+    return (parsed as { detail: unknown }).detail;
+  }
+  return undefined;
+}
+
+/** 409 des bedingten PUT (12.2) wird `ConflictError`, sonst `ApiError`. */
+function errorFor(status: number, body: unknown): ApiError {
+  if (status === 409) {
+    const detail = serverDetail(body);
+    if (
+      detail &&
+      typeof detail === "object" &&
+      (detail as { code?: unknown }).code === "conflict"
+    ) {
+      const current = (detail as { current?: unknown }).current;
+      if (current && typeof current === "object") {
+        return new ConflictError(body, current as RecipeDetail);
+      }
+    }
+  }
+  return new ApiError(status, body);
+}
+
 export class ApiError extends Error {
+  /**
+   * `detail`: Body der Fehlerantwort, geparst bei JSON, sonst Text. Den
+   * Klartext von FastAPI liefert `serverDetail(e.detail)`.
+   */
   constructor(
     public status: number,
-    public detail: string,
+    public detail: unknown,
   ) {
-    super(`API Error ${status}: ${detail}`);
+    super(
+      `API Error ${status}: ${typeof detail === "string" ? detail : JSON.stringify(detail)}`,
+    );
     this.name = "ApiError";
+  }
+}
+
+/**
+ * Bedingter PUT abgelehnt (409 `{code: "conflict", current}`, 12.2): Das
+ * Rezept steht inzwischen auf einer anderen Revision. `current` ist die
+ * aktuelle Fassung des Servers samt `revision`; nichts wurde geändert.
+ */
+export class ConflictError extends ApiError {
+  /**
+   * `unknownBase`: kein 409 des Servers, sondern Abweichung bei „Basis ohne
+   * Revision“ (O17, Client-seitig festgestellt): Ob jemand anders
+   * gespeichert hat, ist nicht bekannt.
+   */
+  constructor(
+    body: unknown,
+    public current: RecipeDetail,
+    public unknownBase = false,
+  ) {
+    super(409, body);
+    this.name = "ConflictError";
   }
 }
 

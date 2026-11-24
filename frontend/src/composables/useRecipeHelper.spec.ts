@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ref } from "vue";
 
-const { loadCompleteRecipe } = vi.hoisted(() => ({
-  loadCompleteRecipe: vi.fn(),
+const { loadCompleteEntry } = vi.hoisted(() => ({
+  loadCompleteEntry: vi.fn(),
 }));
 vi.mock("@/store/recipeStore", () => ({
-  useRecipeStore: () => ({ recipes: [], loadCompleteRecipe }),
+  useRecipeStore: () => ({ recipes: [], loadCompleteEntry }),
 }));
 vi.mock("@/api/images", () => ({
   imageApi: {
@@ -48,28 +48,38 @@ function amountOf(h: Awaited<ReturnType<typeof setup>>, index: number) {
 describe("useRecipeHelper: Laden", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    loadCompleteRecipe.mockImplementation(async (r: Recipe) => r);
+    loadCompleteEntry.mockImplementation(async (r: Recipe) => ({
+      recipe: r,
+      revision: null,
+    }));
   });
 
   it("Listenzeile wird durch die vollständige Fassung ersetzt", async () => {
     const row: Recipe = { ...recipe({ ingredients: [] }), listOnly: true };
-    loadCompleteRecipe.mockResolvedValueOnce(recipe({ recipe_name: "Voll" }));
+    loadCompleteEntry.mockResolvedValueOnce({
+      recipe: recipe({ recipe_name: "Voll" }),
+      revision: "rev-voll",
+    });
 
     const h = await setup(row);
 
-    expect(loadCompleteRecipe).toHaveBeenCalledWith(row);
+    expect(loadCompleteEntry).toHaveBeenCalledWith(row);
     expect(h.loadFailed.value).toBe(false);
+    // Revision neben dem Rezept, nie daran (12.4, O16)
+    expect(h.loadedRevision.value).toBe("rev-voll");
+    expect(h.current_recipe.value).not.toHaveProperty("revision");
     expect(h.current_recipe.value?.listOnly).toBeUndefined();
     expect(h.current_recipe.value?.ingredients).toHaveLength(4);
   });
 
   it("nicht ladbar: loadFailed, Listenzeile bleibt gekennzeichnet", async () => {
     const row: Recipe = { ...recipe({ ingredients: [] }), listOnly: true };
-    loadCompleteRecipe.mockResolvedValueOnce(null);
+    loadCompleteEntry.mockResolvedValueOnce(null);
 
     const h = await setup(row);
 
     expect(h.loadFailed.value).toBe(true);
+    expect(h.loadedRevision.value).toBeNull();
     expect(h.isLoaded.value).toBe(true);
     expect(h.current_recipe.value?.listOnly).toBe(true);
   });
@@ -78,7 +88,10 @@ describe("useRecipeHelper: Laden", () => {
 describe("useRecipeHelper: Skalierung", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    loadCompleteRecipe.mockImplementation(async (r: Recipe) => r);
+    loadCompleteEntry.mockImplementation(async (r: Recipe) => ({
+      recipe: r,
+      revision: null,
+    }));
   });
 
   it("skaliert Mengen linear mit der Portionszahl", async () => {

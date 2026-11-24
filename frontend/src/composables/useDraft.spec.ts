@@ -398,3 +398,92 @@ describe("useDraft je Nutzer (7.1)", () => {
     expect(Object.keys(localStorage)).toEqual([]);
   });
 });
+
+describe("useDraft: Basis im Entwurf (12.4, E-B)", () => {
+  function setupWithBase(base: { value: string | null }) {
+    const uuid = ref("r1");
+    const rec = ref<Recipe | null>(recipe());
+    const isDirty = ref(true);
+    const onWrite = vi.fn();
+    const onDiscard = vi.fn();
+    let api!: ReturnType<typeof useDraft>;
+    const wrapper = mount(
+      defineComponent({
+        setup() {
+          api = useDraft(uuid, rec, isDirty, {
+            baseRevision: () => base.value,
+            onWrite,
+            onDiscard,
+          });
+          return () => h("div");
+        },
+      }),
+    );
+    mounted.push(wrapper);
+    return { rec, api, onWrite, onDiscard };
+  }
+
+  beforeEach(() => localStorage.clear());
+  afterEach(() => {
+    mounted.splice(0).forEach((w) => w.unmount());
+  });
+
+  it("schreibt die Basis-Revision mit, meldet Schreiben und Verwerfen", () => {
+    const { api, onWrite, onDiscard } = setupWithBase({ value: "rev-1" });
+    expect(api.flushDraft()).toBe(true);
+    expect(stored1().baseRevision).toBe("rev-1");
+    expect(onWrite).toHaveBeenCalledOnce();
+
+    api.discardDraft();
+    expect(localStorage.getItem("draft:r1")).toBeNull();
+    expect(onDiscard).toHaveBeenCalledOnce();
+  });
+
+  it("neue Basis bei gleichem Rezept: neu geschrieben", () => {
+    const base = { value: "rev-1" as string | null };
+    const { api, onWrite } = setupWithBase(base);
+    api.flushDraft();
+    base.value = "rev-2";
+    api.flushDraft();
+    expect(stored1().baseRevision).toBe("rev-2");
+    expect(onWrite).toHaveBeenCalledTimes(2);
+  });
+
+  it("wiederhergestellt: restoredBaseRevision, unverändert kein neuer Zeitpunkt", () => {
+    localStorage.setItem(
+      "draft:r1",
+      JSON.stringify({
+        savedAt: "t1",
+        recipe: recipe("B"),
+        baseRevision: "rev-alt",
+      }),
+    );
+    const base = { value: null as string | null };
+    const { api, onWrite } = setupWithBase(base);
+    expect(api.restoreDraft()).toBe(true);
+    expect(api.restoredBaseRevision.value).toBe("rev-alt");
+    // Editor übernimmt die Basis des Entwurfs: kein Neuschreiben
+    base.value = "rev-alt";
+    api.flushDraft();
+    expect(stored1().savedAt).toBe("t1");
+    expect(onWrite).not.toHaveBeenCalled();
+  });
+
+  it("Altformat und Entwurf ohne Revision: restoredBaseRevision null", () => {
+    expect(parseDraft(JSON.stringify(recipe()))?.baseRevision).toBeUndefined();
+    expect(
+      parseDraft(JSON.stringify({ savedAt: "t", recipe: recipe() }))
+        ?.baseRevision,
+    ).toBeUndefined();
+    localStorage.setItem("draft:r1", JSON.stringify(recipe("Alt")));
+    const { api } = setupWithBase({ value: null });
+    expect(api.restoreDraft()).toBe(true);
+    expect(api.restoredBaseRevision.value).toBeNull();
+  });
+
+  it("ohne Basis (neues Rezept) kein Feld im Entwurf", () => {
+    const { api } = setupWithBase({ value: null });
+    api.flushDraft();
+    expect(stored1()).not.toHaveProperty("baseRevision");
+  });
+});

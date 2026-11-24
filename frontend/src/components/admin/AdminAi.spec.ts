@@ -19,7 +19,10 @@ vi.mock("@/api/admin", () => ({
     testAiConnection: vi.fn(),
   },
 }));
-vi.mock("@/api/client", () => ({ ApiError }));
+vi.mock("@/api/client", async (orig) => ({
+  ...(await orig<typeof import("@/api/client")>()),
+  ApiError,
+}));
 
 import { adminApi } from "@/api/admin";
 import AdminAi from "./AdminAi.vue";

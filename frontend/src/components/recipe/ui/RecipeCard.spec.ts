@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DOMWrapper, flushPromises, mount } from "@vue/test-utils";
 import { nextTick } from "vue";
 import { LocalReadError } from "@/store/pendingCreates";
+import { ConflictError } from "@/api/client";
+import type { RecipeDetail } from "@/api/recipes";
 import { canEdit } from "@/auth/role";
 import type { Settings } from "@/types/settings";
 import type { Recipe } from "@/types/recipe";
@@ -235,6 +237,38 @@ describe("RecipeCard", () => {
     );
     expect(shownChips(w)).toEqual(["Herbst"]);
     expect(option("Kuchen").attributes("aria-checked")).toBe("false");
+  });
+
+  it("Tags 409 (12.4): „inzwischen geändert“, Serverstand, gesammelte Änderung entfällt, kein Sheet", async () => {
+    const answer = deferredResult();
+    store.setRecipeTags.mockReturnValueOnce(answer.promise);
+    const w = render({ role: "editor" });
+    await openTags(w);
+    await option("Kuchen").trigger("click"); // PUT läuft
+    await option("Pasta").trigger("click"); // gesammelt
+
+    const current = {
+      id: "r1",
+      recipe_name: "Apfelkuchen",
+      tags: ["Sommer"],
+      revision: "rev-fremd",
+    } as unknown as RecipeDetail;
+    answer.resolve({
+      status: "failed",
+      error: new ConflictError(null, current),
+    });
+    // Der Store hat die Listenzeile auf den Serverstand gesetzt
+    await w.setProps({ recipe: { ...recipe, tags: ["Sommer"] } });
+    await flushPromises();
+
+    expect(toast).toHaveBeenCalledWith(
+      "Rezept nicht gespeichert: Es wurde inzwischen geändert, angezeigt ist jetzt der aktuelle Stand.",
+      "warning",
+    );
+    expect(store.setRecipeTags).toHaveBeenCalledTimes(1);
+    expect(shownChips(w)).toEqual(["Sommer"]);
+    // Kein Konflikt-Sheet an der Karte (nur das Tag-Sheet ist offen)
+    expect(body().text()).not.toContain("Meine übernehmen");
   });
 
   it("Tags schnell nacheinander: ein PUT zur Zeit, danach der letzte Stand", async () => {

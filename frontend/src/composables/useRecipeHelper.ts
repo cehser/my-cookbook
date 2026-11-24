@@ -13,6 +13,12 @@ interface RecipeHelperReturn {
   isLoaded: Ref<boolean>;
   /** Nur die Listenzeile verfügbar (Detail weder von der API noch im Cache) */
   loadFailed: Ref<boolean>;
+  /**
+   * Revision der geladenen Fassung (12.4, Basis des Editors); `null`, solange
+   * geladen wird, und wenn unbekannt (Detail-Cache vor 12.3, O17). Liegt
+   * neben dem Rezept, nie daran (O16).
+   */
+  loadedRevision: Ref<string | null>;
   do_recalc: Ref<boolean>;
   selected: ComputedRef<number>;
   recipes_list: ComputedRef<Array<{ value: string; text: string }>>;
@@ -42,6 +48,7 @@ export function useRecipeHelper(
   const current_recipe = ref<Recipe | null>(null);
   const isLoaded = ref(false);
   const loadFailed = ref(false);
+  const loadedRevision = ref<string | null>(null);
   let loadSeq = 0;
   const do_recalc = ref(true); // enable amounts recalculation
 
@@ -180,7 +187,8 @@ export function useRecipeHelper(
 
   /**
    * Rezept laden (tiefe Kopie). Eine Listenzeile wird über
-   * `store.loadCompleteRecipe` vervollständigt (API, sonst Detail-Cache);
+   * `store.loadCompleteEntry` vervollständigt (API, sonst Detail-Cache,
+   * jeweils mit Revision);
    * gelingt das nicht, bleibt die Listenzeile mit `listOnly` stehen und
    * `loadFailed` ist gesetzt (Edit sperrt dann das Speichern).
    */
@@ -188,6 +196,7 @@ export function useRecipeHelper(
     const seq = ++loadSeq;
     isLoaded.value = false;
     loadFailed.value = false;
+    loadedRevision.value = null;
 
     // Set immediately with safe defaults so the template never sees null
     const safeCopy = deepCopyJSON(recipe);
@@ -196,9 +205,11 @@ export function useRecipeHelper(
     safeCopy.sections = safeCopy.sections || [{ section: "" }];
     current_recipe.value = safeCopy;
 
-    const complete = await store.loadCompleteRecipe(recipe);
+    const entry = await store.loadCompleteEntry(recipe);
     // Inzwischen ein anderes Rezept geöffnet: dessen Laden gilt
     if (seq !== loadSeq) return;
+    const complete = entry?.recipe ?? null;
+    loadedRevision.value = entry?.revision ?? null;
     if (!complete) loadFailed.value = true;
     else if (complete !== recipe) current_recipe.value = deepCopyJSON(complete);
 
@@ -277,6 +288,7 @@ export function useRecipeHelper(
     current_recipe,
     isLoaded,
     loadFailed,
+    loadedRevision,
     do_recalc,
     selected,
     recipes_list,

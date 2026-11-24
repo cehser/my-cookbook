@@ -59,6 +59,13 @@ export interface RecipeUpdatePayload {
   recipe_name?: string;
   data?: Record<string, unknown>;
   tags?: string[];
+  /**
+   * Bedingtes Speichern (12.2/12.4): Revision, auf der die Änderung beruht,
+   * und die neue Revision (frisch je Versuch, nie gleich der Basis). Weicht
+   * der Server ab: 409 → `ConflictError`.
+   */
+  base_revision?: string;
+  revision?: string;
 }
 
 export interface ListRecipesParams {
@@ -133,7 +140,10 @@ export const recipeApi = {
     return api.post<RecipeDetail>("/recipes", { id, ...payload });
   },
 
-  /** Update an existing recipe. */
+  /**
+   * Rezept ändern; mit `base_revision` bedingt (409 → `ConflictError` mit
+   * der aktuellen Fassung), ohne unbedingt wie vor 12.2.
+   */
   update(id: string, payload: RecipeUpdatePayload) {
     return api.put<RecipeDetail>(`/recipes/${encodeURIComponent(id)}`, payload);
   },

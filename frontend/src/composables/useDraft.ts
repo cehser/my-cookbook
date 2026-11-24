@@ -27,6 +27,12 @@ export interface DraftEntry {
   sub?: string | null;
   /** Neues, noch nie gespeichertes Rezept (7.1): öffnet im Modus „neu“ */
   isNew?: boolean;
+  /**
+   * Revision, auf der der Entwurf beruht (12.4, E-B); die Fassung dazu liegt
+   * in `draftBase:` (`js/draftBase.ts`). Fehlt bei neuen Rezepten und bei
+   * Altentwürfen (dann „Basis ohne Revision“, O17).
+   */
+  baseRevision?: string;
 }
 
 export interface DraftOptions {
@@ -34,6 +40,12 @@ export interface DraftOptions {
   sub?: Ref<string | null | undefined>;
   /** Neues Rezept: so im Entwurf vermerken */
   isNew?: Ref<boolean>;
+  /** Basis des Editors für neue Schreibvorgänge (12.4); `null`: keine */
+  baseRevision?: () => string | null;
+  /** Nach jedem erfolgreichen Schreiben (Basis in `draftBase:` sichern) */
+  onWrite?: () => void;
+  /** Nach dem Verwerfen (Basis mit löschen) */
+  onDiscard?: () => void;
 }
 
 interface UseDraftReturn {
@@ -43,6 +55,8 @@ interface UseDraftReturn {
   draftSavedAt: Ref<string | null>;
   /** Zeitpunkt des beim Öffnen wiederhergestellten Entwurfs (`null`: keiner oder ohne Zeit) */
   restoredFrom: Ref<string | null>;
+  /** Basis des wiederhergestellten Entwurfs (`null`: ohne Revision, O17) */
+  restoredBaseRevision: Ref<string | null>;
   /** Entwurf in den Editor übernehmen; `true`, wenn einer übernommen wurde */
   restoreDraft: () => boolean;
   discardDraft: () => void;
@@ -104,6 +118,9 @@ export function parseDraft(stored: string): DraftEntry | null {
       };
       if (typeof obj.sub === "string") entry.sub = obj.sub;
       if (obj.isNew === true) entry.isNew = true;
+      if (typeof obj.baseRevision === "string" && obj.baseRevision) {
+        entry.baseRevision = obj.baseRevision;
+      }
       return entry;
     }
     return { savedAt: null, recipe: draftRecipe(obj as unknown as Recipe) };
@@ -150,18 +167,20 @@ export function findDraft(
 
 /**
  * Entwurf ablegen, wie ihn der Editor schreibt: unter dem Schlüssel des
- * Nutzers (ohne `sub` der Altschlüssel), `{ savedAt, recipe, sub?, isNew? }`.
- * Ein Altschlüssel ohne Nutzer geht im Schlüssel des Nutzers auf. Wirft, wenn
+ * Nutzers (ohne `sub` der Altschlüssel),
+ * `{ savedAt, recipe, sub?, isNew?, baseRevision? }`. Ein Altschlüssel ohne
+ * Nutzer geht im Schlüssel des Nutzers auf. Wirft, wenn
  * `localStorage.setItem` scheitert (voll, privater Modus).
  */
 export function storeDraft(
   uuid: string,
   sub: string | null | undefined,
-  { savedAt, recipe, isNew }: Omit<DraftEntry, "sub">,
+  { savedAt, recipe, isNew, baseRevision }: Omit<DraftEntry, "sub">,
 ): void {
   const stored: DraftEntry = { savedAt, recipe };
   if (sub) stored.sub = sub;
   if (isNew) stored.isNew = true;
+  if (baseRevision) stored.baseRevision = baseRevision;
   const target = draftKey(uuid, sub);
   localStorage.setItem(target, JSON.stringify(stored));
   const legacy = draftKey(uuid);
@@ -181,12 +200,15 @@ export function useDraft(
   const draftState = ref<DraftState>("none");
   const draftSavedAt = ref<string | null>(null);
   const restoredFrom = ref<string | null>(null);
+  const restoredBaseRevision = ref<string | null>(null);
   /**
    * Rezept (JSON) im gespeicherten Entwurf dieser Sitzung. Gleicht der Editor
    * ihm, wird nicht neu geschrieben: Der Zeitpunkt des Entwurfs bleibt, etwa
    * nach dem Wiederherstellen oder wenn eine Änderung zurückgenommen wurde.
    */
   let storedJson: string | null = null;
+  /** `baseRevision` im gespeicherten Entwurf dieser Sitzung */
+  let storedBase: string | null = null;
 
   /** Schreiben; scheitert es (Speicher voll, privater Modus), bleibt `pending`. */
   function write(entry: DraftEntry): boolean {
@@ -196,6 +218,7 @@ export function useDraft(
         savedAt: entry.savedAt,
         recipe: entry.recipe,
         isNew: options.isNew?.value,
+        baseRevision: entry.baseRevision,
       });
     } catch (e) {
       console.warn("Entwurf konnte nicht gesichert werden", e);
@@ -203,19 +226,31 @@ export function useDraft(
       return false;
     }
     storedJson = json;
+    storedBase = entry.baseRevision ?? null;
     hasDraft.value = true;
     draftState.value = "saved";
     draftSavedAt.value = entry.savedAt;
+    options.onWrite?.();
     return true;
   }
 
   function writeCurrent(): boolean {
     if (!recipe.value || !isDirty.value) return true;
-    if (JSON.stringify(recipe.value) === storedJson) {
+    const baseRevision = options.baseRevision?.() ?? null;
+    // Gleicher Stand auf gleicher Basis: Zeitpunkt bleibt
+    if (
+      JSON.stringify(recipe.value) === storedJson &&
+      baseRevision === storedBase
+    ) {
       draftState.value = "saved";
       return true;
     }
-    return write({ savedAt: new Date().toISOString(), recipe: recipe.value });
+    const entry: DraftEntry = {
+      savedAt: new Date().toISOString(),
+      recipe: recipe.value,
+    };
+    if (baseRevision) entry.baseRevision = baseRevision;
+    return write(entry);
   }
 
   // Jede Änderung mit Unterschied zum Gespeicherten: sofort `pending`
@@ -249,7 +284,9 @@ export function useDraft(
       draftState.value = "none";
       draftSavedAt.value = null;
       restoredFrom.value = null;
+      restoredBaseRevision.value = null;
       storedJson = null;
+      storedBase = null;
     },
   );
 
@@ -266,9 +303,11 @@ export function useDraft(
     }
     recipe.value = entry.recipe;
     storedJson = JSON.stringify(entry.recipe);
+    storedBase = entry.baseRevision ?? null;
     draftState.value = "saved";
     draftSavedAt.value = entry.savedAt;
     restoredFrom.value = entry.savedAt;
+    restoredBaseRevision.value = entry.baseRevision ?? null;
     return true;
   }
 
@@ -282,9 +321,11 @@ export function useDraft(
       hit = next;
     }
     storedJson = null;
+    storedBase = null;
     hasDraft.value = false;
     draftState.value = "none";
     draftSavedAt.value = null;
+    options.onDiscard?.();
   }
 
   function putDraft(entry: DraftEntry): boolean {
@@ -296,6 +337,7 @@ export function useDraft(
     draftState,
     draftSavedAt,
     restoredFrom,
+    restoredBaseRevision,
     restoreDraft,
     discardDraft,
     peekDraft,

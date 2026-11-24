@@ -15,6 +15,8 @@ const FORBIDDEN: { pattern: RegExp; use: string }[] = [
   { pattern: /\bProteine?\b/, use: "Eiweiß" },
   { pattern: /\bKalorien\b/, use: "kcal bzw. Kilokalorien" },
   { pattern: /\bKohlehydrate/, use: "Kohlenhydrate" },
+  // Speichern und Konflikt (12.4, O11)
+  { pattern: /[Ss]ynchronisier/, use: "übertragen bzw. auf diesem Gerät" },
 ];
 
 const sources = import.meta.glob<string>(

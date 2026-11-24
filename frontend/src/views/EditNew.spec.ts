@@ -13,6 +13,7 @@ const { store, toast, choose, confirm, router, route, current, leave, idb } =
       settings: { role: "editor" },
       recipes: [] as Recipe[],
       userSub: "user-a" as string | null,
+      listRevisions: {} as Record<string, string>,
       setRecipe: vi.fn(),
       appendRecipe: vi.fn(),
       loadCompleteRecipe: vi.fn(),
@@ -50,6 +51,7 @@ vi.mock("@/composables/useRecipeHelper", () => ({
   useRecipeHelper: () => ({
     current_recipe: ref(current.value),
     isLoaded: ref(current.value !== null),
+    loadedRevision: ref("rev-1"),
     loadFailed: ref(false),
     do_recalc: ref(false),
     selected: ref(0),
@@ -159,7 +161,7 @@ async function leaveWith(choice: string | null) {
 
 const draftKeys = () =>
   Object.keys(localStorage).filter((k) => k.startsWith("draft:"));
-const idbKeys = () => [...idb.keys()];
+const idbKeys = () => [...idb.keys()].sort();
 const draftEntry = (key: string) =>
   JSON.parse(localStorage.getItem(key)!) as {
     sub?: string;
@@ -461,7 +463,8 @@ describe("Edit: Fotos im Entwurf eines bestehenden Rezepts", () => {
     const w = await open("r1", { flagged: false, existing: EXISTING });
     await chooseImage(w);
     expect(statusText(w)).toBe("Entwurf gesichert");
-    expect(idbKeys()).toEqual(["draftImages:user-a:r1"]);
+    // Mit dem Entwurf: seine Basis (12.4, E-B)
+    expect(idbKeys()).toEqual(["draftBase:user-a:r1", "draftImages:user-a:r1"]);
 
     expect(await leaveWith("keep")).toBe(true);
     const sheet = choose.mock.calls[0][0] as {
@@ -476,6 +479,44 @@ describe("Edit: Fotos im Entwurf eines bestehenden Rezepts", () => {
     const again = await open("r1", { flagged: false, existing: EXISTING });
     expect(again.text()).toContain("Auswahl aufheben");
     expect(statusText(again)).toBe("Entwurf gesichert");
+  });
+
+  it("12.4: Basis in draftBase: mit dem ersten Entwurf, weg mit dem Speichern", async () => {
+    const w = await open("r1", { flagged: false, existing: EXISTING });
+    recipeOf(w).recipe_name = "Geändert";
+    await flushPromises();
+    expect(await leaveWith("keep")).toBe(true);
+    await flushPromises();
+
+    expect(draftEntry("draft:user-a:r1")).toMatchObject({
+      baseRevision: "rev-1",
+    });
+    expect(idb.get("draftBase:user-a:r1")).toMatchObject({
+      sub: "user-a",
+      uuid: "r1",
+      revision: "rev-1",
+      // Basis ist die geladene Fassung, nicht der Entwurf
+      recipe: { recipe_name: EXISTING.recipe_name },
+    });
+
+    store.setRecipe.mockResolvedValue({ status: "saved" });
+    await save(w);
+    expect(draftKeys()).toEqual([]);
+    expect(idbKeys()).toEqual([]);
+  });
+
+  it("12.4: Verwerfen beim Verlassen löscht die Basis mit", async () => {
+    const w = await open("r1", { flagged: false, existing: EXISTING });
+    recipeOf(w).recipe_name = "Geändert";
+    await flushPromises();
+    await leaveWith("keep");
+    await flushPromises();
+    expect(idbKeys()).toEqual(["draftBase:user-a:r1"]);
+
+    await leaveWith("discard");
+    await flushPromises();
+    expect(draftKeys()).toEqual([]);
+    expect(idbKeys()).toEqual([]);
   });
 
   it("Foto entfernen liegt ebenso im Entwurf", async () => {
@@ -536,7 +577,7 @@ describe("Edit: Fotos im Entwurf eines bestehenden Rezepts", () => {
     expect(statusText(a)).toBe("Gespeichert");
     // Der fremde Entwurf bleibt unangetastet
     expect(draftKeys()).toEqual(["draft:user-b:r1"]);
-    expect(idbKeys()).toEqual(["draftImages:user-b:r1"]);
+    expect(idbKeys()).toEqual(["draftBase:user-b:r1", "draftImages:user-b:r1"]);
   });
 });
 
@@ -582,6 +623,7 @@ describe("Edit: verlinktes Bild entfernen (E6, U.25)", () => {
 
       expect(store.setRecipe).toHaveBeenCalledWith(
         expect.objectContaining({ imageurl: null }),
+        expect.anything(),
       );
       expect(recipeOf(w).imageurl).toBeNull();
       expect(editImage(w).find("img").exists()).toBe(false);
@@ -601,7 +643,11 @@ describe("Edit: verlinktes Bild entfernen (E6, U.25)", () => {
     await flushPromises();
 
     expect(hint(w).exists()).toBe(true);
-    expect(idbKeys()).toEqual([]);
+    // Keine Entwurfsfotos mehr; eine Basis (12.4) nur, solange ein Entwurf liegt
+    expect(idbKeys().filter((k) => !k.startsWith("draftBase:"))).toEqual([]);
+    expect(idbKeys().includes("draftBase:user-a:r1")).toBe(
+      draftKeys().includes("draft:user-a:r1"),
+    );
     expect(statusText(w)).toBe("Gespeichert");
   });
 
@@ -626,6 +672,7 @@ describe("Edit: verlinktes Bild entfernen (E6, U.25)", () => {
     await save(again);
     expect(store.setRecipe).toHaveBeenCalledWith(
       expect.objectContaining({ imageurl: null }),
+      expect.anything(),
     );
   });
 
@@ -772,6 +819,7 @@ describe("Edit: verlinktes Bild entfernen (E6, U.25)", () => {
     await save(w);
     expect(store.setRecipe).toHaveBeenCalledWith(
       expect.objectContaining({ imageurl: null }),
+      expect.anything(),
     );
     expect(idbKeys()).toEqual(["imageUploads:user-a:r1"]);
   });

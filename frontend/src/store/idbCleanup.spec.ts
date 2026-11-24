@@ -116,6 +116,37 @@ describe("cleanupIdb: Entwurfsfotos", () => {
   });
 });
 
+describe("cleanupIdb: Basis des Entwurfs (12.4, draftBase:)", () => {
+  const putBase = (sub: string, uuid: string, savedAt?: number) =>
+    idb.set(`draftBase:${sub}:${uuid}`, {
+      sub,
+      uuid,
+      savedAt,
+      revision: `rev-${uuid}`,
+      recipe: { recipe_uuid: uuid },
+    });
+
+  it("verwaiste Basis entfällt; mit Entwurf, jung oder fremd bleibt sie", async () => {
+    putBase("user-a", "orphan", OLD);
+    putBase("user-a", "with-draft", OLD);
+    putBase("user-a", "legacy-draft", OLD);
+    putBase("user-a", "young", NOW - 60_000); // anderer Tab schreibt
+    putBase("user-b", "other-user", OLD);
+    localStorage.setItem("draft:user-a:with-draft", "{}");
+    localStorage.setItem("draft:legacy-draft", "{}");
+
+    const report = await cleanupIdb(ctx([], false), { now: NOW });
+
+    expect(report.draftBases).toBe(1);
+    expect(stored()).toEqual([
+      "draftBase:user-a:legacy-draft",
+      "draftBase:user-a:with-draft",
+      "draftBase:user-a:young",
+      "draftBase:user-b:other-user",
+    ]);
+  });
+});
+
 describe("cleanupIdb: Upload-Vormerkung", () => {
   it("verwaiste Vormerkung wird entfernt, vorgemerktes Rezept bleibt", async () => {
     putUpload("user-a", "listed");
@@ -190,6 +221,7 @@ describe("cleanupIdb: Upload-Vormerkung", () => {
 
     expect(report).toEqual({
       draftImages: 1,
+      draftBases: 0,
       uploads: 1,
       favorites: 0,
       details: 0,
@@ -216,6 +248,7 @@ describe("cleanupIdb: Upload-Vormerkung", () => {
 
     expect(report).toEqual({
       draftImages: 0,
+      draftBases: 0,
       uploads: 0,
       favorites: 0,
       details: 0,
@@ -372,6 +405,7 @@ describe("cleanupIdb: Altbestand und Fehler", () => {
 
     await expect(cleanupIdb(ctx(), { now: NOW })).resolves.toEqual({
       draftImages: 0,
+      draftBases: 0,
       uploads: 0,
       favorites: 0,
       details: 0,

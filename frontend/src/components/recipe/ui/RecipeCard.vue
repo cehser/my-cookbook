@@ -11,7 +11,8 @@ import TagPicker from "@/components/common/TagPicker.vue";
 import { recipeUrl, editUrl } from "@/js/slug";
 import { canFavorite } from "@/auth/role";
 import { useToast } from "@/composables/useToast";
-import { saveFailedMessage } from "@/js/appendFeedback";
+import { saveFailedMessage, saveFailedVariant } from "@/js/appendFeedback";
+import { ConflictError } from "@/api/client";
 import { formatRecipeTime } from "@/js/formatRecipeTime";
 
 /**
@@ -135,9 +136,14 @@ async function saveTags(next: string[]) {
         result = { status: "failed" as const, error: e };
       }
       if (result.status === "failed") {
-        toast(saveFailedMessage(result.error), "danger");
+        toast(saveFailedMessage(result.error), saveFailedVariant(result.error));
       }
-      target = queued;
+      // Inzwischen geändert (12.4): Die Karte zeigt den Stand des Servers,
+      // eine gesammelte Änderung beruhte auf dem alten und entfällt
+      target =
+        result.status === "failed" && result.error instanceof ConflictError
+          ? null
+          : queued;
     }
   } finally {
     // Nie hängen bleiben: nächste Änderung startet wieder einen PUT

@@ -15,11 +15,7 @@ import {
   looksLikeListRow,
   withoutListOnly,
 } from "@/js/recipeMapping";
-import {
-  readRecipeDetail,
-  readRecipeDetailEntry,
-  writeRecipeDetail,
-} from "@/js/offlineCache";
+import { readRecipeDetailEntry, writeRecipeDetail } from "@/js/offlineCache";
 import type { Recipe } from "@/types/recipe";
 
 /**
@@ -31,30 +27,70 @@ import type { Recipe } from "@/types/recipe";
 export async function loadCompleteRecipe(
   recipe: Recipe,
 ): Promise<Recipe | null> {
+  // Ohne Revision genügt eine vollständige Zeile (Duplizieren, Export)
   if (!recipe.listOnly && recipe.ingredients?.length) return recipe;
+  return (await loadCompleteEntry(recipe))?.recipe ?? null;
+}
+
+/** Vollständige Fassung samt Revision (12.4); `null` wie `loadCompleteRecipe`. */
+export interface CompleteEntry {
+  recipe: Recipe;
+  /** Revision genau dieser Fassung; `null`: unbekannt (O17) */
+  revision: string | null;
+}
+
+/**
+ * Wie `loadCompleteRecipe`, dazu die Revision der gelieferten Fassung (Basis
+ * des Editors, 12.4): von der API aus der Antwort, aus dem Detail-Cache aus
+ * der Hülle (Altformat: `null`). Direkt zurück kommt eine vollständige
+ * Zeile nur, wenn sie vorgemerkt ist (`pending`, keine Serverfassung) oder
+ * ihre Revision kennt (`listRevision`, nach dem Speichern in der Liste).
+ * Eine vollständige Zeile ohne Revision (aus dem Cache, nach einem 409 der
+ * Bildübernahme) lädt wie eine Listenzeile über API bzw. Detail-Cache;
+ * sonst hätte der Editor keine Basis und fragte ohne fremde Änderung
+ * (Nacharbeit 1).
+ */
+export async function loadCompleteEntry(
+  recipe: Recipe,
+  {
+    listRevision,
+    pending = false,
+  }: { listRevision?: string; pending?: boolean } = {},
+): Promise<CompleteEntry | null> {
+  const complete = !recipe.listOnly && !!recipe.ingredients?.length;
+  if (complete && (pending || listRevision)) {
+    return { recipe, revision: listRevision ?? null };
+  }
   if (navigator.onLine && (await isAuthenticated())) {
     try {
-      return await loadRecipeDetailFromApi(recipe.recipe_uuid);
+      return await loadDetailEntryFromApi(recipe.recipe_uuid);
     } catch {
       // API nicht erreichbar: Detail-Cache
     }
   }
-  const cached = await readRecipeDetail(recipe.recipe_uuid);
+  const cached = await readRecipeDetailEntry(recipe.recipe_uuid);
   // Ein leerer Cache-Eintrag kann eine früher gespeicherte Listenzeile
   // sein (Tag-Fehler vor W.37): nicht als vollständig nehmen
-  if (cached && !(recipe.listOnly && looksLikeListRow(cached))) {
-    return withoutListOnly(cached);
+  if (cached && !(recipe.listOnly && looksLikeListRow(cached.recipe))) {
+    return {
+      recipe: withoutListOnly(cached.recipe),
+      revision: cached.revision ?? null,
+    };
   }
   // Vorgemerkt bzw. neu ohne Zutaten: ist bereits vollständig
-  return recipe.listOnly ? null : recipe;
+  return recipe.listOnly ? null : { recipe, revision: listRevision ?? null };
+}
+
+async function loadDetailEntryFromApi(id: string): Promise<CompleteEntry> {
+  const detail = await recipeApi.get(id);
+  const recipe = detailToRecipe(detail);
+  void writeRecipeDetail(recipe, detail.revision);
+  return { recipe, revision: detail.revision };
 }
 
 /** Detail von der API holen und samt Revision in den Detail-Cache schreiben. */
 export async function loadRecipeDetailFromApi(id: string): Promise<Recipe> {
-  const detail = await recipeApi.get(id);
-  const recipe = detailToRecipe(detail);
-  void writeRecipeDetail(recipe, detail.revision);
-  return recipe;
+  return (await loadDetailEntryFromApi(id)).recipe;
 }
 
 /**

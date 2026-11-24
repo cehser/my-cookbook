@@ -75,17 +75,17 @@ vi.mock("@/auth/session", () => ({
 }));
 
 import { del } from "idb-keyval";
-import { api, ApiError, OfflineError } from "@/api/client";
+import { api, ApiError, ConflictError, OfflineError } from "@/api/client";
 import { ExistingRecipeError, LocalReadError } from "@/store/pendingCreates";
 import { IncompleteRecipeError, listItemToRecipe } from "@/js/recipeMapping";
 import {
   recipeApi,
   type RecipeDetail,
   type RecipeListItem,
+  type RecipeUpdatePayload,
 } from "@/api/recipes";
 import {
   readFavorites,
-  readRecipeDetail,
   readRecipeDetailEntry,
   readRecipes,
   readPendingCreates,
@@ -1552,6 +1552,232 @@ describe("recipeStore.setRecipe: ehrliches Ergebnis", () => {
   });
 });
 
+describe("12.4: bedingtes Speichern", () => {
+  const nutrition = { per_portion: { kcal: 420 }, basis: "fp", stale: false };
+  const saved = (over: Partial<Recipe> = {}) =>
+    ({
+      ...newRecipe(),
+      recipe_uuid: "r1",
+      recipe_name: "Apfelkuchen",
+      ingredients: [{ name: "Mehl", amounts: [] }],
+      tags: ["Kuchen"],
+      ...over,
+    }) as unknown as Recipe;
+  const conflict = (current: RecipeDetail) =>
+    new ConflictError({ detail: { code: "conflict", current } }, current);
+  const body = () =>
+    vi.mocked(recipeApi.update).mock.calls[0]![1] as RecipeUpdatePayload;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setActivePinia(createPinia());
+    idb.pending = undefined;
+    session("valid");
+    vi.mocked(writeRecipes).mockResolvedValue(undefined);
+    vi.mocked(readPendingCreates).mockImplementation(async () =>
+      structuredClone((idb.pending ?? []) as PendingCreate[]),
+    );
+    vi.mocked(recipeApi.update).mockResolvedValue({
+      ...detail("r1", "Neu"),
+      revision: "rev-neu",
+    });
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+
+  it("PUT trägt Basis und neue Revision, nie im Rezept; Nährwerte unberührt", async () => {
+    const store = useRecipeStore();
+    store.recipes = [saved()];
+    const recipe = saved({ recipe_name: "Neu", nutrition } as Partial<Recipe>);
+
+    const result = await store.setRecipe(recipe, {
+      baseRevision: "rev-basis",
+      revision: "rev-c1",
+    });
+
+    expect(result.status).toBe("saved");
+    expect(body()).toMatchObject({
+      base_revision: "rev-basis",
+      revision: "rev-c1",
+    });
+    expect(body().data).not.toHaveProperty("revision");
+    // `nutrition` geht unverändert mit (Backend übernimmt sie nie, 13.2):
+    // das bedingte Speichern fügt nichts hinzu und nimmt nichts weg
+    expect(body().data!.nutrition).toEqual(nutrition);
+    expect(store.listRevisions.r1).toBe("rev-neu");
+    expect(store.recipes[0]).not.toHaveProperty("revision");
+  });
+
+  it("409: failed mit ConflictError, Liste und Detail-Cache zeigen den Server", async () => {
+    const current = { ...detail("r1", "Fremd"), revision: "rev-fremd" };
+    vi.mocked(recipeApi.update).mockRejectedValue(conflict(current));
+    const store = useRecipeStore();
+    store.recipes = [saved()];
+
+    const result = await store.setRecipe(saved({ recipe_name: "Meins" }), {
+      baseRevision: "rev-basis",
+      revision: "rev-c1",
+    });
+
+    expect(result.status === "failed" && result.error).toBeInstanceOf(
+      ConflictError,
+    );
+    expect(store.recipes[0].recipe_name).toBe("Fremd");
+    expect(store.listRevisions.r1).toBe("rev-fremd");
+    expect(writeRecipeDetail).toHaveBeenCalledWith(
+      expect.objectContaining({ recipe_name: "Fremd" }),
+      "rev-fremd",
+    );
+  });
+
+  it("Basis ohne Revision (O17): gleich → speichert gegen die Server-Revision", async () => {
+    const server = {
+      ...detail("r1", "Apfelkuchen", "USER-A", {
+        ingredients: [{ name: "Mehl", amounts: [] }],
+        nutrition, // zählt nicht als Abweichung
+      }),
+      tags: ["Kuchen"],
+      revision: "rev-server",
+    };
+    vi.mocked(recipeApi.get).mockResolvedValue(server);
+    const store = useRecipeStore();
+    store.recipes = [saved()];
+
+    const result = await store.setRecipe(saved(), {
+      baseRevision: null,
+      revision: "rev-c1",
+    });
+
+    expect(result.status).toBe("saved");
+    expect(body()).toMatchObject({
+      base_revision: "rev-server",
+      revision: "rev-c1",
+    });
+  });
+
+  it("Nacharbeit 1: Basis ohne Revision, nur Tags anders sortiert → kein Konflikt", async () => {
+    vi.mocked(recipeApi.get).mockResolvedValue({
+      ...detail("r1", "Apfelkuchen", "USER-A", {
+        ingredients: [{ name: "Mehl", amounts: [] }],
+      }),
+      tags: ["Herbst", "Kuchen"], // Server sortiert nach Namen
+      revision: "rev-server",
+    });
+    const store = useRecipeStore();
+    store.recipes = [saved()];
+
+    const result = await store.setRecipe(
+      saved({ tags: ["Kuchen", "Herbst"] }),
+      { baseRevision: null, revision: "rev-c1" },
+    );
+
+    expect(result.status).toBe("saved");
+    expect(body()).toMatchObject({ base_revision: "rev-server" });
+  });
+
+  it("Basis ohne Revision (O17): abweichend → Konflikt ohne PUT", async () => {
+    const server = {
+      ...detail("r1", "Apfelkuchen (fremd geändert)", "USER-A", {
+        ingredients: [{ name: "Mehl", amounts: [] }],
+      }),
+      tags: ["Kuchen"],
+      revision: "rev-server",
+    };
+    vi.mocked(recipeApi.get).mockResolvedValue(server);
+    const store = useRecipeStore();
+    store.recipes = [saved()];
+
+    const result = await store.setRecipe(saved(), {
+      baseRevision: null,
+      revision: "rev-c1",
+    });
+
+    expect(result.status === "failed" && result.error).toBeInstanceOf(
+      ConflictError,
+    );
+    expect(
+      result.status === "failed" &&
+        (result.error as ConflictError).current.revision,
+    ).toBe("rev-server");
+    expect(recipeApi.update).not.toHaveBeenCalled();
+  });
+
+  it("Nacharbeit 1: vollständige Zeile aus dem Cache → laden → speichern: Basis aus der API, kein Konflikt", async () => {
+    vi.mocked(readRecipes).mockResolvedValue([saved()]);
+    vi.mocked(recipeApi.get).mockResolvedValue({
+      ...detail("r1", "Apfelkuchen", "USER-A", {
+        ingredients: [{ name: "Mehl", amounts: [] }],
+      }),
+      tags: ["Kuchen"],
+      revision: "rev-api",
+    });
+    const store = useRecipeStore();
+    await store.showCachedData(); // offline gestartet: keine Listen-Revision
+    expect(store.listRevisions).toEqual({});
+
+    const entry = await store.loadCompleteEntry(store.recipes[0]);
+    const result = await store.setRecipe(
+      { ...entry!.recipe, recipe_name: "Apfelkuchen mit Zimt" },
+      { baseRevision: entry!.revision, revision: "rev-c1" },
+    );
+
+    expect(entry!.revision).toBe("rev-api");
+    expect(result.status).toBe("saved");
+    expect(body()).toMatchObject({ base_revision: "rev-api" });
+    // Kein zweiter GET für „Basis ohne Revision“ (O17)
+    expect(recipeApi.get).toHaveBeenCalledOnce();
+  });
+
+  it("Tag-PUT mit Revision der Listenzeile aus der API-Liste", async () => {
+    vi.mocked(recipeApi.listAll).mockResolvedValue([listItem("r1", "rev-l1")]);
+    const store = useRecipeStore();
+    await store.loadRecipesFromApi();
+    expect(store.listRevisions).toEqual({ r1: "rev-l1" });
+
+    await store.setRecipeTags("r1", ["Herbst"]);
+
+    expect(body()).toMatchObject({ tags: ["Herbst"], base_revision: "rev-l1" });
+    expect(body().revision).toEqual(expect.any(String));
+    expect(body().revision).not.toBe("rev-l1");
+    expect(body()).not.toHaveProperty("data");
+    // Nächster PUT der Karte beruht auf der Antwort
+    expect(store.listRevisions.r1).toBe("rev-neu");
+  });
+
+  it("Tag-PUT 409: Karte zeigt den Serverstand, bleibt Listenzeile", async () => {
+    const current = {
+      ...detail("r1", "Apfelkuchen", "USER-A", {
+        ingredients: [{ name: "Mehl" }],
+      }),
+      tags: ["Sommer"],
+      revision: "rev-fremd",
+    };
+    vi.mocked(recipeApi.update).mockRejectedValue(conflict(current));
+    const store = useRecipeStore();
+    store.recipes = [listItemToRecipe(listItem("r1", "rev-alt"))];
+    store.listRevisions = { r1: "rev-alt" };
+
+    const result = await store.setRecipeTags("r1", ["Herbst"]);
+
+    expect(result.status === "failed" && result.error).toBeInstanceOf(
+      ConflictError,
+    );
+    expect(store.recipes[0].tags).toEqual(["Sommer"]);
+    expect(store.recipes[0].listOnly).toBe(true);
+    expect(store.recipes[0].ingredients).toEqual([]);
+    expect(store.listRevisions.r1).toBe("rev-fremd");
+  });
+
+  it("Tag-PUT ohne Revision der Zeile (Liste aus dem Cache): ohne Basis wie bisher", async () => {
+    const store = useRecipeStore();
+    store.recipes = [listItemToRecipe(listItem("r1"))];
+
+    await store.setRecipeTags("r1", ["Herbst"]);
+
+    expect(body()).toEqual({ tags: ["Herbst"] });
+    expect(store.listRevisions).toEqual({});
+  });
+});
+
 describe("recipeStore: gelöschte vorgemerkte Rezepte kehren nicht zurück", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -1752,7 +1978,7 @@ describe("W.38: Listenzeile nie als data speichern", () => {
     vi.mocked(writeRecipes).mockResolvedValue(undefined);
     vi.mocked(readSettings).mockResolvedValue(undefined);
     vi.mocked(readFavorites).mockResolvedValue(undefined);
-    vi.mocked(readRecipeDetail).mockResolvedValue(undefined);
+    vi.mocked(readRecipeDetailEntry).mockResolvedValue(undefined);
     vi.mocked(currentUserSub).mockResolvedValue("user-a");
     vi.mocked(readPendingCreates).mockImplementation(async () =>
       structuredClone((idb.pending ?? []) as PendingCreate[]),
@@ -1842,12 +2068,14 @@ describe("W.38: Listenzeile nie als data speichern", () => {
     expect(fromApi?.ingredients).toHaveLength(1);
 
     vi.mocked(recipeApi.get).mockRejectedValue(new ApiError(503, ""));
-    vi.mocked(readRecipeDetail).mockResolvedValueOnce(full());
+    vi.mocked(readRecipeDetailEntry).mockResolvedValueOnce({ recipe: full() });
     expect((await store.loadCompleteRecipe(row))?.steps).toHaveLength(1);
 
     // Kein Cache bzw. ein leerer (früher gespeicherte Listenzeile): null
     expect(await store.loadCompleteRecipe(row)).toBeNull();
-    vi.mocked(readRecipeDetail).mockResolvedValueOnce(newRecipe());
+    vi.mocked(readRecipeDetailEntry).mockResolvedValueOnce({
+      recipe: newRecipe(),
+    });
     expect(await store.loadCompleteRecipe(row)).toBeNull();
 
     // Vollständig bzw. vorgemerkt ohne Zutaten: unverändert
@@ -1855,6 +2083,71 @@ describe("W.38: Listenzeile nie als data speichern", () => {
     expect(await store.loadCompleteRecipe(complete)).toBe(complete);
     const local = newRecipe();
     expect(await store.loadCompleteRecipe(local)).toBe(local);
+  });
+
+  it("12.4: loadCompleteEntry liefert die Revision der Fassung, nie am Rezept", async () => {
+    const store = useRecipeStore();
+    const row = listItemToRecipe(listItem("r1"));
+
+    // API: Revision der Antwort
+    vi.mocked(recipeApi.get).mockResolvedValueOnce(
+      detail("r1", "Voll", "USER-A", { ingredients: [{ name: "Mehl" }] }),
+    );
+    const fromApi = await store.loadCompleteEntry(row);
+    expect(fromApi?.revision).toBe("rev-r1");
+    expect(fromApi?.recipe).not.toHaveProperty("revision");
+
+    // Detail-Cache: Revision der Hülle, Altformat ohne → null (O17)
+    vi.mocked(recipeApi.get).mockRejectedValue(new ApiError(503, ""));
+    vi.mocked(readRecipeDetailEntry).mockResolvedValueOnce({
+      recipe: full(),
+      revision: "rev-cache",
+    });
+    expect((await store.loadCompleteEntry(row))?.revision).toBe("rev-cache");
+    vi.mocked(readRecipeDetailEntry).mockResolvedValueOnce({ recipe: full() });
+    expect((await store.loadCompleteEntry(row))?.revision).toBeNull();
+
+    // Vollständige Zeile mit Revision der Liste (nach dem Speichern): direkt
+    const complete = full();
+    store.listRevisions[complete.recipe_uuid] = "rev-liste";
+    vi.mocked(recipeApi.get).mockClear();
+    expect((await store.loadCompleteEntry(complete))?.revision).toBe(
+      "rev-liste",
+    );
+    expect(recipeApi.get).not.toHaveBeenCalled();
+  });
+
+  it("12.4 Nacharbeit 1: vollständige Zeile ohne Revision lädt wie eine Listenzeile, vorgemerkte direkt", async () => {
+    // Vorher (Abnahme 12.4) kam sie mit `null` direkt zurück: Der Editor
+    // hätte ohne Basis gespeichert und ohne fremde Änderung gefragt
+    session("valid");
+    const store = useRecipeStore();
+    const complete = full();
+
+    vi.mocked(recipeApi.get).mockResolvedValueOnce({
+      ...detail(complete.recipe_uuid, "Voll", "USER-A", {
+        ingredients: [{ name: "Mehl" }],
+      }),
+      revision: "rev-api",
+    });
+    expect((await store.loadCompleteEntry(complete))?.revision).toBe("rev-api");
+
+    // Ohne API: Revision aus dem Detail-Cache
+    vi.mocked(recipeApi.get).mockRejectedValueOnce(new ApiError(503, ""));
+    vi.mocked(readRecipeDetailEntry).mockResolvedValueOnce({
+      recipe: full(),
+      revision: "rev-cache",
+    });
+    expect((await store.loadCompleteEntry(complete))?.revision).toBe(
+      "rev-cache",
+    );
+
+    // Vorgemerkt: Der Server hat sie nicht, direkt ohne Abruf
+    vi.mocked(recipeApi.get).mockClear();
+    store.pendingIds = [complete.recipe_uuid];
+    const local = await store.loadCompleteEntry(complete);
+    expect(local).toEqual({ recipe: complete, revision: null });
+    expect(recipeApi.get).not.toHaveBeenCalled();
   });
 });
 

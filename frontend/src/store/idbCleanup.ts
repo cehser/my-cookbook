@@ -8,7 +8,8 @@
  *   localStorage (`draft:<sub>:<uuid>` bzw. Altschlüssel `draft:<uuid>`)
  *   entfallen, wenn sie älter als `DRAFT_IMAGE_MIN_AGE_MS` sind oder keinen
  *   Zeitpunkt tragen (vor W.53): Ein anderer Tab kann die Fotos schon
- *   geschrieben haben, den Entwurf aber noch nicht.
+ *   geschrieben haben, den Entwurf aber noch nicht. Ebenso die **Basis** des
+ *   Entwurfs (`draftBase:<sub>:<uuid>`, 12.4).
  * - **Upload-Vormerkungen** (`imageUploads:<sub>:<uuid>`) des Nutzers nur nach
  *   einer Rezeptliste aus der API, in der Reihe der Upload-Läufe
  *   (`afterUploads`). Bleiben: Rezept in der Liste, zum Löschen vorgemerkt
@@ -44,6 +45,7 @@ import {
   readPendingCreates,
 } from "@/js/offlineCache";
 import { sameUser } from "@/auth/userId";
+import { deleteStoredBase, listDraftBases } from "@/js/draftBase";
 import { DRAFT_PREFIX } from "@/composables/useDraft";
 import { afterUploads } from "@/store/imageUploads";
 import { isForeign } from "@/store/pendingCreates";
@@ -71,6 +73,7 @@ export interface CleanupContext {
 
 export interface CleanupReport {
   draftImages: number;
+  draftBases: number;
   uploads: number;
   favorites: number;
   details: number;
@@ -90,8 +93,18 @@ function draftUuids(sub: string): Set<string> {
   return uuids;
 }
 
-async function cleanupDraftImages(sub: string, now: number): Promise<number> {
-  const stored = await listStoredImages("draft", sub);
+/**
+ * Einträge zu einem Entwurf (Fotos, Basis), deren Entwurf fehlt: gelöscht,
+ * wenn älter als `DRAFT_IMAGE_MIN_AGE_MS` oder ohne Zeitpunkt.
+ */
+async function cleanupWithoutDraft<
+  T extends { uuid: string; savedAt?: number },
+>(
+  stored: T[],
+  sub: string,
+  now: number,
+  remove: (info: T) => Promise<void>,
+): Promise<number> {
   const drafts = draftUuids(sub);
   let removed = 0;
   for (const info of stored) {
@@ -100,10 +113,21 @@ async function cleanupDraftImages(sub: string, now: number): Promise<number> {
     if (savedAt !== undefined && now - savedAt < DRAFT_IMAGE_MIN_AGE_MS) {
       continue;
     }
-    await deleteStoredImages(info);
+    await remove(info);
     removed++;
   }
   return removed;
+}
+
+async function cleanupDraftImages(sub: string, now: number): Promise<number> {
+  const stored = await listStoredImages("draft", sub);
+  return cleanupWithoutDraft(stored, sub, now, deleteStoredImages);
+}
+
+/** Basen (12.4, `draftBase:`) nach denselben Regeln wie die Entwurfsfotos. */
+async function cleanupDraftBases(sub: string, now: number): Promise<number> {
+  const stored = await listDraftBases(sub);
+  return cleanupWithoutDraft(stored, sub, now, deleteStoredBase);
 }
 
 /**
@@ -222,6 +246,7 @@ export async function cleanupIdb(
 ): Promise<CleanupReport> {
   const report: CleanupReport = {
     draftImages: 0,
+    draftBases: 0,
     uploads: 0,
     favorites: 0,
     details: 0,
@@ -236,6 +261,11 @@ export async function cleanupIdb(
       report.draftImages = await cleanupDraftImages(ctx.sub, now);
     } catch (e) {
       console.warn("[IdbCleanup] Entwurfsfotos nicht aufgeräumt", e);
+    }
+    try {
+      report.draftBases = await cleanupDraftBases(ctx.sub, now);
+    } catch (e) {
+      console.warn("[IdbCleanup] Entwurfsbasen nicht aufgeräumt", e);
     }
   }
   if (ctx.listFromApi) {

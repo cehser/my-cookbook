@@ -16,6 +16,7 @@ import { useToast } from "@/composables/useToast";
 import { useConfirm } from "@/composables/useConfirm";
 import { useEditLeave } from "@/composables/useEditLeave";
 import { useDraft, type DraftEntry } from "@/composables/useDraft";
+import { editorRecipe, useEditBase } from "@/composables/useEditBase";
 import { useEditImages } from "@/composables/useEditImages";
 import { useEditHistory } from "@/composables/useEditHistory";
 import { useNewRecipe } from "@/composables/useNewRecipe";
@@ -39,6 +40,9 @@ import {
   LOCAL_REJECTED_TEXT,
   saveFailedMessage,
 } from "@/js/appendFeedback";
+import { deepCopyJSON } from "@/js/deepCopy";
+import { ConflictError } from "@/api/client";
+import type { RecipeDetail } from "@/api/recipes";
 import type { Recipe } from "@/types/recipe";
 
 const props = defineProps<{ id: string }>();
@@ -54,6 +58,7 @@ const {
   current_recipe,
   isLoaded,
   loadFailed,
+  loadedRevision,
   do_recalc,
   selected,
   own_picture_src,
@@ -86,6 +91,16 @@ const isDirty = computed(
     !!loadedSnapshot.value &&
     currentJson.value !== loadedSnapshot.value,
 );
+// Basis (Revision) neben dem Rezept, bedingtes Speichern, Konflikt (12.4)
+const base = useEditBase({
+  uuid: idRef,
+  sub: userSub,
+  loadedSnapshot,
+  // Entwurf samt `draftBase:` auf die neue Basis bringen (Nacharbeit 1)
+  onBaseChanged: () => {
+    if (hasDraft.value) flushDraft();
+  },
+});
 // Fotos: Felder, Entwurf in der IndexedDB, Upload nach dem Speichern
 const images = useEditImages({
   uuid: idRef,
@@ -103,14 +118,22 @@ const showPreview = ref(false);
 
 // --- Entwurf ---
 const {
+  hasDraft,
   draftState,
   restoredFrom,
+  restoredBaseRevision,
   restoreDraft,
   discardDraft,
   peekDraft,
   putDraft,
   flushDraft,
-} = useDraft(idRef, current_recipe, hasChanges, { sub: userSub, isNew });
+} = useDraft(idRef, current_recipe, hasChanges, {
+  sub: userSub,
+  isNew,
+  baseRevision: () => (isNew.value ? null : base.baseRevision.value),
+  onWrite: base.onDraftWritten,
+  onDiscard: base.onDraftDiscarded,
+});
 
 // Banner bis zur ersten Änderung bzw. bis zum Schließen (Konzept 4.4)
 const bannerFor = ref<string | null>(null);
@@ -134,16 +157,22 @@ const { undo, redo, canUndo, canRedo, reset } = useEditHistory(
       // Regeln 1–2 vor dem Schnappschuss: Altrezepte gelten nicht als geändert
       if (normalize()) reset();
       // Neues Rezept: Ausgangsstand ist die Vorlage bzw. ein leeres Rezept
-      loadedSnapshot.value = JSON.stringify(
-        newMode.baseline() ?? current_recipe.value,
+      // (ohne Revision, das erste Speichern legt an); sonst die geladene
+      // Fassung mit ihrer Revision als Basis (12.4)
+      const baseline = newMode.baseline();
+      base.setLoaded(
+        baseline ? null : loadedRevision.value,
+        JSON.stringify(baseline ?? current_recipe.value),
       );
       // Nur die Listenzeile: kein Editor, also auch keinen Entwurf darüber
       if (loadFailed.value) return;
       // Entwurf übernehmen, nicht rückgängig zu machen (normalisiert schon
-      // parseDraft, damit er als unverändert gilt und seine Zeit behält)
+      // parseDraft, damit er als unverändert gilt und seine Zeit behält).
+      // Er speichert gegen seine Basis, nicht gegen die eben geladene
       if (restoreDraft()) {
         reset();
         bannerFor.value = JSON.stringify(current_recipe.value);
+        if (!isNew.value) base.restoreFromDraft(restoredBaseRevision.value);
       }
       void images.restore();
       if (isNew.value && !current_recipe.value?.recipe_name) focusTitle();
@@ -218,40 +247,99 @@ async function saveRecipe(): Promise<boolean> {
     toast("Unverändert.", "success");
     return true;
   }
-  recipe.lastUpdated = new Date().toISOString();
   const uuid = recipe.recipe_uuid;
   const changes = images.current();
   const settleLink = images.dropLinkedImage(recipe, changes);
   const json = JSON.stringify(recipe);
+  // Zeitstempel nur an der gesendeten Kopie: Aus dem lebenden Rezept
+  // schreibt der Entwurf, nach `failed` stünde dort sonst „jetzt“ (12.4)
+  const sending: Recipe = {
+    ...deepCopyJSON(recipe),
+    lastUpdated: new Date().toISOString(),
+  };
   saving.value = true;
+  const answer: SaveAnswer = {};
   try {
-    // Neues Rezept: anlegen (meldet selbst); sonst PUT
+    // Neues Rezept: anlegen (meldet selbst); sonst PUT gegen die Basis
     const status = await settleLink(
-      isNew.value ? newMode.create(recipe) : saveExisting(recipe),
+      isNew.value ? newMode.create(sending) : saveExisting(sending, answer),
     );
     if (!status) return false;
     await images.commit(uuid, changes, status);
     // Nur verwerfen, was gespeichert wurde (nicht spätere Eingaben)
     if (currentJson.value === json) discardDraft();
-    loadedSnapshot.value = json;
+    if (status === "local") loadedSnapshot.value = json;
+    // Gespeichert bzw. angelegt: Antwort-Revision wird Basis
+    else {
+      base.setLoaded(
+        answer.revision ?? store.listRevisions[uuid] ?? null,
+        json,
+      );
+    }
     return true;
   } finally {
     saving.value = false;
+    // Konflikt: Rückfrage erst nach dem Speichern (aus dem Verlassen-Sheet
+    // ist die Navigation dann abgebrochen, das Sheet übernimmt)
+    if (answer.conflict) {
+      void resolveConflict(answer.conflict, answer.unknownBase);
+    }
   }
 }
 
-/** PUT eines vorhandenen Rezepts mit Meldung; `null` bei `failed`. */
-async function saveExisting(recipe: Recipe) {
-  const result = await store.setRecipe(recipe);
+/** Ergebnis des PUT für `saveRecipe`: Revision bzw. Serverfassung bei 409. */
+interface SaveAnswer {
+  revision?: string | null;
+  conflict?: RecipeDetail;
+  /** Abweichung bei Basis ohne Revision (O17), kein 409 des Servers */
+  unknownBase?: boolean;
+}
+
+/**
+ * PUT eines vorhandenen Rezepts gegen die Basis, mit Meldung; `null` bei
+ * `failed`. Ein Konflikt kommt in `answer.conflict` zurück.
+ */
+async function saveExisting(recipe: Recipe, answer: SaveAnswer) {
+  const result = await base.save(recipe);
   if (result.status === "failed") {
-    toast(saveFailedMessage(result.error), "danger");
+    if (result.error instanceof ConflictError) {
+      answer.conflict = result.error.current;
+      answer.unknownBase = result.error.unknownBase;
+    } else toast(saveFailedMessage(result.error), "danger");
     return null;
   }
   // Fremd abgelehnt: bleibt nur hier, wird nicht übertragen
-  if (result.status === "saved") toast("Gespeichert.", "success");
-  else if (result.stillRejected) toast(LOCAL_REJECTED_TEXT, "warning");
+  if (result.status === "saved") {
+    answer.revision = result.detail?.revision ?? null;
+    toast("Gespeichert.", "success");
+  } else if (result.stillRejected) toast(LOCAL_REJECTED_TEXT, "warning");
   else toast(LOCAL_PENDING_TEXT, "warning");
   return result.status;
+}
+
+/**
+ * Konflikt beim Speichern (12.4, Minimal-Sheet): „Meine übernehmen“ setzt
+ * die Serverfassung als Basis und speichert erneut (überschreibt bewusst),
+ * „Meine verwerfen“ zeigt sie und verwirft Entwurf und Fotos, Abbrechen
+ * lässt Editor und Entwurf, wie sie sind (die Basis bleibt; erneutes
+ * Speichern fragt wieder). Gespeicherter Stand und Basis gehören danach
+ * zusammen, sonst gälte der Editor als geändert, wo er es nicht ist.
+ */
+async function resolveConflict(current: RecipeDetail, unknownBase = false) {
+  const name = current_recipe.value?.recipe_name || current.recipe_name;
+  const choice = await base.askConflict(name, { unknownBase });
+  if (!choice || current_recipe.value?.recipe_uuid !== current.id) return;
+  const theirs = editorRecipe(current);
+  base.setLoaded(current.revision, JSON.stringify(theirs));
+  if (choice === "mine") {
+    await saveRecipe();
+    return;
+  }
+  bannerFor.value = null;
+  current_recipe.value = theirs;
+  images.clear();
+  discardDraft();
+  toast("Änderungen verworfen, aktueller Stand geladen.", "info");
 }
 
 // „Bild nur verlinkt“ (E6): nur für Rezepte, die der Server schon hat
@@ -285,11 +373,18 @@ const imageOriginNote = computed(() =>
  * Bild auf dem Server übernommen: Bildfelder im Editor und im gespeicherten
  * Stand angleichen. Sonst gälte der Editor als geändert, und ein späteres
  * Speichern schickte die alte `imageurl` mit (der Server lüde sie erneut).
+ * `revision` (nur nach Erfolg, 12.4): Revision nach der Übernahme; sie wird
+ * Basis, sonst wäre das nächste Speichern ein Konflikt mit sich selbst. Nur
+ * wenn die Basis der geladene Stand war (kein älterer Entwurf darüber),
+ * sonst überginge sie fremde Änderungen dazwischen.
  */
-function onImageAdopted(adopted: Recipe) {
+function onImageAdopted(adopted: Recipe, revision?: string) {
   const recipe = current_recipe.value;
   if (!recipe || recipe.recipe_uuid !== adopted.recipe_uuid) return;
   const wasDirty = isDirty.value;
+  const onLoadedBase =
+    !!base.loadedRevision.value &&
+    base.baseRevision.value === base.loadedRevision.value;
   applyAdoptedImage(recipe, adopted);
   // Unverändert: Stand neu fassen (gleiche Schlüsselreihenfolge wie der Editor)
   if (!wasDirty) loadedSnapshot.value = JSON.stringify(recipe);
@@ -298,11 +393,16 @@ function onImageAdopted(adopted: Recipe) {
     applyAdoptedImage(saved, adopted);
     loadedSnapshot.value = JSON.stringify(saved);
   }
+  if (revision && onLoadedBase) {
+    base.setLoaded(revision, loadedSnapshot.value);
+  }
 }
 
 /** Editor auf den gespeicherten Stand; der Verlauf (↶) behält den Schritt. */
 function resetToSaved() {
   current_recipe.value = JSON.parse(loadedSnapshot.value) as Recipe;
+  // Basis wieder die des gespeicherten Stands (nicht die eines Entwurfs)
+  base.resetToLoaded();
   // Felder leeren löscht auch die Fotos im Entwurf
   images.clear();
 }
@@ -334,6 +434,7 @@ function discardFromBanner() {
   const entry: DraftEntry | null = peekDraft();
   const draftRecipe = current_recipe.value;
   const before = images.snapshot();
+  const baseBefore = base.state();
   bannerFor.value = null;
   resetToSaved();
   discardDraft();
@@ -342,6 +443,8 @@ function discardFromBanner() {
       label: "Rückgängig",
       onClick: () => {
         current_recipe.value = draftRecipe;
+        // Basis des Entwurfs zurück (vor `putDraft`: sichert sie mit)
+        base.applyState(baseBefore);
         if (entry) putDraft(entry);
         images.apply(before);
       },

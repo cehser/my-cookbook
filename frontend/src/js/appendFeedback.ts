@@ -4,7 +4,13 @@
  * einem gescheiterten Löschen oder Speichern.
  */
 
-import { ApiError, ApiTimeoutError, OfflineError } from "@/api/client";
+import {
+  ApiError,
+  ApiTimeoutError,
+  ConflictError,
+  OfflineError,
+  serverDetail,
+} from "@/api/client";
 import { IncompleteRecipeError } from "@/js/recipeMapping";
 import type { AppendResult } from "@/store/recipeStore";
 import {
@@ -14,6 +20,7 @@ import {
   NotSignedInError,
   type TransferReport,
 } from "@/store/pendingCreates";
+import { LostAnswerError } from "@/store/saveRecipe";
 import type { Recipe } from "@/types/recipe";
 import type { ConfirmOptions } from "@/composables/useConfirm";
 
@@ -26,20 +33,17 @@ export const LOCAL_PENDING_TEXT =
  * die 422 „Zutaten und Schritte würden geleert …“. Validierungsfehler haben
  * eine Liste als `detail` und ergeben `null`.
  */
-function serverReason(body: string): string | null {
-  try {
-    const parsed: unknown = JSON.parse(body);
-    if (parsed && typeof parsed === "object" && "detail" in parsed) {
-      const detail = (parsed as { detail: unknown }).detail;
-      if (typeof detail === "string" && detail.trim()) {
-        return detail.trim().replace(/\.+$/, "");
-      }
-    }
-  } catch {
-    // kein JSON
+function serverReason(body: unknown): string | null {
+  const detail = serverDetail(body);
+  if (typeof detail === "string" && detail.trim()) {
+    return detail.trim().replace(/\.+$/, "");
   }
   return null;
 }
+
+/** Grund bei `ConflictError` (Glossar 6.6: „inzwischen geändert“). */
+const CONFLICT_REASON =
+  "Es wurde inzwischen geändert, angezeigt ist jetzt der aktuelle Stand";
 
 /** Grund einer Ablehnung durch das Backend bzw. einer abgelaufenen Sitzung. */
 function rejectReason(error: unknown): string {
@@ -56,6 +60,9 @@ function rejectReason(error: unknown): string {
   if (error instanceof IncompleteRecipeError) {
     return "Rezept nicht vollständig geladen";
   }
+  if (error instanceof LostAnswerError) {
+    return "die Antwort des Servers ging wiederholt verloren, bitte erneut speichern";
+  }
   if (
     error instanceof OfflineError ||
     error instanceof ApiTimeoutError ||
@@ -64,6 +71,8 @@ function rejectReason(error: unknown): string {
     return "keine Verbindung zum Server";
   }
   if (!(error instanceof ApiError)) return "unbekannter Fehler";
+  // Bedingtes Speichern (12.4): Ein anderer hat inzwischen gespeichert
+  if (error instanceof ConflictError) return CONFLICT_REASON;
   if (error.status === 401) return "Bitte neu anmelden";
   if (error.status === 403) return "keine Berechtigung";
   if (error.status === 409) return "ID bereits vergeben";
@@ -114,6 +123,14 @@ export function saveFailedMessage(error: unknown): string {
     );
   }
   return `Rezept nicht gespeichert: ${rejectReason(error)}.`;
+}
+
+/**
+ * Toast-Variante zu `saveFailedMessage`: „inzwischen geändert“ ist kein
+ * Fehler, sondern ein Hinweis (`warning`), sonst `danger`.
+ */
+export function saveFailedVariant(error: unknown): "warning" | "danger" {
+  return error instanceof ConflictError ? "warning" : "danger";
 }
 
 /**

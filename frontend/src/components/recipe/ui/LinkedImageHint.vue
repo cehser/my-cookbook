@@ -17,7 +17,8 @@ import type { Recipe } from "@/types/recipe";
  * bleibt. Offline gesperrt.
  */
 const props = defineProps<{ recipeId: string }>();
-const emit = defineEmits<{ adopted: [recipe: Recipe] }>();
+// `revision` nur nach Erfolg: Revision nach der Übernahme (Basis im Editor, 12.4)
+const emit = defineEmits<{ adopted: [recipe: Recipe, revision?: string] }>();
 
 const store = useRecipeStore();
 const { toast } = useToast();
@@ -29,11 +30,14 @@ async function adopt() {
   if (busy.value || !online.value) return;
   busy.value = true;
   try {
-    const { recipe, conflict } = await store.adoptLinkedImage(props.recipeId);
+    const { recipe, conflict, revision } = await store.adoptLinkedImage(
+      props.recipeId,
+    );
     // 409: kein Fehler, nur der Grund vom Server als Hinweis
     if (conflict) toast(adoptImageFailedMessage(conflict), "info");
     else toast("Bild übernommen.", "success");
-    if (recipe) emit("adopted", recipe);
+    if (recipe && revision) emit("adopted", recipe, revision);
+    else if (recipe) emit("adopted", recipe);
   } catch (e) {
     toast(adoptImageFailedMessage(e), "danger");
   } finally {

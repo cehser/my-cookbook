@@ -23,7 +23,10 @@ vi.mock("@/api/admin", () => ({
     updateSettings: vi.fn(),
   },
 }));
-vi.mock("@/api/client", () => ({ ApiError }));
+vi.mock("@/api/client", async (orig) => ({
+  ...(await orig<typeof import("@/api/client")>()),
+  ApiError,
+}));
 vi.mock("@/composables/useToast", () => ({ useToast: () => ({ toast }) }));
 vi.mock("@/composables/useConfirm", () => ({
   useConfirm: () => ({ confirm }),
