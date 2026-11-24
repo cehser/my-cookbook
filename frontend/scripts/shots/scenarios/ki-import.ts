@@ -24,6 +24,30 @@ const aiResult = {
   },
 };
 
+/** URL-Import (W.65): Antwort wie das Backend sie für Chefkoch liefert (Bild aus JSON-LD). */
+const CHEFKOCH_URL =
+  "https://www.chefkoch.de/rezepte/4338851730109694/Lemon-Tree-Zitronenpasta-mit-Haehnchen.html";
+const urlResult = {
+  model: "gpt-6-luna",
+  image_source: "jsonld",
+  recipe: {
+    recipe_name: "Lemon Tree – Zitronenpasta mit Hähnchen",
+    source_url: CHEFKOCH_URL,
+    // Lädt der Browser beim Foto aus dem Netz (sonst leere Vorschau)
+    imageurl:
+      "https://img.chefkoch-cdn.de/rezepte/4338851730109694/bilder/1573289/crop-960x540/lemon-tree-zitronenpasta-mit-haehnchen.jpg",
+    ingredients: [
+      {
+        name: "Spaghetti",
+        amounts: [{ amount: 400, unit: "g" }],
+        section: "",
+      },
+    ],
+    steps: [{ step: "Nudeln kochen.", notes: [], section: "" }],
+    sections: [{ section: "" }],
+  },
+};
+
 export const scenarios: Scenario[] = [
   {
     name: "ki-import-text",
@@ -85,6 +109,25 @@ export const scenarios: Scenario[] = [
       { press: "Escape" },
       // Entwurf und Toast kommen zusammen; der Toast ist fix, kein Ziel fürs Scrollen
       { scrollTo: ".draft-chip" },
+    ],
+  },
+  {
+    name: "ki-import-url-bild",
+    description:
+      "KI-Import per URL (W.65): Editor mit Bild aus den Seitenangaben und Herkunftshinweis",
+    route: "/",
+    seed: { user, serverRecipes: [apfelkuchen] },
+    responses: {
+      "POST /ai/import": { status: 200, body: urlResult },
+    },
+    waitForText: "Alle Rezepte",
+    clicks: [
+      ...openImport,
+      "[role=dialog] [role=tab]:has-text('Text oder Link')",
+      { fill: "[role=dialog] textarea", text: CHEFKOCH_URL },
+      recognizeButton,
+      ".edit-image-origin",
+      { scrollTo: ".edit-image" },
     ],
   },
   {

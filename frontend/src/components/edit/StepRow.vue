@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId } from "vue";
 import { useTextareaAutosize } from "@vueuse/core";
+import RowExtra from "@/components/edit/RowExtra.vue";
 import RowMenu from "@/components/edit/RowMenu.vue";
 import { textList } from "@/js/textList";
 import type { Step } from "@/types/recipe";
@@ -8,7 +9,8 @@ import type { Step } from "@/types/recipe";
 /**
  * Schrittzeile (Konzept Editor 4.2, 5.3): Nummer je Abschnitt (R-13),
  * mitwachsendes Textfeld in 16 px, Zeilenumbruch erlaubt, ⋯-Menü wie bei
- * Zutaten ohne Verarbeitung. Die Notiz erscheint sofort mit Fokus (E-15).
+ * Zutaten ohne Verarbeitung. Die Notiz erscheint sofort mit Fokus (E-15),
+ * als beschriftete Zusatzzeile unter dem Textfeld (`RowExtra`, W.63).
  */
 const props = defineProps<{
   step: Step;
@@ -27,7 +29,7 @@ const emit = defineEmits<{
 }>();
 
 const id = useId();
-const notesRef = ref<HTMLTextAreaElement | null>(null);
+const notesRef = ref<InstanceType<typeof RowExtra> | null>(null);
 const { textarea } = useTextareaAutosize({
   input: computed(() => props.step.step),
 });
@@ -94,34 +96,19 @@ defineExpose({ focus });
       />
     </div>
 
-    <div v-if="hasNotes" class="step-extra row-extra">
-      <span class="row-extra-mark" aria-hidden="true">↳</span>
-      <label :for="`${id}-notes`" class="visually-hidden">Notiz</label>
-      <textarea
-        :id="`${id}-notes`"
-        ref="notesRef"
-        rows="1"
-        class="form-control"
-        placeholder="Notiz"
-        data-field="notes"
-        :value="notesText"
-        @input="
-          emit(
-            'update:notes',
-            ($event.target as HTMLTextAreaElement).value.split('\n'),
-          )
-        "
-      ></textarea>
-      <button
-        type="button"
-        class="row-extra-remove"
-        title="Notiz entfernen"
-        aria-label="Notiz entfernen"
-        @click="toggleNotes"
-      >
-        <i class="bi bi-x-lg" aria-hidden="true"></i>
-      </button>
-    </div>
+    <RowExtra
+      v-if="hasNotes"
+      ref="notesRef"
+      label="Notiz"
+      icon="bi-chat-left-text"
+      multiline
+      field="notes"
+      placeholder="z. B. Tipp oder Variante"
+      remove-label="Notiz entfernen"
+      :value="notesText"
+      @input="emit('update:notes', $event.split('\n'))"
+      @remove="toggleNotes"
+    />
   </div>
 </template>
 
@@ -145,13 +132,9 @@ defineExpose({ focus });
   color: var(--color-text-muted);
 }
 
-.step-text,
-.step-row .form-control {
+.step-text {
   min-height: var(--action-btn-size);
   font-size: var(--font-size-md);
-}
-
-.step-text {
   flex: 1;
   min-width: 0;
   resize: none;
@@ -159,9 +142,5 @@ defineExpose({ focus });
   line-height: 1.35;
   padding-top: 10px;
   padding-bottom: 10px;
-}
-
-.step-extra {
-  margin-left: 26px;
 }
 </style>

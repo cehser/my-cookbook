@@ -55,16 +55,18 @@ export type MockResponses = Record<string, MockResponse>;
 /**
  * Schritt vor dem Foto: CSS-Selektor = anklicken; `upload` = Dateifeld, das
  * je Eintrag in `images` ein erzeugtes Seitenbild (PNG mit dieser Überschrift)
- * bekommt, danach auf `waitFor` warten; `scrollTo` = Element in den Blick holen.
+ * bekommt, danach auf `waitFor` warten; `fill` = Text in ein Feld eintragen;
+ * `scrollTo` = Element in den Blick holen.
  */
 export type Step =
   | string
   /** Taste drücken, z. B. `Escape` (Sheet schließen) */
   | { press: string }
   | { upload: string; images: string[]; waitFor?: string }
+  | { fill: string; text: string }
   | { scrollTo: string };
 
-export type DeviceName = "iphone" | "desktop";
+export type DeviceName = "iphone" | "iphone-se" | "desktop";
 export type Theme = "hell" | "dunkel";
 
 export interface Scenario {

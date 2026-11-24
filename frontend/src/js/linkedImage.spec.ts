@@ -1,9 +1,25 @@
 import { describe, expect, it } from "vitest";
 import type { Recipe } from "@/types/recipe";
-import { dropLinkForSave } from "./linkedImage";
+import { dropLinkForSave, imageOriginText } from "./linkedImage";
 
 const LINK = "https://example.org/a.jpg";
 const linked = () => ({ recipe_uuid: "r1", imageurl: LINK }) as Recipe;
+
+describe("imageOriginText (W.65)", () => {
+  const PAGE = "https://www.chefkoch.de/rezepte/1/x.html";
+  it.each([
+    ["jsonld", PAGE, "Bild aus den Seitenangaben von chefkoch.de"],
+    [
+      "og",
+      "https://rezepte.example/a",
+      "Bild aus den Seitenangaben von rezepte.example",
+    ],
+    ["og", "kein link", "Bild aus den Seitenangaben"],
+    ["ai", PAGE, "Bild von der KI gefunden"],
+  ] as const)("%s, %s", (source, pageUrl, text) => {
+    expect(imageOriginText({ url: LINK, source, pageUrl })).toBe(text);
+  });
+});
 
 describe("dropLinkForSave (U.25)", () => {
   it("Foto geändert: Link sofort leer, nach Erfolg bleibt er leer", async () => {

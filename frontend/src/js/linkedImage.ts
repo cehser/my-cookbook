@@ -1,4 +1,29 @@
+import type { AIImageSource } from "@/api/ai";
 import type { Recipe } from "@/types/recipe";
+
+/**
+ * Herkunft des Bilds eines KI-Imports per URL (W.65): Link, Quelle und die
+ * importierte Seite. Gilt nur im Editor bis zum Speichern, nie im Rezept.
+ */
+export interface ImageOrigin {
+  url: string;
+  source: AIImageSource;
+  pageUrl: string;
+}
+
+/** Hinweis an der Vorschau, z. B. „Bild aus den Seitenangaben von chefkoch.de“. */
+export function imageOriginText(origin: ImageOrigin): string {
+  if (origin.source === "ai") return "Bild von der KI gefunden";
+  let host = "";
+  try {
+    host = new URL(origin.pageUrl).hostname.replace(/^www\./, "");
+  } catch {
+    // keine gültige URL: ohne Host
+  }
+  return host
+    ? `Bild aus den Seitenangaben von ${host}`
+    : "Bild aus den Seitenangaben";
+}
 
 /**
  * Bild nur verlinkt (E6, U.22): `imageurl` ist ein `http…`-Link (wie der

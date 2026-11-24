@@ -44,6 +44,7 @@ export function useRecipeImport({ onOpened }: RecipeImportOptions = {}) {
     const url = stageNewRecipe(handed.recipe, {
       sources: handed.sources,
       changed: true,
+      imageOrigin: handed.imageOrigin,
     });
     onOpened?.();
     await router.push(url);

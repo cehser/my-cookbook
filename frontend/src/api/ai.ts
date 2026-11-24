@@ -17,9 +17,14 @@ export const MAX_IMAGE_MB = 10;
 export const MAX_TOTAL_MB = 20;
 export const MAX_PAGES = 10;
 
+/** Herkunft des Bilds beim URL-Import (W.65): Seitenangaben oder KI. */
+export type AIImageSource = "jsonld" | "og" | "ai";
+
 export interface AIImportResponse {
   recipe: Partial<Recipe>;
   model: string;
+  /** Nur beim URL-Import mit Bild, sonst `null` (ältere Backends: fehlt). */
+  image_source?: AIImageSource | null;
 }
 
 /** Fehler mit fertiger, deutscher Meldung für den Nutzer. */

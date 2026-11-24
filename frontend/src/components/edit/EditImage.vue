@@ -12,12 +12,16 @@ import type { Recipe } from "@/types/recipe";
  * steht darunter „Bild nur verlinkt“ mit „Bild übernehmen“ (E6, U.22; sofort
  * auf dem Server, nicht erst beim Speichern), Sichtbarkeit entscheidet der
  * Aufrufer; ein gewähltes oder zum Entfernen markiertes Foto blendet ihn aus.
+ * `originNote` (W.65): Herkunft des Bilds eines KI-Imports per URL, unter den
+ * Knöpfen; ebenso ausgeblendet, sobald ein Foto gewählt oder entfernt ist.
  */
 const props = defineProps<{
   pictureSrc: string;
   recipeName: string;
   /** Rezept-ID, wenn das Bild nur verlinkt ist (sonst ohne Hinweis) */
   linkedRecipeId?: string;
+  /** Herkunft des Bilds, z. B. „Bild von der KI gefunden“ (leer: keine) */
+  originNote?: string;
 }>();
 const emit = defineEmits<{ adopted: [recipe: Recipe] }>();
 const file = defineModel<File | null>("file", { required: true });
@@ -104,6 +108,13 @@ function remove() {
         >
           {{ file ? "Auswahl aufheben" : "Entfernen" }}
         </button>
+        <p
+          v-if="originNote && previewSrc && !file && !deleteImage"
+          class="edit-image-note edit-image-origin"
+        >
+          <i class="bi bi-info-circle" aria-hidden="true"></i>
+          {{ originNote }}
+        </p>
         <p v-if="deleteImage" class="edit-image-note">
           Wird beim Speichern entfernt.
           <button

@@ -1,8 +1,10 @@
-"""Download einer Bild-URL (``imageurl``) und Übernahme als Foto.
+"""Download einer Bild-URL (``imageurl``) und Übernahme als Foto; dazu der Abruf
+einer Rezeptseite beim KI-Import einer URL (``fetch_page_html``, W.65).
 
 SSRF-Schutz (nur öffentliche Ziele, auch nach Weiterleitungen, Verbindung zur
-geprüften IP), Zeit- und Größenlimit, Klartext-Fehler. Die Ablage der Dateien
-liegt in ``services/images.py``.
+geprüften IP), Zeit- und Größenlimit, Klartext-Fehler. Bild und Seite teilen sich
+den Abruf (``_fetch``), nur Kopfzeilen, Grenzen und Prüfung der Antwort sind
+verschieden. Die Ablage der Dateien liegt in ``services/images.py``.
 """
 
 from __future__ import annotations
@@ -14,6 +16,8 @@ import logging
 import socket
 import uuid
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from email.message import Message
 from typing import Literal
 
 import httpx
@@ -44,6 +48,15 @@ DOWNLOAD_HEADERS = {
     # Unkomprimiert: Sonst entpackte httpx gzip, bevor das Größenlimit greifen kann
     "Accept-Encoding": "identity",
 }
+# Rezeptseite (W.65): eigenes, knapperes Zeitbudget (läuft parallel zum OpenAI-Aufruf)
+# und eigene Größengrenze; JSON-LD und og:image stehen meist weit vorne
+PAGE_TOTAL_TIMEOUT = 10.0
+PAGE_MAX_BYTES = 3 * 1024 * 1024
+PAGE_HEADERS = {
+    **DOWNLOAD_HEADERS,
+    "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5",
+}
+_HTML_TYPES = ("text/html", "application/xhtml+xml")
 # IPv6 mit IPv4 im letzten Viertel: NAT64 (RFC 6052) und IPv4-kompatibel (::a.b.c.d,
 # veraltet). Lokales NAT64-Präfix (RFC 8215) und Site-Local sind immer intern.
 _NAT64_WELL_KNOWN = ipaddress.IPv6Network("64:ff9b::/96")
@@ -60,6 +73,7 @@ ImageDownloadKind = Literal[
     "unreachable",
     "not_image",
     "too_large",
+    "not_html",
 ]
 # Klartext für 409 (``has_photo``): Das Foto gewinnt, die ``imageurl`` bleibt dort stehen
 HAS_PHOTO_DETAIL = "Rezept hat schon ein Foto."
@@ -68,11 +82,15 @@ LINK_CHANGED_DETAIL = "Bild-Link wurde inzwischen geändert."
 
 
 class ImageDownloadError(Exception):
-    """Bild-URL nicht übernommen; ``str(e)`` ist ein Klartext für den Client."""
+    """Bild-URL nicht übernommen; ``str(e)`` ist ein Klartext für den Client.
 
-    def __init__(self, kind: ImageDownloadKind, detail: str) -> None:
+    ``status``: HTTP-Status der Antwort, wenn sie scheiterte (für das Log).
+    """
+
+    def __init__(self, kind: ImageDownloadKind, detail: str, status: int | None = None) -> None:
         super().__init__(detail)
         self.kind = kind
+        self.status = status
 
 
 def _is_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
@@ -134,7 +152,9 @@ async def _public_addresses(url: httpx.URL) -> list[str]:
     return list(dict.fromkeys(str(ip) for ip in addresses))
 
 
-async def _get_pinned(client: httpx.AsyncClient, url: httpx.URL) -> httpx.Response:
+async def _get_pinned(
+    client: httpx.AsyncClient, url: httpx.URL, base_headers: dict[str, str] = DOWNLOAD_HEADERS
+) -> httpx.Response:
     """GET auf eine geprüfte IP; Host-Header und TLS (SNI, Zertifikat) nennen den Hostnamen.
 
     Die Adressen werden der Reihe nach versucht (wie ``socket.create_connection``): Ohne
@@ -142,7 +162,7 @@ async def _get_pinned(client: httpx.AsyncClient, url: httpx.URL) -> httpx.Respon
     """
     hostname = url.raw_host.decode("ascii")
     extensions = {"sni_hostname": hostname} if url.scheme == "https" else {}
-    headers = {**DOWNLOAD_HEADERS, "Host": url.netloc.decode("ascii")}
+    headers = {**base_headers, "Host": url.netloc.decode("ascii")}
     last_error: httpx.TransportError | None = None
     for ip in await _public_addresses(url):
         request = client.build_request(
@@ -164,44 +184,52 @@ async def _get_pinned(client: httpx.AsyncClient, url: httpx.URL) -> httpx.Respon
     raise last_error
 
 
-async def _read_limited(resp: httpx.Response) -> bytes:
-    too_large = ImageDownloadError(
-        "too_large", f"Bild ist zu groß (höchstens {settings.max_upload_size_mb} MB)"
-    )
+async def _read_limited(resp: httpx.Response, max_bytes: int, too_large_detail: str) -> bytes:
+    """Antwort lesen, höchstens ``max_bytes`` (per ``Content-Length`` und beim Lesen)."""
+    too_large = ImageDownloadError("too_large", too_large_detail)
     length = resp.headers.get("content-length")
-    if length and length.isdigit() and int(length) > MAX_BYTES:
+    if length and length.isdigit() and int(length) > max_bytes:
         raise too_large
     chunks: list[bytes] = []
     size = 0
     async for chunk in resp.aiter_bytes():
         size += len(chunk)
-        if size > MAX_BYTES:
+        if size > max_bytes:
             raise too_large
         chunks.append(chunk)
     return b"".join(chunks)
 
 
-async def fetch_image_bytes(url: str) -> bytes:
-    """Bild-URL laden: nur ``http(s)``, nur öffentliche Ziele (auch nach jeder Weiterleitung),
-    Zeitlimit und Größenlimit wie beim Upload. Fehler als ``ImageDownloadError``.
+async def _fetch[T](
+    url: str,
+    *,
+    headers: dict[str, str],
+    total_timeout: float,
+    read: Callable[[httpx.Response, httpx.URL], Awaitable[T]],
+) -> T:
+    """Gemeinsamer Abruf von Bild und Seite: nur ``http(s)``, nur öffentliche Ziele (auch
+    nach jeder Weiterleitung), Gesamtzeitlimit. ``read`` prüft und liest die endgültige
+    Antwort (mit ihrer URL). Fehler als ``ImageDownloadError``.
 
     Weiterleitungen verfolgt die Funktion selbst und prüft jedes Ziel; Proxys aus der
     Umgebung werden nicht benutzt (``trust_env=False``), sonst wäre die IP-Prüfung wirkungslos.
     """
     current = _checked_url(url)
     try:
-        async with asyncio.timeout(DOWNLOAD_TOTAL_TIMEOUT), _download_client() as client:
+        async with asyncio.timeout(total_timeout), _download_client() as client:
             for _ in range(MAX_REDIRECTS + 1):
-                resp = await _get_pinned(client, current)
+                resp = await _get_pinned(client, current, headers)
                 try:
                     if resp.is_redirect:
                         current = _checked_url(current, resp.headers.get("location", ""))
                         continue
                     if resp.status_code >= 400:
                         raise ImageDownloadError(
-                            "unreachable", f"Bild nicht erreichbar (HTTP {resp.status_code})"
+                            "unreachable",
+                            f"Bild nicht erreichbar (HTTP {resp.status_code})",
+                            status=resp.status_code,
                         )
-                    return await _read_limited(resp)
+                    return await read(resp, current)
                 finally:
                     await resp.aclose()
     except TimeoutError as e:
@@ -209,6 +237,58 @@ async def fetch_image_bytes(url: str) -> bytes:
     except httpx.HTTPError as e:
         raise ImageDownloadError("unreachable", "Bild nicht erreichbar") from e
     raise ImageDownloadError("unreachable", "Bild nicht erreichbar (zu viele Weiterleitungen)")
+
+
+async def fetch_image_bytes(url: str) -> bytes:
+    """Bild-URL laden (``_fetch``), Größenlimit wie beim Upload."""
+
+    async def _read(resp: httpx.Response, _url: httpx.URL) -> bytes:
+        detail = f"Bild ist zu groß (höchstens {settings.max_upload_size_mb} MB)"
+        return await _read_limited(resp, MAX_BYTES, detail)
+
+    return await _fetch(
+        url, headers=DOWNLOAD_HEADERS, total_timeout=DOWNLOAD_TOTAL_TIMEOUT, read=_read
+    )
+
+
+@dataclass(frozen=True)
+class FetchedPage:
+    """Abgerufene Seite; ``url`` ist die nach Weiterleitungen (Basis relativer Links)."""
+
+    html: str
+    url: str
+
+
+def _content_type(resp: httpx.Response) -> tuple[str, str]:
+    """MIME-Typ (klein) und Zeichensatz (Vorgabe UTF-8) aus ``Content-Type``."""
+    msg = Message()
+    msg["content-type"] = resp.headers.get("content-type", "")
+    charset = msg.get_param("charset")
+    return msg.get_content_type(), charset if isinstance(charset, str) else "utf-8"
+
+
+async def fetch_page_html(url: str) -> FetchedPage:
+    """Rezeptseite laden (``_fetch``, W.65): eigenes Zeitlimit (``PAGE_TOTAL_TIMEOUT``) und
+    eigene Größengrenze (``PAGE_MAX_BYTES``), nur ``text/html`` bzw. XHTML (sonst
+    ``not_html``). Der Inhalt ist nicht vertrauenswürdig, der Aufrufer parst ihn nur.
+
+    Die Klartexte der Fehler sprechen vom Bild (gemeinsamer Abruf); für die Seite zählen
+    nur ``kind`` und ``status`` (Log).
+    """
+
+    async def _read(resp: httpx.Response, final: httpx.URL) -> FetchedPage:
+        mime, charset = _content_type(resp)
+        # Ohne Content-Type gilt text/plain (``Message``-Vorgabe): kein Raten am Inhalt
+        if mime not in _HTML_TYPES:
+            raise ImageDownloadError("not_html", "Unter dem Link liegt keine Webseite")
+        raw = await _read_limited(resp, PAGE_MAX_BYTES, "Seite ist zu groß")
+        try:
+            html = raw.decode(charset, errors="replace")
+        except LookupError:  # unbekannter Zeichensatz aus der Kopfzeile
+            html = raw.decode("utf-8", errors="replace")
+        return FetchedPage(html=html, url=str(final))
+
+    return await _fetch(url, headers=PAGE_HEADERS, total_timeout=PAGE_TOTAL_TIMEOUT, read=_read)
 
 
 async def _has_photo(recipe_id: uuid.UUID, db: AsyncSession) -> bool:

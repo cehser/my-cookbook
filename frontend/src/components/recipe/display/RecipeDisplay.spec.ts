@@ -444,18 +444,36 @@ describe("RecipeDisplay: Rezeptinhalt (U.4)", () => {
     expect(w.find(".recipe-notes").exists()).toBe(false);
   });
 
-  const infoItems = (w: VueWrapper) =>
-    w.findAll(".info-line li").map((li) => li.text().replace(/\s+/g, " "));
+  /** Text je Eintrag ohne die Teile, die `drop` trifft */
+  const infoText = (w: VueWrapper, drop: string) =>
+    w.findAll(".info-line > li").map((li) => {
+      const el = li.element.cloneNode(true) as HTMLElement;
+      el.querySelectorAll(drop).forEach((n) => n.remove());
+      return el.textContent!.replace(/\s+/g, " ").replace(/ ,/g, ",").trim();
+    });
+  /** Was Screenreader lesen (ohne `aria-hidden`) */
+  const infoItems = (w: VueWrapper) => infoText(w, "[aria-hidden=true]");
+  /** Was zu sehen ist (ohne `visually-hidden`) */
+  const infoSeen = (w: VueWrapper) => infoText(w, ".visually-hidden");
 
-  it("Infozeile mit Gesamtzeit: nur diese, Einzelzeiten entfallen (U.21)", async () => {
+  it("Infozeile mit Gesamtzeit: Zeitgruppe mit einer Uhr, Trennpunkt (W.64)", async () => {
     const w = await render(
       lasagne({ prep_time: 45, bake_time: 60, total_time: 90 }),
       390,
     );
+    expect(infoSeen(w)).toEqual([
+      "1 Std. 30 Min. · Vorbereitung 45 Min. · Backen 1 Std.",
+      "6 Portionen",
+    ]);
+    // Screenreader: Bezeichnung der Gesamtzeit, Komma statt Punkt
     expect(infoItems(w)).toEqual([
-      "Gesamtzeit: 1 Std. 30 Min.",
+      "Gesamtzeit: 1 Std. 30 Min., Vorbereitung 45 Min., Backen 1 Std.",
       "Menge: 6 Portionen",
     ]);
+    expect(w.findAll(".info-line .bi-clock")).toHaveLength(1);
+    expect(
+      w.find(".info-times").element.firstElementChild!.className,
+    ).toContain("bi-clock");
     expect(w.find(".info-line").text()).not.toMatch(/Min\s+Min|Minuten Min/);
   });
 
@@ -463,12 +481,15 @@ describe("RecipeDisplay: Rezeptinhalt (U.4)", () => {
     const w = await render(
       lasagne({ prep_time: 20, cook_time: null, bake_time: 75 }),
     );
+    expect(infoSeen(w)).toEqual([
+      "Vorbereitung 20 Min. · Backen 1 Std. 15 Min.",
+      "6 Portionen",
+    ]);
     expect(infoItems(w)).toEqual([
-      "Vorbereitung 20 Min.",
-      "Backen 1 Std. 15 Min.",
+      "Vorbereitung 20 Min., Backen 1 Std. 15 Min.",
       "Menge: 6 Portionen",
     ]);
-    // Uhr nur einmal, vor der ersten Zeit
+    // Uhr nur einmal, vor der Zeitgruppe
     expect(w.findAll(".info-line .bi-clock")).toHaveLength(1);
 
     await w.setProps({
@@ -478,8 +499,8 @@ describe("RecipeDisplay: Rezeptinhalt (U.4)", () => {
       }),
     });
     expect(infoItems(w)).toEqual(["Backen 45 Min.", "Menge: 12 Stück"]);
+    expect(w.find(".info-sep").exists()).toBe(false);
   });
-
   it("Infozeile ganz ohne Zeiten: keine Uhr", async () => {
     const w = await render(lasagne({ difficulty: "easy" }));
     expect(infoItems(w)).toEqual([

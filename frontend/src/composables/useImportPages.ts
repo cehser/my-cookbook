@@ -22,6 +22,7 @@ import {
 } from "@/api/ai";
 import { ImageResizeError, resizeImage } from "@/js/imageResize";
 import { initRecipe } from "@/js/recipes";
+import type { ImageOrigin } from "@/js/linkedImage";
 import type { Recipe } from "@/types/recipe";
 
 export interface ImportPage {
@@ -45,6 +46,8 @@ export interface HandedOff {
   recipe: Recipe;
   /** Seiten des Foto-Wegs als Vorlage; leer beim Text-Weg */
   sources: Blob[];
+  /** Herkunft des Bilds (URL-Import, W.65); Hinweis im Editor bis zum Speichern */
+  imageOrigin: ImageOrigin | null;
 }
 
 const pages = ref<ImportPage[]>([]);
@@ -62,6 +65,8 @@ const recognizing = ref(false);
 const result = ref<Recipe | null>(null);
 const resultFrom = ref<ImportSource | null>(null);
 const rawJson = ref<string | null>(null);
+/** Herkunft des Bilds im Ergebnis (URL-Import, W.65); für den Hinweis im Editor. */
+const imageOrigin = ref<ImageOrigin | null>(null);
 const error = ref<string | null>(null);
 /** KI-Import-Dialog offen (Sheet in `HomeView`; beim Verlassen der Seite zu). */
 const dialogOpen = ref(false);
@@ -108,6 +113,7 @@ export function useImportPages() {
     result.value = null;
     resultFrom.value = null;
     rawJson.value = null;
+    imageOrigin.value = null;
     notices.value = [];
   };
 
@@ -173,7 +179,7 @@ export function useImportPages() {
     if (!recipe || !from) return null;
     // Nur der Foto-Weg hat eine Vorlage
     const sources = from === "images" ? pages.value.map((p) => p.blob) : [];
-    return { recipe, sources };
+    return { recipe, sources, imageOrigin: imageOrigin.value };
   };
 
   /**
@@ -198,12 +204,22 @@ export function useImportPages() {
     result.value = null;
     resultFrom.value = null;
     rawJson.value = null;
+    imageOrigin.value = null;
     try {
       const data = await call(own.signal);
       if (controller !== own) return;
       rawJson.value = JSON.stringify(data.recipe, null, 2);
-      result.value = initRecipe(data.recipe);
+      const recipe = initRecipe(data.recipe);
+      result.value = recipe;
       resultFrom.value = from;
+      // Nur der URL-Import liefert eine Herkunft; die Seite ist der Text
+      if (data.image_source && recipe.imageurl) {
+        imageOrigin.value = {
+          url: recipe.imageurl,
+          source: data.image_source,
+          pageUrl: text.trim(),
+        };
+      }
       if (!dialogOpen.value) background.value = { ok: true, from };
     } catch (err: unknown) {
       if (controller !== own) return;
@@ -253,6 +269,7 @@ export function useImportPages() {
     result,
     resultFrom,
     rawJson,
+    imageOrigin,
     error,
     dialogOpen,
     background,

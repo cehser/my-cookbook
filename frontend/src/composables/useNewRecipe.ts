@@ -30,6 +30,7 @@ import { deepCopyJSON } from "@/js/deepCopy";
 import { deleteDraftImages, writeDraftImages } from "@/js/draftImages";
 import { storeDraft } from "@/composables/useDraft";
 import { notifyDraftsChanged } from "@/composables/useDraftIndex";
+import type { ImageOrigin } from "@/js/linkedImage";
 import {
   LOCAL_PENDING_TEXT,
   appendFailedMessage,
@@ -49,6 +50,8 @@ export interface StagedRecipe {
    * Duplikat) gilt die Vorlage als Ausgangsstand, nur Öffnen verlässt still.
    */
   changed: boolean;
+  /** Herkunft des Bilds (KI-Import per URL, W.65); nur für den Hinweis */
+  imageOrigin: ImageOrigin | null;
 }
 
 const staged = new Map<string, StagedRecipe>();
@@ -83,7 +86,12 @@ export function stageNewRecipe(
   {
     sources = [],
     changed = false,
-  }: { sources?: Blob[]; changed?: boolean } = {},
+    imageOrigin = null,
+  }: {
+    sources?: Blob[];
+    changed?: boolean;
+    imageOrigin?: ImageOrigin | null;
+  } = {},
 ): string {
   const copy = deepCopyJSON(recipe);
   copy.recipe_uuid ||= generateUUID();
@@ -91,6 +99,7 @@ export function stageNewRecipe(
     recipe: copy,
     sources: [...sources],
     changed,
+    imageOrigin,
   });
   return newRecipeUrl(copy.recipe_uuid, copy.recipe_name);
 }
@@ -182,6 +191,7 @@ export function useNewRecipe({
 
   const isNew = ref(route.query?.[NEW_QUERY] !== undefined && !listed());
   let initialSources: Blob[] = [];
+  let initialImageOrigin: ImageOrigin | null = null;
   let base: Recipe | null = null;
   let creating = false;
   if (isNew.value) {
@@ -189,6 +199,7 @@ export function useNewRecipe({
     const recipe = seed ? seed.recipe : blankRecipe(id);
     recipe.recipe_uuid = id;
     initialSources = seed?.sources ?? [];
+    initialImageOrigin = seed?.imageOrigin ?? null;
     base = seed?.changed ? blankRecipe(id) : deepCopyJSON(recipe);
     base.lastUpdated = recipe.lastUpdated;
     normalizeForEditor(base);
@@ -237,6 +248,8 @@ export function useNewRecipe({
   return {
     isNew,
     initialSources,
+    /** Herkunft des Bilds der Vorlage (W.65), sonst `null` */
+    initialImageOrigin,
     /**
      * Ausgangsstand für „geändert“ (normalisiert): die Vorlage bzw. bei
      * `changed` ein leeres Rezept. `null` außerhalb des Modus, auch nach dem

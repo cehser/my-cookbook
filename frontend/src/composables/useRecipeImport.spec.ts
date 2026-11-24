@@ -88,6 +88,19 @@ describe("useRecipeImport (7.1: direkt in den Editor)", () => {
     expect(openedEditor("lokal-1")?.sources).toEqual([]);
   });
 
+  it("Herkunft des Bilds geht mit in den Editor und ist danach geleert (W.65)", async () => {
+    recognized("text");
+    const origin = {
+      url: "https://bilder.example/a.jpg",
+      source: "jsonld" as const,
+      pageUrl: "https://rezepte.example/a",
+    };
+    useImportPages().imageOrigin.value = origin;
+    await useRecipeImport().openInEditor();
+    expect(openedEditor("lokal-1")?.imageOrigin).toEqual(origin);
+    expect(useImportPages().imageOrigin.value).toBeNull();
+  });
+
   it("ohne Ergebnis: nichts", async () => {
     expect(await useRecipeImport({ onOpened }).openInEditor()).toBe(false);
     expect(push).not.toHaveBeenCalled();

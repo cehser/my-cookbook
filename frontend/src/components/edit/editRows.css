@@ -13,43 +13,21 @@
   border-radius: 4px;
 }
 
-/* Zusatzzeile (Notiz, Verarbeitung) mit ✕ */
-.row-extra {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-1);
-  margin-top: var(--space-1);
+/* Zusatzzeilen (`RowExtra`, W.63): Schritt bündig unter dem Textfeld
+   (Nummer 20 + Abstand 6), Zutat ab der Mengenspalte; ab 768 px kommt
+   der Griff (20 + 6) davor. Das ✕ steht in der Spalte des ⋯. */
+.step-row .row-extra {
+  margin-left: 26px;
 }
 
-.row-extra-mark {
-  color: var(--color-text-muted);
-  line-height: var(--action-btn-size);
-  padding-left: var(--space-2);
-}
+@media (min-width: 768px) {
+  .step-row .row-extra {
+    margin-left: 52px;
+  }
 
-.row-extra .form-control {
-  flex: 1;
-  min-width: 0;
-  resize: none;
-  line-height: 1.35;
-  padding-top: 10px;
-  padding-bottom: 10px;
-  color: var(--color-text-muted);
-}
-
-.row-extra-remove {
-  width: var(--action-btn-size);
-  height: var(--action-btn-size);
-  flex-shrink: 0;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--color-text-muted);
-}
-
-.row-extra-remove:hover {
-  color: var(--color-danger);
-  background: var(--color-divider);
+  .ingredient-row .row-extra {
+    margin-left: 26px;
+  }
 }
 
 /* Griffe nur im breiten Layout (D6); am iPhone ⋯ → Nach oben/unten */
