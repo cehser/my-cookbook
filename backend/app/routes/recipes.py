@@ -87,6 +87,10 @@ async def _auto_download_imageurl(
     except ImageDownloadError as e:
         log.warning("Bild-Link von Rezept %s nicht übernommen: %s", recipe.id, e)
         return
+    except Exception:
+        # Letzter Rückfall: Speichern scheitert nie am Bild, der Link bleibt
+        log.exception("Bild-Link von Rezept %s nicht übernommen (unerwartet)", recipe.id)
+        return
     # cloud_images (Altbestand) entfällt mit dem gespeicherten Bild
     data = dict(recipe.data or {})
     data.pop("cloud_images", None)

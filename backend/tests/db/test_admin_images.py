@@ -18,6 +18,9 @@ from app.services import images as image_service
 
 pytestmark = pytest.mark.anyio
 
+# Echter Download (die Fixture `uploads` ersetzt ihn)
+_REAL_FETCH = image_download.fetch_image_bytes
+
 
 async def _no_download(*_args, **_kwargs):
     # Download scheitert: Die URL bleibt im Rezept (wie bei toten Links)
@@ -199,3 +202,77 @@ async def test_save_and_migration_use_shared_download(
     assert created.status_code == 201
     assert created.json()["data"]["imageurl"] is None
     assert created.json()["first_image_id"]
+
+
+def _redirect_to(monkeypatch: pytest.MonkeyPatch, location: str) -> None:
+    """Echter Download-Pfad ohne Netz: jeder Abruf antwortet 302 auf ``location``."""
+
+    async def _resolve(_host: str, _port: int) -> list[str]:
+        return ["93.184.215.14"]
+
+    transport = httpx.MockTransport(lambda _r: httpx.Response(302, headers={"location": location}))
+    monkeypatch.setattr(image_download, "fetch_image_bytes", _REAL_FETCH)
+    monkeypatch.setattr(image_download, "_resolve", _resolve)
+    monkeypatch.setattr(
+        image_download,
+        "_download_client",
+        lambda: httpx.AsyncClient(transport=transport, follow_redirects=False),
+    )
+
+
+async def test_adopt_invalid_redirect_422(
+    db_client: httpx.AsyncClient, as_db_user, uploads: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await as_db_user("editor")
+    recipe_id = await _create(db_client, "Kaputte Weiterleitung", "https://example.org/a.jpg")
+    _redirect_to(monkeypatch, "http://[::1")
+
+    r = await db_client.post(f"/api/v1/recipes/{recipe_id}/image-from-url")
+
+    assert r.status_code == 422
+    assert r.json()["detail"] == "Bild-Link leitet auf eine ungültige Adresse weiter"
+    detail = (await db_client.get(f"/api/v1/recipes/{recipe_id}")).json()
+    assert detail["data"]["imageurl"] == "https://example.org/a.jpg"
+
+
+async def test_save_with_invalid_redirect_keeps_link(
+    db_client: httpx.AsyncClient, as_db_user, uploads: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await as_db_user("editor")
+    _redirect_to(monkeypatch, "//[zz]/x")
+    r = await db_client.post(
+        "/api/v1/recipes",
+        json={"recipe_name": "Weiterleitung", "data": {"imageurl": "https://example.org/w.jpg"}},
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["data"]["imageurl"] == "https://example.org/w.jpg"
+
+
+async def test_unexpected_error_never_breaks_save_or_migration(
+    db_client: httpx.AsyncClient, as_db_user, uploads: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Letzter Rückfall: Speichern und Sammellauf scheitern nie an einem einzelnen Bild
+    await as_db_user("admin")
+    broken = await _create(db_client, "Bricht", "https://example.org/bricht.jpg")
+    fine = await _create(db_client, "Geht", "https://example.org/geht.jpg")
+
+    async def _fetch(url: str) -> bytes:
+        if "bricht" in url:
+            raise RuntimeError("unerwartet")
+        return _png()
+
+    monkeypatch.setattr(image_download, "fetch_image_bytes", _fetch)
+
+    saved = await db_client.put(
+        f"/api/v1/recipes/{broken}",
+        json={"data": {"imageurl": "https://example.org/bricht.jpg"}},
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["data"]["imageurl"] == "https://example.org/bricht.jpg"
+
+    r = await db_client.post("/api/v1/admin/migrate-images")
+    assert r.status_code == 200, r.text
+    assert r.json()["failed"] >= 1 and r.json()["migrated"] >= 1
+    assert (await db_client.get(f"/api/v1/recipes/{fine}")).json()["data"]["imageurl"] is None
+    kept = (await db_client.get(f"/api/v1/recipes/{broken}")).json()["data"]["imageurl"]
+    assert kept == "https://example.org/bricht.jpg"

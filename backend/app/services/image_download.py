@@ -16,7 +16,6 @@ import uuid
 from typing import Literal
 
 import httpx
-from PIL import Image as PILImage
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -34,7 +33,15 @@ MAX_REDIRECTS = 5
 DOWNLOAD_HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; my-cookbook/1.0; +https://github.com/cehser/my-cookbook)",
     "Accept": "image/webp,image/png,image/jpeg,image/gif;q=0.9,*/*;q=0.5",
+    # Unkomprimiert: Sonst entpackte httpx gzip, bevor das Größenlimit greifen kann
+    "Accept-Encoding": "identity",
 }
+# IPv6 mit IPv4 im letzten Viertel: NAT64 (RFC 6052) und IPv4-kompatibel (::a.b.c.d,
+# veraltet). Lokales NAT64-Präfix (RFC 8215) und Site-Local sind immer intern.
+_NAT64_WELL_KNOWN = ipaddress.IPv6Network("64:ff9b::/96")
+_IPV4_COMPATIBLE = ipaddress.IPv6Network("::/96")
+_NAT64_LOCAL = ipaddress.IPv6Network("64:ff9b:1::/48")
+_SITE_LOCAL = ipaddress.IPv6Network("fec0::/10")
 
 ImageDownloadKind = Literal["no_url", "not_allowed", "unreachable", "not_image", "too_large"]
 
@@ -48,17 +55,30 @@ class ImageDownloadError(Exception):
 
 
 def _is_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    """Nur global routbare Unicast-Adressen (kein privates, Loopback-, Link-Local-Netz)."""
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped
+    """Nur global routbare Unicast-Adressen (kein privates, Loopback-, Link-Local-Netz).
+
+    IPv6 mit eingebetteter IPv4 (mapped, NAT64, IPv4-kompatibel, 6to4) zählt nach dieser
+    IPv4; Site-Local und das lokale NAT64-Präfix sind intern.
+    """
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip in _SITE_LOCAL or ip in _NAT64_LOCAL:
+            return False
+        embedded = ip.ipv4_mapped or ip.sixtofour
+        if embedded is None and (ip in _NAT64_WELL_KNOWN or ip in _IPV4_COMPATIBLE):
+            embedded = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+        if embedded is not None:
+            return _is_public_ip(embedded)
     return ip.is_global and not ip.is_multicast
 
 
-def _checked_url(url: str) -> httpx.URL:
-    """URL parsen; nur ``http``/``https`` mit Host."""
+def _checked_url(url: str | httpx.URL, location: str | None = None) -> httpx.URL:
+    """URL parsen (mit ``location``: relativ dazu auflösen, Weiterleitung); nur
+    ``http``/``https`` mit Host. Ungültiges (auch ``httpx.InvalidURL``) → ``not_allowed``."""
     try:
         parsed = httpx.URL(url)
-    except (httpx.InvalidURL, TypeError) as e:
+        if location is not None:
+            parsed = parsed.join(location)
+    except (httpx.InvalidURL, TypeError, ValueError) as e:
         raise ImageDownloadError("not_allowed", "Bild-Link ist keine gültige Adresse") from e
     if parsed.scheme not in ("http", "https") or not parsed.host:
         raise ImageDownloadError("not_allowed", "Bild-Link muss mit http:// oder https:// beginnen")
@@ -76,10 +96,11 @@ def _download_client() -> httpx.AsyncClient:
     return httpx.AsyncClient(timeout=DOWNLOAD_TIMEOUT, follow_redirects=False, trust_env=False)
 
 
-async def _public_address(url: httpx.URL) -> str:
-    """Host auflösen; alle Adressen müssen öffentlich sein. Liefert die zu verbindende IP.
+async def _public_addresses(url: httpx.URL) -> list[str]:
+    """Host auflösen; alle Adressen müssen öffentlich sein. Liefert sie in der Reihenfolge
+    von ``getaddrinfo``, ohne Dubletten.
 
-    Verbunden wird genau mit dieser IP (kein zweites Auflösen, DNS-Rebinding).
+    Verbunden wird nur mit diesen IPs (kein zweites Auflösen, DNS-Rebinding).
     """
     host = url.raw_host.decode("ascii")
     port = url.port or (443 if url.scheme == "https" else 80)
@@ -89,21 +110,37 @@ async def _public_address(url: httpx.URL) -> str:
         raise ImageDownloadError("unreachable", "Bild nicht erreichbar (Server unbekannt)") from e
     if not addresses or not all(_is_public_ip(ip) for ip in addresses):
         raise ImageDownloadError("not_allowed", "Bild-Link zeigt auf eine interne Adresse")
-    return str(addresses[0])
+    return list(dict.fromkeys(str(ip) for ip in addresses))
 
 
 async def _get_pinned(client: httpx.AsyncClient, url: httpx.URL) -> httpx.Response:
-    """GET auf die geprüfte IP; Host-Header und TLS (SNI, Zertifikat) nennen den Hostnamen."""
-    ip = await _public_address(url)
+    """GET auf eine geprüfte IP; Host-Header und TLS (SNI, Zertifikat) nennen den Hostnamen.
+
+    Die Adressen werden der Reihe nach versucht (wie ``socket.create_connection``): Ohne
+    IPv6 im Container scheitert die erste (AAAA), die nächste (IPv4) kann gelingen.
+    """
     hostname = url.raw_host.decode("ascii")
     extensions = {"sni_hostname": hostname} if url.scheme == "https" else {}
-    request = client.build_request(
-        "GET",
-        url.copy_with(host=ip),
-        headers={**DOWNLOAD_HEADERS, "Host": url.netloc.decode("ascii")},
-        extensions=extensions,
-    )
-    return await client.send(request, stream=True)
+    headers = {**DOWNLOAD_HEADERS, "Host": url.netloc.decode("ascii")}
+    last_error: httpx.TransportError | None = None
+    for ip in await _public_addresses(url):
+        request = client.build_request(
+            "GET", url.copy_with(host=ip), headers=headers, extensions=extensions
+        )
+        try:
+            return await client.send(request, stream=True)
+        except (httpx.ConnectError, httpx.ConnectTimeout) as e:
+            last_error = e
+        except httpx.RemoteProtocolError as e:
+            # httpx baut auch ohne follow_redirects das nächste Ziel und meldet eine
+            # ungültige Location so (Text aus httpx._client._redirect_url, httpx 0.28)
+            if str(e).startswith("Invalid URL in location header"):
+                raise ImageDownloadError(
+                    "not_allowed", "Bild-Link leitet auf eine ungültige Adresse weiter"
+                ) from e
+            raise
+    assert last_error is not None  # _public_addresses liefert nie eine leere Liste
+    raise last_error
 
 
 async def _read_limited(resp: httpx.Response) -> bytes:
@@ -137,8 +174,7 @@ async def fetch_image_bytes(url: str) -> bytes:
                 resp = await _get_pinned(client, current)
                 try:
                     if resp.is_redirect:
-                        location = resp.headers.get("location", "")
-                        current = _checked_url(str(current.join(location)))
+                        current = _checked_url(current, resp.headers.get("location", ""))
                         continue
                     if resp.status_code >= 400:
                         raise ImageDownloadError(
@@ -168,7 +204,11 @@ async def download_and_store_image(
     content = await fetch_image_bytes(url)
     try:
         stored = store_image_stream(recipe_id, uuid.uuid4(), io.BytesIO(content))
-    except (ValueError, OSError, PILImage.DecompressionBombError) as e:
+    except MemoryError:
+        raise
+    except Exception as e:
+        # Pillow wirft je nach Format vieles (OSError, ValueError, EOFError, SyntaxError,
+        # struct.error, DecompressionBombError …): alles heißt hier „kein brauchbares Bild“
         raise ImageDownloadError("not_image", "Unter dem Bild-Link liegt kein Bild") from e
 
     db_image = RecipeImage(

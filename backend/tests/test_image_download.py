@@ -6,6 +6,8 @@ Ohne Netz: Namensauflösung (``_resolve``) und HTTP (``_download_client`` mit
 
 import io
 import ipaddress
+import struct
+import uuid
 from collections.abc import Callable
 
 import httpx
@@ -13,6 +15,7 @@ import pytest
 from PIL import Image
 
 from app.services import image_download
+from app.services import images as image_service
 from app.services.image_download import ImageDownloadError, fetch_image_bytes
 
 pytestmark = pytest.mark.anyio
@@ -82,6 +85,8 @@ async def test_downloads_from_pinned_ip_with_hostname(resolve, serve) -> None:
     assert request.headers["host"] == "bilder.example"
     assert request.extensions["sni_hostname"] == "bilder.example"
     assert "python-httpx" not in request.headers["user-agent"]
+    # Unkomprimiert, damit gzip das Größenlimit nicht vor der Prüfung aufbläht
+    assert request.headers["accept-encoding"] == "identity"
 
 
 async def test_ipv6_target_and_plain_http(resolve, serve) -> None:
@@ -121,6 +126,16 @@ async def test_only_http_urls(resolve, serve, url: str) -> None:
         "fc00::1",
         "::ffff:127.0.0.1",
         "::ffff:192.168.0.1",
+        # NAT64 mit eingebetteter interner IPv4, lokales NAT64-Präfix
+        "64:ff9b::7f00:1",
+        "64:ff9b::a9fe:a9fe",
+        "64:ff9b:1::5db8:d70e",
+        # IPv4-kompatibel (::a.b.c.d), 6to4 auf interne IPv4, Site-Local
+        "::7f00:1",
+        "::a00:5",
+        "2002:7f00:1::1",
+        "2002:c0a8:1::1",
+        "fec0::1",
     ],
 )
 async def test_private_targets_rejected(resolve, serve, address: str) -> None:
@@ -250,3 +265,84 @@ async def test_too_large_while_streaming(resolve, serve, monkeypatch) -> None:
     with pytest.raises(ImageDownloadError) as exc:
         await fetch_image_bytes("https://bilder.example/a.jpg")
     assert exc.value.kind == "too_large"
+
+
+async def test_nat64_with_public_ipv4_allowed(resolve, serve) -> None:
+    # NAT64 (64:ff9b::/96) auf eine öffentliche IPv4 bleibt erlaubt (IPv6-only-Netze)
+    resolve["nat64.example"] = ["64:ff9b::5db8:d70e"]
+    seen = serve(lambda _r: httpx.Response(200, content=b"x"))
+    assert await fetch_image_bytes("https://nat64.example/a.jpg") == b"x"
+    assert seen[0].url.host == "64:ff9b::5db8:d70e"
+
+
+@pytest.mark.parametrize("location", ["http://[::1", "//[zz]/x", "https://[::1"])
+async def test_invalid_redirect_location_not_allowed(resolve, serve, location: str) -> None:
+    serve(lambda _r: httpx.Response(302, headers={"location": location}))
+    with pytest.raises(ImageDownloadError) as exc:
+        await fetch_image_bytes("https://bilder.example/a.jpg")
+    assert exc.value.kind == "not_allowed"
+
+
+async def test_falls_back_to_next_address(resolve, serve) -> None:
+    # Container ohne IPv6: AAAA zuerst, Verbindung scheitert, IPv4 gelingt
+    resolve["dual.example"] = ["2606:2800:21f:cb07::1", PUBLIC_IP]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if ":" in request.url.host:
+            raise httpx.ConnectError("Network is unreachable", request=request)
+        return httpx.Response(200, content=b"v4")
+
+    seen = serve(handler)
+    assert await fetch_image_bytes("https://dual.example/a.jpg") == b"v4"
+    assert [r.url.host for r in seen] == ["2606:2800:21f:cb07::1", PUBLIC_IP]
+    assert all(r.headers["host"] == "dual.example" for r in seen)
+
+
+async def test_all_addresses_fail(resolve, serve) -> None:
+    resolve["dual.example"] = ["2606:2800:21f:cb07::1", PUBLIC_IP]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectTimeout("timeout", request=request)
+
+    seen = serve(handler)
+    with pytest.raises(ImageDownloadError) as exc:
+        await fetch_image_bytes("https://dual.example/a.jpg")
+    assert exc.value.kind == "unreachable"
+    assert len(seen) == 2
+
+
+@pytest.mark.parametrize("error", [EOFError(), SyntaxError("broken PNG"), struct.error("x")])
+async def test_any_pillow_error_is_not_image(
+    resolve, serve, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    serve(lambda _r: httpx.Response(200, content=b"\x89PNG kaputt"))
+
+    def _broken(*_args, **_kwargs):
+        raise error
+
+    monkeypatch.setattr(image_download, "store_image_stream", _broken)
+    with pytest.raises(ImageDownloadError) as exc:
+        await image_download.download_and_store_image(
+            "https://bilder.example/a.png",
+            uuid.uuid4(),
+            db=None,  # type: ignore[arg-type]
+        )
+    assert exc.value.kind == "not_image"
+
+
+async def test_truncated_gif_is_not_image(
+    resolve, serve, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    # Echter Pillow-Fehler jenseits von OSError/ValueError: abgeschnittenes GIF
+    monkeypatch.setattr(image_service, "UPLOAD_DIR", tmp_path)
+    buf = io.BytesIO()
+    Image.new("RGB", (30, 20), (200, 80, 40)).save(buf, "GIF")
+    serve(lambda _r: httpx.Response(200, content=buf.getvalue()[:20]))
+    with pytest.raises(ImageDownloadError) as exc:
+        await image_download.download_and_store_image(
+            "https://bilder.example/a.gif",
+            uuid.uuid4(),
+            db=None,  # type: ignore[arg-type]
+        )
+    assert exc.value.kind == "not_image"
+    assert not [p for p in tmp_path.rglob("*") if p.is_file()]

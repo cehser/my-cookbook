@@ -78,6 +78,10 @@ async def migrate_image_urls(
         except image_download.ImageDownloadError as e:
             log.warning("Bild-Link von Rezept %s nicht übernommen: %s", recipe.id, e)
             failed += 1
+        except Exception:
+            # Letzter Rückfall: ein einzelnes Rezept bricht den Sammellauf nie ab
+            log.exception("Bild-Link von Rezept %s nicht übernommen (unerwartet)", recipe.id)
+            failed += 1
         else:
             migrated += 1
 
