@@ -1,6 +1,6 @@
 # Auftrag W.67: Feinschliff Anzeige (Trennpunkt, Toast-Position, KI-Bildhinweis)
 
-> Erstellt 2026-11-24 vom Master · Roadmap: `ROADMAP.md` Punkte W.67, W.68, W.69 · Basis: `main@de2361d` · Aufwand: S · Modell: Opus · Start: auto · Exklusiv: nein
+> Erstellt 2026-11-24 vom Master · Roadmap: `ROADMAP.md` Punkte W.67, W.68, W.69, W.70 · Basis: `main@de2361d` · Aufwand: S · Modell: Opus · Start: auto · Exklusiv: nein
 
 ## Ziel
 Drei kleine Darstellungsfehler aus den Berichten W.63, W.65 und W.66 werden behoben:
@@ -53,6 +53,9 @@ Drei kleine Darstellungsfehler aus den Berichten W.63, W.65 und W.66 werden beho
    - W.69: Text-Import mit Link im Text → `ai`; Link nicht im Text → verworfen; HTML mit relativem Link → verworfen; HTML mit absolutem Link im HTML → `ai`.
 9. **Screenshots:** vorher/nachher für alle drei (`docs/plans/W.67/`), nur die nötigen Geräte, keine Duplikate.
 10. **Doku:** Rules nachziehen.
+
+## Nachtrag W.70 (Master, 2026-11-24, per Nachricht zugestellt)
+- Bild-URL `/api/v1/images/<id>` im neuen Tab zeigt eine leere Seite: Der von `vite-plugin-pwa` (`generateSW`) erzeugte Service Worker beantwortet Navigationen mit `index.html` (SPA-Rückfall), auch unter `/api/`. In `frontend/vite.config.js` unter `workbox` `navigateFallbackDenylist: [/^\/api\//]` setzen. Vorher prüfen, ob der Rückfall wirklich greift (erzeugtes `dist/sw.js` bzw. Workbox-Doku), im Bericht belegen. Test bzw. Prüfung der erzeugten Konfiguration, Rule `frontend.md` (Service Worker) ergänzen.
 
 ## Nicht in diesem Auftrag
 - Toast-Gestaltung oder -Texte
