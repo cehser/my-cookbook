@@ -4,9 +4,25 @@ import {
   infoLine,
   keepHeadingWithNext,
   recipePdfDefinition,
+  SEP,
+  SEP_TIGHT,
   type PdfContent,
   type PdfOptions,
 } from "./recipePdf";
+
+/** Lesbare Erwartung („  ·  “, „ · “) auf die Trenner mit geschütztem Leerzeichen */
+const sep = (s: string) =>
+  s.replaceAll("  ·  ", SEP).replaceAll(" · ", SEP_TIGHT);
+
+describe("Trenner im PDF (W.67)", () => {
+  it("vor dem „·“ nur geschützte Leerzeichen: kein Umbruch davor", () => {
+    for (const s of [SEP, SEP_TIGHT]) {
+      const [before, after] = s.split("·");
+      expect(before).toMatch(/^\u00a0+$/);
+      expect(after).toMatch(/^ +$/);
+    }
+  });
+});
 
 /** Alle Texte eines Knotens (rekursiv, in Dokumentreihenfolge) */
 function texts(node: PdfContent): string[] {
@@ -93,8 +109,8 @@ describe("recipePdfDefinition", () => {
     expect(all.slice(0, 4)).toEqual([
       "Apfelkuchen",
       "Mit Streuseln",
-      "Gesamtzeit 1 Std. 30 Min.  ·  8 Stück  ·  Mittel",
-      "Kuchen · Backen",
+      sep("Gesamtzeit 1 Std. 30 Min.  ·  8 Stück  ·  Mittel"),
+      sep("Kuchen · Backen"),
     ]);
     expect(def.pageSize).toBe("A4");
     expect(def.info.title).toBe("Apfelkuchen");
@@ -145,7 +161,9 @@ describe("recipePdfDefinition", () => {
     expect(notes).toBeGreaterThan(-1);
     expect(notes).toBeLessThan(all.indexOf("Zubereitung"));
     expect(all.at(-1)).toBe(
-      "Quelle: https://www.chefkoch.de/rezepte/1, Omas Backbuch  ·  Autor: Oma Erna",
+      sep(
+        "Quelle: https://www.chefkoch.de/rezepte/1, Omas Backbuch  ·  Autor: Oma Erna",
+      ),
     );
     // Link anklickbar
     const source = recipePdfDefinition(recipe(), options()).content.at(-1);
@@ -207,7 +225,7 @@ describe("infoLine", () => {
         recipe({ total_time: null, prep_time: 15, bake_time: 45 }),
         options({ portions: null, unit: null }),
       ),
-    ).toBe("Vorbereitung 15 Min.  ·  Backen 45 Min.  ·  Mittel");
+    ).toBe(sep("Vorbereitung 15 Min.  ·  Backen 45 Min.  ·  Mittel"));
   });
 
   it("mit Gesamtzeit zusätzlich die Einzelzeiten (W.64)", () => {
@@ -216,7 +234,7 @@ describe("infoLine", () => {
         recipe({ total_time: 100, bake_time: 45 }),
         options({ portions: null, unit: null }),
       ),
-    ).toBe("Gesamtzeit 1 Std. 40 Min.  ·  Backen 45 Min.  ·  Mittel");
+    ).toBe(sep("Gesamtzeit 1 Std. 40 Min.  ·  Backen 45 Min.  ·  Mittel"));
   });
 });
 
