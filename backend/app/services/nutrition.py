@@ -3,13 +3,13 @@
 Angezeigt wird nur eine Zahl, die das Backend selbst nachgerechnet hat: Summe der
 Zutatenwerte geteilt durch die Portionen. Der Portionswert der KI dient nur als
 Gegenprobe. Weicht er um mehr als ``TOLERANCE`` ab, oder passen die Einträge nicht zu den
-nummerierten Zutaten (fehlend, doppelt), wird einmal neu gefragt; bleibt es unstimmig,
+nummerierten Zutaten (fehlend), wird einmal neu gefragt; bleibt es unstimmig,
 502 ohne Speichern.
 
 Hintergrund (Versuch 13.1): Die Summe der Zutatenwerte war in 4 von 5 Rezepten genau
 doppelt so hoch wie der Portionswert der KI. Deshalb sind die Zutaten nummeriert, jede
-muss genau einmal vorkommen; Einträge mit fremder Nummer (Summen- oder Gesamtzeilen)
-fallen weg.
+muss vorkommen; Einträge mit fremder Nummer (Summen- oder Gesamtzeilen) fallen weg,
+mehrere mit derselben Nummer (aufgeteilte Zutat) werden addiert.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ from pydantic import ValidationError
 from app.recipe_nutrition import IngredientEntry
 from app.schemas.nutrition import (
     AINutrition,
+    AINutritionItem,
     Nutrition,
     NutritionItem,
     NutritionValues,
@@ -62,6 +63,7 @@ class CheckedEstimate:
     per_portion: NutritionValues
     items: list[NutritionItem]
     dropped: int
+    merged: int
     deviation: float
 
 
@@ -86,26 +88,42 @@ def _round(value: float) -> float:
 def check_estimate(
     answer: AINutrition, entries: list[IngredientEntry], portions: float | None
 ) -> CheckedEstimate:
-    """Nachrechnen; wirft ``InconsistentEstimate``, wenn die Antwort nicht stimmig ist."""
+    """Nachrechnen; wirft ``InconsistentEstimate``, wenn die Antwort nicht stimmig ist.
+
+    Mehrere Einträge mit derselben Nummer werden addiert: Die KI teilt eine Zutat wie
+    „Salz, Pfeffer“ auf (echter Lauf 2026-11-24). Wäre es eine doppelte Zutat, fällt das in
+    der Gegenprobe mit dem Portionswert auf.
+    """
     count = len(entries)
-    by_nr = {}
+    by_nr: dict[int, list[AINutritionItem]] = {}
     dropped = 0
     for item in answer.zutaten:
         if not 1 <= item.nr <= count:
             dropped += 1
             continue
-        if item.nr in by_nr:
-            raise InconsistentEstimate(f"Zutat {item.nr} doppelt")
         values = (item.gramm, item.kcal, item.eiweiss_g, item.fett_g, item.kohlenhydrate_g)
         if any(v < 0 for v in values):
             raise InconsistentEstimate(f"Zutat {item.nr} mit negativem Wert")
-        by_nr[item.nr] = item
+        by_nr.setdefault(item.nr, []).append(item)
     missing = sorted(set(range(1, count + 1)) - by_nr.keys())
     if missing:
         raise InconsistentEstimate(f"Zutaten fehlen: {missing}")
 
-    ordered = [by_nr[nr] for nr in range(1, count + 1)]
+    items = [
+        NutritionItem(
+            ingredient=entries[nr - 1].name or ", ".join(p.zutat for p in parts),
+            grams=_round(sum(p.gramm for p in parts)),
+            kcal=_round(sum(p.kcal for p in parts)),
+            protein_g=_round(sum(p.eiweiss_g for p in parts)),
+            fat_g=_round(sum(p.fett_g for p in parts)),
+            carbs_g=_round(sum(p.kohlenhydrate_g for p in parts)),
+        )
+        for nr, parts in sorted(by_nr.items())
+    ]
+    merged = sum(len(parts) - 1 for parts in by_nr.values())
     divisor = portions or 1.0
+    # Aus den ungerundeten Werten der KI, nicht aus den gerundeten Annahmen
+    ordered = [p for _nr, parts in sorted(by_nr.items()) for p in parts]
     per_portion = NutritionValues(
         kcal=_round(sum(i.kcal for i in ordered) / divisor),
         protein_g=_round(sum(i.eiweiss_g for i in ordered) / divisor),
@@ -118,18 +136,7 @@ def check_estimate(
             f"kcal je Portion: KI {answer.portion_kcal:.0f}, nachgerechnet "
             f"{per_portion.kcal:.0f} ({deviation:.0%})"
         )
-    items = [
-        NutritionItem(
-            ingredient=entries[i.nr - 1].name or i.zutat,
-            grams=_round(i.gramm),
-            kcal=_round(i.kcal),
-            protein_g=_round(i.eiweiss_g),
-            fat_g=_round(i.fett_g),
-            carbs_g=_round(i.kohlenhydrate_g),
-        )
-        for i in ordered
-    ]
-    return CheckedEstimate(per_portion, items, dropped, deviation)
+    return CheckedEstimate(per_portion, items, dropped, merged, deviation)
 
 
 async def _ask(model: str, text: str, timeout: float) -> AINutrition:
@@ -182,11 +189,13 @@ async def estimate_nutrition(
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, INCONSISTENT_DETAIL) from exc
         logger.info(
             "Nährwerte geschätzt (Modell %s, Versuch %d, %d Zutaten, %d Zusatzzeilen verworfen,"
+            " %d Teile addiert,"
             " Abweichung KI %.1f %%)",
             model,
             attempt,
             len(entries),
             checked.dropped,
+            checked.merged,
             checked.deviation * 100,
         )
         return Nutrition(

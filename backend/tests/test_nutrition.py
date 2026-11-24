@@ -285,6 +285,19 @@ def test_check_drops_sum_row_with_foreign_number() -> None:
     assert checked.dropped == 1
 
 
+def test_check_adds_split_ingredient() -> None:
+    # Echter Lauf 2026-11-24: „Salz, Pfeffer“ als zwei Einträge
+    items = [_item(1, 900), _item(2, 300), _item(2, 20, gramm=1), _item(3, 220)]
+    checked = check_estimate(_answer(items, 360), ENTRIES, 4.0)
+    assert checked.per_portion.kcal == 360
+    assert checked.merged == 1
+    assert [(i.ingredient, i.kcal, i.grams) for i in checked.items] == [
+        ("Mehl", 900, 100),
+        ("Milch", 320, 101),
+        ("Eier", 220, 100),
+    ]
+
+
 def test_check_without_portions_is_per_recipe() -> None:
     checked = check_estimate(
         _answer([_item(1, 900), _item(2, 320), _item(3, 220)], 1440), ENTRIES, None
@@ -295,7 +308,8 @@ def test_check_without_portions_is_per_recipe() -> None:
 @pytest.mark.parametrize(
     ("items", "portion_kcal", "reason"),
     [
-        ([_item(1, 900), _item(2, 320), _item(2, 320), _item(3, 220)], 360, "doppelt"),
+        # doppelte Zutat: addiert, fällt in der Gegenprobe auf (440 statt 360)
+        ([_item(1, 900), _item(2, 320), _item(2, 320), _item(3, 220)], 360, "nachgerechnet"),
         ([_item(1, 900), _item(3, 220)], 280, "fehlen"),
         ([_item(1, 900), _item(2, 320), _item(3, 220)], 720, "nachgerechnet"),
         ([_item(1, 900), _item(2, 320), _item(3, -5)], 300, "negativ"),
