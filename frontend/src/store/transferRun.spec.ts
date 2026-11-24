@@ -168,4 +168,15 @@ describe("runTransfer", () => {
       uploads,
     );
   });
+
+  it("nur übertragen, ohne Ablehnung: Bericht, Vormerk-IDs bleiben", async () => {
+    const report = { transferred: 2, rejected: [], updateRejected: [] };
+    vi.mocked(transferPending).mockResolvedValue(report);
+    const host = fakeHost([]);
+
+    await runTransfer(host);
+    expect(host.onTransferReport).toHaveBeenCalledExactlyOnceWith(report);
+    expect(host.notePending).not.toHaveBeenCalled();
+    expect(listPending).not.toHaveBeenCalled();
+  });
 });
