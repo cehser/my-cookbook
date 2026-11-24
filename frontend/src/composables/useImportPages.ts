@@ -212,12 +212,13 @@ export function useImportPages() {
       const recipe = initRecipe(data.recipe);
       result.value = recipe;
       resultFrom.value = from;
-      // Nur der URL-Import liefert eine Herkunft; die Seite ist der Text
+      // Herkunft liefern URL-, Text- und HTML-Import (W.69); eine Seite gibt
+      // es nur bei den Seitenangaben, dort ist der Text die URL
       if (data.image_source && recipe.imageurl) {
         imageOrigin.value = {
           url: recipe.imageurl,
           source: data.image_source,
-          pageUrl: text.trim(),
+          pageUrl: data.image_source === "ai" ? "" : text.trim(),
         };
       }
       if (!dialogOpen.value) background.value = { ok: true, from };

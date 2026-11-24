@@ -2,8 +2,9 @@ import type { AIImageSource } from "@/api/ai";
 import type { Recipe } from "@/types/recipe";
 
 /**
- * Herkunft des Bilds eines KI-Imports per URL (W.65): Link, Quelle und die
- * importierte Seite. Gilt nur im Editor bis zum Speichern, nie im Rezept.
+ * Herkunft des Bilds eines KI-Imports (W.65, Text und HTML seit W.69): Link,
+ * Quelle und die importierte Seite (nur bei `jsonld`/`og`, sonst leer). Gilt
+ * nur im Editor bis zum Speichern, nie im Rezept.
  */
 export interface ImageOrigin {
   url: string;
