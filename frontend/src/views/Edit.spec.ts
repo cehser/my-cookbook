@@ -1221,3 +1221,82 @@ describe("Edit: Abschnitte (U.19)", () => {
     expect(statusText(again)).toBe("Gespeichert");
   });
 });
+
+describe("Edit: Bild nur verlinkt (E6, U.22)", () => {
+  const LINK = "https://example.org/a.jpg";
+  beforeEach(() => {
+    (store as { canEdit?: boolean }).canEdit = true;
+  });
+  afterEach(() => {
+    delete (store as { canEdit?: boolean }).canEdit;
+  });
+  const hint = (w: VueWrapper) => w.findComponent({ name: "LinkedImageHint" });
+
+  it("http-Link ohne Foto: Hinweis unter dem Bild mit Rezept-ID", async () => {
+    const w = await render({ imageurl: LINK }, false, LINK);
+    expect(hint(w).exists()).toBe(true);
+    expect(hint(w).props("recipeId")).toBe("r1");
+    expect(hint(w).text()).toContain("Bild übernehmen");
+  });
+
+  it.each([
+    ["eigenes Foto", { imageurl: LINK, first_image_id: "img-1" }],
+    ["kein Link", { imageurl: null }],
+  ] as const)("kein Hinweis: %s", async (_label, over) => {
+    const w = await render(over);
+    expect(hint(w).exists()).toBe(false);
+  });
+
+  it("ohne Bearbeitungsrecht bzw. nur auf diesem Gerät: kein Hinweis", async () => {
+    delete (store as { canEdit?: boolean }).canEdit;
+    expect(hint(await render({ imageurl: LINK })).exists()).toBe(false);
+    (store as { canEdit?: boolean }).canEdit = true;
+    store.localStatus = () => "pending";
+    expect(hint(await render({ imageurl: LINK })).exists()).toBe(false);
+  });
+
+  it("gewähltes Foto blendet den Hinweis aus", async () => {
+    const w = await render({ imageurl: LINK }, false, LINK);
+    await chooseImage(w);
+    expect(hint(w).exists()).toBe(false);
+  });
+
+  it("übernommen: Foto statt Link, Editor gilt weiter als unverändert", async () => {
+    const w = await render({ imageurl: LINK }, false, LINK);
+    hint(w).vm.$emit("adopted", {
+      ...ORIGINAL,
+      imageurl: null,
+      first_image_id: "img-neu",
+    });
+    await flushPromises();
+
+    expect(vmOf(w).current_recipe.imageurl).toBeNull();
+    expect(vmOf(w).current_recipe.first_image_id).toBe("img-neu");
+    expect(hint(w).exists()).toBe(false);
+    expect(saveButton(w).attributes("disabled")).toBeDefined();
+    expect(statusText(w)).toBe("Gespeichert");
+  });
+
+  it("übernommen bei offenen Änderungen: Speichern schickt keinen Link mehr", async () => {
+    store.setRecipe.mockResolvedValue({ status: "saved" });
+    const w = await render({ imageurl: LINK }, false, LINK);
+    await edit(w);
+    hint(w).vm.$emit("adopted", {
+      ...ORIGINAL,
+      imageurl: null,
+      first_image_id: "img-neu",
+    });
+    await flushPromises();
+    expect(saveButton(w).attributes("disabled")).toBeUndefined();
+
+    await saveButton(w).trigger("click");
+    await flushPromises();
+    expect(store.setRecipe).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipe_name: "Birnenkuchen",
+        imageurl: null,
+        first_image_id: "img-neu",
+      }),
+    );
+  });
+});

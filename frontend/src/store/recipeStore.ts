@@ -665,6 +665,31 @@ export const useRecipeStore = defineStore("recipe", {
       return result;
     },
 
+    /**
+     * Verlinktes Bild übernehmen (`POST /recipes/{id}/image-from-url`). Nach
+     * Erfolg tragen Liste und Detail-Cache das neue Foto (`first_image_id`,
+     * neue ID, nichts überschrieben) und kein `imageurl` mehr. Fehler werden
+     * geworfen (`ApiError` mit Klartext, `OfflineError`, Timeout); dann
+     * bleibt alles unverändert. Liefert das Rezept laut Server.
+     */
+    async adoptLinkedImage(uuid: string): Promise<Recipe> {
+      const detail = await recipeApi.adoptImage(uuid);
+      const recipe = detailToRecipe(detail);
+      void writeRecipeDetail(recipe);
+      // Listenzeile bleibt Listenzeile: nur Bildfelder und Zeitstempel
+      this.applySaved(
+        uuid,
+        (r) => ({
+          ...r,
+          imageurl: undefined,
+          first_image_id: recipe.first_image_id,
+          lastUpdated: recipe.lastUpdated,
+        }),
+        { status: "saved" },
+      );
+      return recipe;
+    },
+
     /** Gespeicherte Änderung in die Liste übernehmen (nicht gelöschte). */
     applySaved(
       uuid: string,

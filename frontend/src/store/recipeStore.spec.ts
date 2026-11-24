@@ -30,6 +30,7 @@ vi.mock("@/api/recipes", () => ({
     get: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
+    adoptImage: vi.fn(),
   },
 }));
 vi.mock("@/api/favorites", () => ({
@@ -2124,5 +2125,63 @@ describe("W.41: Ersteller-Abgleich vor dem DELETE", () => {
 
     expect(recipeApi.delete).not.toHaveBeenCalled();
     expect(entries()[0].deleted).toBe(true);
+  });
+});
+
+describe("recipeStore.adoptLinkedImage (U.22)", () => {
+  it("übernimmt Foto und leeren Link in Liste und Detail-Cache, Listenzeile bleibt Listenzeile", async () => {
+    vi.mocked(writeRecipes).mockResolvedValue(undefined);
+    vi.mocked(recipeApi.adoptImage).mockResolvedValue({
+      ...detail("r1", "Apfelkuchen", "USER-A", {
+        imageurl: null,
+        ingredients: [{ name: "Äpfel", amounts: [], section: "" }],
+      }),
+      first_image_id: "img-neu",
+      updated_at: "2026-11-24T09:00:00Z",
+    });
+    const store = useRecipeStore();
+    store.recipes = [
+      listItemToRecipe({
+        id: "r1",
+        recipe_name: "Apfelkuchen",
+        imageurl: "https://example.org/a.jpg",
+        first_image_id: null,
+      } as RecipeListItem),
+    ];
+
+    const adopted = await store.adoptLinkedImage("r1");
+
+    expect(recipeApi.adoptImage).toHaveBeenCalledWith("r1");
+    expect(adopted).toMatchObject({
+      first_image_id: "img-neu",
+      imageurl: null,
+    });
+    expect(writeRecipeDetail).toHaveBeenCalledWith(
+      expect.objectContaining({ recipe_uuid: "r1", first_image_id: "img-neu" }),
+    );
+    expect(store.recipes[0]).toMatchObject({
+      listOnly: true,
+      first_image_id: "img-neu",
+      lastUpdated: "2026-11-24T09:00:00Z",
+    });
+    expect(store.recipes[0].imageurl).toBeUndefined();
+    expect(writeRecipes).toHaveBeenCalled();
+  });
+
+  it("Fehler: wirft, Liste und Cache unverändert", async () => {
+    vi.mocked(recipeApi.adoptImage).mockRejectedValue(
+      new ApiError(502, '{"detail":"Bild nicht erreichbar"}'),
+    );
+    const store = useRecipeStore();
+    const row = {
+      recipe_uuid: "r1",
+      imageurl: "https://example.org/a.jpg",
+    } as Recipe;
+    store.recipes = [row];
+
+    await expect(store.adoptLinkedImage("r1")).rejects.toBeInstanceOf(ApiError);
+    expect(store.recipes[0]).toEqual(row);
+    expect(writeRecipeDetail).not.toHaveBeenCalled();
+    expect(writeRecipes).not.toHaveBeenCalled();
   });
 });

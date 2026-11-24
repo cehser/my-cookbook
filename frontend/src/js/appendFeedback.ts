@@ -117,6 +117,22 @@ export function saveFailedMessage(error: unknown): string {
 }
 
 /**
+ * Fehlermeldung, wenn „Bild übernehmen“ scheiterte; `imageurl` bleibt. Das
+ * Backend nennt den Grund als Klartext (422: kein Bild, zu groß, internes
+ * Ziel; 502: nicht erreichbar).
+ */
+export function adoptImageFailedMessage(error: unknown): string {
+  if (
+    error instanceof ApiError &&
+    (error.status === 422 || error.status === 502)
+  ) {
+    const reason = serverReason(error.detail);
+    if (reason) return `Bild nicht übernommen: ${reason}.`;
+  }
+  return `Bild nicht übernommen: ${rejectReason(error)}.`;
+}
+
+/**
  * Bearbeitung eines vorgemerkten Rezepts, das der Server als fremd abgelehnt
  * hat (`stillRejected`): bleibt nur auf diesem Gerät, wird nicht übertragen.
  */

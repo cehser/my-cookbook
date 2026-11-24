@@ -20,6 +20,9 @@ import { canFavorite } from "@/auth/role";
 import { useRecipeDelete } from "@/composables/useRecipeDelete";
 import AppMenu from "@/components/common/AppMenu.vue";
 import { recipeLookupState } from "@/js/recipeLookup";
+import LinkedImageHint from "@/components/recipe/ui/LinkedImageHint.vue";
+import { applyAdoptedImage, showLinkedImageHint } from "@/js/linkedImage";
+import type { Recipe } from "@/types/recipe";
 
 const props = defineProps<{ id: string }>();
 
@@ -71,6 +74,21 @@ const mayDelete = computed(() => {
   );
   return store.canDelete(listed ?? current);
 });
+
+// „Bild nur verlinkt“ (E6): Bearbeiter, Rezept auf dem Server, ohne eigenes Foto
+const linkedImageHint = computed(() =>
+  showLinkedImageHint(current_recipe.value, {
+    canEdit: mayEdit.value,
+    local:
+      !!current_recipe.value?.recipe_uuid &&
+      !!store.localStatus(current_recipe.value.recipe_uuid),
+  }),
+);
+
+function onImageAdopted(adopted: Recipe) {
+  if (current_recipe.value?.recipe_uuid !== adopted.recipe_uuid) return;
+  applyAdoptedImage(current_recipe.value, adopted);
+}
 
 const isFavorite = computed(() => {
   if (!current_recipe.value?.recipe_uuid) return false;
@@ -322,6 +340,13 @@ function goBack() {
         :local-status="store.localStatus(current_recipe.recipe_uuid)"
       >
         <template #after-steps>
+          <!-- Nur für Bearbeiter, die Leseansicht bleibt ruhig (E6) -->
+          <LinkedImageHint
+            v-if="linkedImageHint"
+            class="mt-4"
+            :recipe-id="current_recipe.recipe_uuid"
+            @adopted="onImageAdopted"
+          />
           <SourceImages :recipe-id="current_recipe.recipe_uuid" />
         </template>
         <template #after-content>
