@@ -52,17 +52,86 @@ export function parseQuantity(input: string): ParsedQuantity {
   return { ok: false };
 }
 
+/** Brüche der Anzeige (U.26), ohne Achtel und Fünftel */
+const DISPLAY_FRACTIONS: ReadonlyArray<readonly [number, string]> = [
+  [1 / 4, "¼"],
+  [1 / 3, "⅓"],
+  [1 / 2, "½"],
+  [2 / 3, "⅔"],
+  [3 / 4, "¾"],
+];
+
 /**
- * Umgerechnete Menge für die Anzeige (Rezeptansicht, PDF): auf zwei
- * signifikante Stellen gerundet, deutsches Format („1,5“, „1.200“). Keine
- * Zahl → unverändert (leer).
+ * Abstand, bis zu dem ein Bruchteil als Bruch gilt (einschließlich).
+ * Gespeicherte Drittel („0,33“, „0,667“) weichen nach dem Umrechnen bis
+ * Faktor 6 höchstens um 0,02 ab; darüber bewusst nicht mehr (0,33 × 7 =
+ * 2,31 → „2,3“), eine größere Toleranz finge runde Dezimalwerte ein. Die
+ * nächsten Nachbarn (¼ und ⅓) liegen 0,083 auseinander, 0,3, 0,4, 0,6,
+ * 0,7 bleiben mit ≥ 0,033 Abstand dezimal. Gilt auch ohne Umrechnen:
+ * Gespeichertes 0,33 erscheint als ⅓, 0,98 als 1, 0,23 als ¼.
+ */
+export const FRACTION_TOLERANCE = 0.02;
+
+/** Zuschlag gegen Fließkomma: 0,27 − 0,25 ist 0,020000000000000018 */
+const EPSILON = 1e-9;
+const TOLERANCE = FRACTION_TOLERANCE + EPSILON;
+
+/**
+ * Ab hier dezimal: Die Anzeige rundet auf zwei signifikante Stellen, ab 10
+ * gibt es also keine Nachkommastellen mehr („13 g“); ein Bruch wäre dort
+ * genauer als jede andere Menge. Werte ab 10 sind zudem meist g oder ml.
+ */
+export const FRACTION_LIMIT = 10;
+
+export interface ScaledAmountOptions {
+  /** Brüche statt Dezimalzahl (Standard). `false`: wie vor U.26 */
+  fractions?: boolean;
+}
+
+/** „1½“, „⅓“, „2“ oder `null`, wenn der Wert keinem Bruch entspricht */
+function asFraction(value: number): string | null {
+  if (!(value > 0) || value + FRACTION_TOLERANCE >= FRACTION_LIMIT) {
+    return null;
+  }
+  const whole = Math.floor(value);
+  const rest = value - whole;
+  if (rest <= TOLERANCE) {
+    return whole > 0 ? String(whole) : null;
+  }
+  if (1 - rest <= TOLERANCE) return String(whole + 1);
+  const hit = DISPLAY_FRACTIONS.find(([f]) => Math.abs(rest - f) <= TOLERANCE);
+  if (!hit) return null;
+  return `${whole > 0 ? whole : ""}${hit[1]}`;
+}
+
+const RE_DISPLAY_FRACTION = new RegExp(
+  `[${DISPLAY_FRACTIONS.map(([, s]) => s).join("")}]`,
+);
+
+/** Enthält die Anzeige ein Bruchzeichen (dann Dezimalzahl für Screenreader)? */
+export function hasFraction(text: string): boolean {
+  return RE_DISPLAY_FRACTION.test(text);
+}
+
+/**
+ * Umgerechnete Menge für die Anzeige (Rezeptansicht, PDF). Unter 10 als
+ * Bruch, wenn sie innerhalb von ±0,02 auf ½ ⅓ ⅔ ¼ ¾ oder eine ganze Zahl
+ * fällt („1½“, „⅓“, „2“); sonst auf zwei signifikante Stellen gerundet,
+ * deutsches Format („1,5“, „1.200“). Geprüft wird vor dem Runden
+ * (1/3 × 3 ist nicht genau 1). Keine Zahl → leer.
  */
 export function formatScaledAmount(
   amount: number | null | undefined,
   factor = 1,
+  options: ScaledAmountOptions = {},
 ): string {
   if (typeof amount !== "number" || !Number.isFinite(amount)) return "";
-  const rounded = parseFloat((amount * factor).toPrecision(2));
+  const value = amount * factor;
+  if (options.fractions !== false) {
+    const fraction = asFraction(value);
+    if (fraction) return fraction;
+  }
+  const rounded = parseFloat(value.toPrecision(2));
   return rounded.toLocaleString("de-DE", {
     minimumFractionDigits: 0,
     maximumFractionDigits: 2,

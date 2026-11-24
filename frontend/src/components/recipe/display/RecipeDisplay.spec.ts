@@ -150,6 +150,53 @@ describe("RecipeDisplay am Tablet", () => {
     expect(r.ingredients[0].amounts[0].amount).toBe(600);
   });
 
+  it("zeigt Brüche, auch umgerechnet, Screenreader lesen die Dezimalzahl (U.26)", async () => {
+    const w = await render(
+      lasagne({
+        yields: [{ value: 2, unit: "Portionen" }],
+        ingredients: [
+          ing("Zimt", 1, "TL", "Ragù"),
+          ing("Salz", 0.3, "TL", "Ragù"),
+        ],
+      }),
+    );
+    const amount = (i: number) => w.findAll(".ingredient-amount")[i]!;
+    const shown = (i: number) =>
+      amount(i).find('[aria-hidden="true"]').exists()
+        ? amount(i).find('[aria-hidden="true"]').text()
+        : amount(i)
+            .text()
+            .replace(/\s*TL$/, "");
+    expect(shown(0)).toBe("1");
+    expect(shown(1)).toBe("0,3");
+
+    await w.find('[aria-label="Portion mehr"]').trigger("click");
+    expect(shown(0)).toBe("1½");
+    expect(amount(0).find(".visually-hidden").text()).toBe("1,5");
+    expect(shown(1)).toBe("0,45");
+    expect(amount(1).find(".visually-hidden").exists()).toBe(false);
+  });
+
+  it("ohne Bruchzeichen kein zweiter Text, auch gerundet oder negativ (U.26)", async () => {
+    const w = await render(
+      lasagne({
+        ingredients: [
+          ing("Zimt", 0.99, "TL", "Ragù"),
+          ing("Salz", -0.5, "TL", "Ragù"),
+        ],
+      }),
+    );
+    const rows = w.findAll(".ingredient-amount");
+    expect(rows.map((r) => r.text().replace(/\s+/g, " "))).toEqual([
+      "1 TL",
+      "-0,5 TL",
+    ]);
+    expect(w.findAll(".ingredient-amount .visually-hidden")).toHaveLength(0);
+    expect(w.findAll('.ingredient-amount [aria-hidden="true"]')).toHaveLength(
+      0,
+    );
+  });
+
   it("sperrt − bei 1 und + bei 100, ignoriert ungültige Eingaben", async () => {
     const w = await render(lasagne({ yields: [{ value: 1, unit: "Stück" }] }));
     const minus = w.find('[aria-label="Portion weniger"]');

@@ -62,8 +62,8 @@
 
 ---
 
-## 5. Brüche in der Rezeptansicht
+## 5. Brüche in der Rezeptansicht → U.26
 
-> Quelle: [Konzept Editor](plans/konzept-editor.md) (U.13), Stand 2026-11-19.
+> Quelle: [Konzept Editor](plans/konzept-editor.md) (U.13), Stand 2026-11-19. Umgesetzt in U.26 (Ansicht und PDF, [Bericht](tasks/U.26.bericht.md)).
 
 **Idee:** Mengen wie 0,5 oder 0,25 in der Rezeptansicht als ½ bzw. ¼ anzeigen, auch nach dem Umrechnen der Portionen. Der Editor nimmt Brüche und Komma an (E-04, Mengen-Parser in U.6).
