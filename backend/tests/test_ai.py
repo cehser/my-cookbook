@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from app.config import settings
 from app.routes import ai as ai_routes
 from app.schemas.ai import AIRecipe
+from app.services import page_image
 from app.services.image_download import FetchedPage
 from app.services.openai_client import translate_openai_error
 from app.services.site_settings import SITE_DEFAULTS
@@ -448,29 +449,71 @@ async def test_url_import_log_without_credentials(
     assert "geheim" not in caplog.text and "nutzer" not in caplog.text
 
 
-async def test_text_import_keeps_ai_image_without_source(
-    client, as_role, with_key, monkeypatch, serve
+AI_IMG = "https://bilder.example/r.jpg?w=1&h=2"
+
+
+@pytest.mark.parametrize(
+    ("text", "ai_link", "expected"),
+    [
+        # Text: Link steht im Text → übernommen
+        (f"Pfannkuchen\nBild: {AI_IMG}\n250 g Mehl", AI_IMG, AI_IMG),
+        # Text: Link fehlt im Text (aus der Erinnerung der KI) → verworfen
+        ("Pfannkuchen\n250 g Mehl", AI_IMG, None),
+        # Text: relativer Link im Text → keine Seite zum Auflösen, verworfen
+        ("Bild: /img/r.jpg", "/img/r.jpg", None),
+        # HTML: relativer Link → verworfen
+        ('<html><body><img src="/img/r.jpg">Rezept</body></html>', "/img/r.jpg", None),
+        # HTML: protokollrelativ → verworfen
+        ('<html><img src="//bilder.example/r.jpg"></html>', "//bilder.example/r.jpg", None),
+        # HTML: absoluter Link im HTML, mit Entität → übernommen
+        (
+            '<html><head><meta property="og:image" content="https://bilder.example/r.jpg?w=1&amp;h=2">'
+            "</head><body>Rezept</body></html>",
+            AI_IMG,
+            AI_IMG,
+        ),
+        # HTML: absoluter Link nicht im HTML → verworfen
+        ("<html><body>Rezept</body></html>", AI_IMG, None),
+        # HTML: kein http(s) → verworfen
+        ('<html><img src="data:image/png;base64,AAAA"></html>', "data:image/png;base64,AAAA", None),
+        # ohne Bild von der KI
+        ("Pfannkuchen", None, None),
+    ],
+)
+async def test_text_and_html_import_ai_image_checked(
+    client, as_role, with_key, monkeypatch, serve, text, ai_link, expected
 ) -> None:
-    # Text- bzw. HTML-Import: kein eigener Abruf, Bild wie bisher von der KI
+    # Text- bzw. HTML-Import (W.69): kein eigener Abruf, KI-Link nur geprüft, dann "ai"
     as_role("editor")
     seen = serve(lambda _r: httpx.Response(200))
-    _install_fake(monkeypatch, _FakeResponses(_recipe("https://bilder.example/r.jpg")))
-    response = await client.post("/api/v1/ai/import", json={"text": "<html>Rezept</html>"})
+    _install_fake(monkeypatch, _FakeResponses(_recipe(ai_link)))
+    response = await client.post("/api/v1/ai/import", json={"text": text})
+    assert response.status_code == 200, response.text
     body = response.json()
-    assert body["recipe"]["imageurl"] == "https://bilder.example/r.jpg"
-    assert body["image_source"] is None
+    assert body["recipe"]["imageurl"] == expected
+    assert body["image_source"] == ("ai" if expected else None)
     assert not seen
+
+
+def test_ai_image_in_input_never_raises(monkeypatch) -> None:
+    def boom(*_a):
+        raise RuntimeError("kaputt")
+
+    monkeypatch.setattr(page_image, "link_in_html", boom)
+    assert page_image.ai_image_in_input(AI_IMG, AI_IMG) is None
 
 
 async def test_import_image_uses_image_model(
     client: httpx.AsyncClient, as_role, with_key, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     as_role("editor")
-    fake = _FakeResponses(AIRecipe.model_validate(RECIPE_JSON))
+    fake = _FakeResponses(_recipe("https://bilder.example/r.jpg"))
     _install_fake(monkeypatch, fake)
     response = await client.post("/api/v1/ai/import/image", files=IMAGE)
     assert response.status_code == 200
     assert fake.calls[0]["model"] == "image-model"
+    # Foto-Import: Bild-Link unverändert, ohne Herkunft (W.69)
+    assert response.json()["image_source"] is None
 
 
 def _validation_error() -> ValidationError:

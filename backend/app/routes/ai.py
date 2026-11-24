@@ -25,7 +25,7 @@ from app.models.user import AppUser
 from app.schemas.ai import AIImportResponse, AIRecipe
 from app.services.image_download import FetchedPage, ImageDownloadError, fetch_page_html
 from app.services.openai_client import get_client, openai_errors, require_openai_key
-from app.services.page_image import choose_image
+from app.services.page_image import ai_image_in_input, choose_image
 from app.services.site_settings import get_site_settings
 
 router = APIRouter(prefix="/v1/ai", tags=["ai"])
@@ -195,7 +195,12 @@ async def ai_import_text(
     model = (await get_site_settings(db))["ai_model_text"]
     if _URL_PATTERN.match(text):
         return await _import_url(model, text)
-    return await _extract_recipe(model, text)
+    result = await _extract_recipe(model, text)
+    # Text bzw. eingefügtes HTML (W.69): KI-Link nur, wenn er wörtlich darin steht
+    image = ai_image_in_input(result.recipe.imageurl, text)
+    result.recipe.imageurl = image
+    result.image_source = "ai" if image else None
+    return result
 
 
 # ---------------------------------------------------------------------------
