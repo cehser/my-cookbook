@@ -14,6 +14,7 @@ import { useDraftIndex } from "@/composables/useDraftIndex";
 import { useImportPages } from "@/composables/useImportPages";
 import { useSessionSub } from "@/composables/useSessionSub";
 import { useRecipeDelete } from "@/composables/useRecipeDelete";
+import { useToastClearance } from "@/composables/useToastClearance";
 import { useRecipeStore } from "@/store/recipeStore";
 import { useUIStore } from "@/store/uiStore";
 import RecipeCard from "@/components/recipe/ui/RecipeCard.vue";
@@ -44,6 +45,8 @@ const fabOpen = ref(false);
 // Computed
 const settings = computed(() => store.settings);
 const canEdit = computed(() => store.canEdit);
+// Toasts über dem FAB, solange es da ist (W.68)
+useToastClearance("fab", canEdit);
 const recipes = computed(() => store.recipes);
 
 const recentRecipes = computed(() => {

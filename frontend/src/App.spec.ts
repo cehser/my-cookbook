@@ -9,10 +9,15 @@ const store = {
   reloadIfStale: vi.fn(),
 };
 
-vi.mock("vue-router", () => ({
-  useRoute: () => ({ meta: {} }),
-  useRouter: () => ({ replace }),
-}));
+const route = vi.hoisted(() => ({ meta: {} as Record<string, unknown> }));
+vi.mock("vue-router", async () => {
+  const { reactive } = await import("vue");
+  const reactiveRoute = reactive(route);
+  return {
+    useRoute: () => reactiveRoute,
+    useRouter: () => ({ replace }),
+  };
+});
 vi.mock("@/store/recipeStore", () => ({ useRecipeStore: () => store }));
 vi.mock("@/router", () => ({ restoreSession: vi.fn() }));
 vi.mock("@/auth/oidc", () => ({ onUserLoaded: vi.fn(() => vi.fn()) }));
@@ -25,6 +30,7 @@ vi.mock("@/auth/session", () => ({
   },
 }));
 
+import { useRoute } from "vue-router";
 import { restoreSession } from "@/router";
 import { onOnline, onResume } from "@/auth/session";
 import App from "@/App.vue";
@@ -69,6 +75,7 @@ describe("App.vue", () => {
     vi.clearAllMocks();
     store.dataSource = "api";
     hint.value = null;
+    useRoute().meta = {};
     window.history.replaceState({}, "", "/");
     setVisibility("visible");
     setOnline(true);
@@ -157,6 +164,26 @@ describe("App.vue", () => {
     await flushPromises();
     expect(onOnline).toHaveBeenCalledTimes(1);
     expect(store.reloadIfStale).not.toHaveBeenCalled();
+  });
+
+  it("hebt Toasts nur mit Bottom Nav an (W.68)", async () => {
+    const lifted = () => document.body.classList.contains("toasts-clear-nav");
+    useRoute().meta = { mode: "browsing" };
+    const w = mountApp();
+    await flushPromises();
+    expect(lifted()).toBe(true);
+
+    // Editor u. a.: keine Bottom Nav, Toasts bleiben unten
+    useRoute().meta = { mode: "edit" };
+    await flushPromises();
+    expect(lifted()).toBe(false);
+
+    useRoute().meta = { mode: "browsing" };
+    await flushPromises();
+    expect(lifted()).toBe(true);
+    w.unmount();
+    mounted.splice(mounted.indexOf(w), 1);
+    expect(lifted()).toBe(false);
   });
 
   it("zeigt den Hinweis der Sitzung im Banner", async () => {

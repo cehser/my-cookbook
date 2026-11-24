@@ -10,6 +10,7 @@ import BottomNav from "@/components/layout/BottomNav.vue";
 import TransferNotice from "@/components/layout/TransferNotice.vue";
 import ImportNotice from "@/components/layout/ImportNotice.vue";
 import AppConfirmHost from "@/components/common/AppConfirmHost.vue";
+import { useToastClearance } from "@/composables/useToastClearance";
 
 const route = useRoute();
 const router = useRouter();
@@ -81,6 +82,8 @@ useColorMode({
 });
 
 const showBottomNav = computed(() => route.meta?.mode === "browsing");
+// Toasts liegen über der Bottom Nav (W.68)
+useToastClearance("nav", showBottomNav);
 
 onMounted(() => {
   // Wartet intern auf den Auth-Zustand (inkl. Token-Erneuerung). Auf
@@ -377,6 +380,29 @@ body {
   padding-bottom: calc(
     var(--bottom-nav-height) + env(safe-area-inset-bottom, 0) + var(--space-4)
   );
+}
+
+/*
+ * Toasts über Bottom Nav und FAB (W.68, `useToastClearance`). Den Container
+ * rendert bootstrap-vue-next (`bottom-0 end-0 p-3`, alle `!important`);
+ * `margin-bottom` hebt ihn ohne Gegen-`!important` an. Mit FAB über dessen
+ * Oberkante (FAB: `bottom` = Nav + space-4), sonst über der Nav.
+ */
+body.toasts-clear-nav {
+  --toast-clearance: calc(
+    var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px)
+  );
+}
+
+body.toasts-clear-fab {
+  --toast-clearance: calc(
+    var(--bottom-nav-height) + var(--space-4) + var(--fab-size) +
+      env(safe-area-inset-bottom, 0px)
+  );
+}
+
+.toast-container {
+  margin-bottom: var(--toast-clearance, 0px);
 }
 
 .section-label {
