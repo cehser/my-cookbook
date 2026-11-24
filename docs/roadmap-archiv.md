@@ -51,6 +51,9 @@ Erledigte und verworfene Punkte aus [ROADMAP.md](../ROADMAP.md), wörtlich über
 - [x] W.48 Vitest dauerhaft in zufälliger Reihenfolge (`sequence.shuffle`, Seed im Kopf der Ausgabe), Test `roleKnown` über Hydration · 2026-11-23 · b2b330b · [Bericht](docs/tasks/W.48.bericht.md)
 - [x] W.49 Screenshot-Szenarien je Thema (`scripts/shots/scenarios/`: `common.ts`, Themendateien, `index.ts`) · 2026-11-23 · bf1645f · [Bericht](docs/tasks/W.49.bericht.md)
 - ~~W.39 Durch Tag-Änderung beschädigte Rezepte wiederherstellen~~ verworfen: Abfrage in Produktion am 2026-11-18 ergab keine beschädigten Rezepte (einziger Treffer ein nie befülltes „Neues Rezept“); einziger Altbestand `cookbook.dump` vom 2026-04-12, kein laufendes Backup bis dahin
+- [x] W.50 Letzter Admin kann sich nicht aussperren (409, Sperre per `FOR UPDATE`) · 2026-11-24 · 45cd474 · [Bericht](docs/tasks/W.50.bericht.md)
+- [x] W.52 Bild-Altsystem im Store entfernt (`setRecipePicture`, `recipe_pictures`, `fileStorage.ts`) · 2026-11-24 · 45cd474 · [Bericht](docs/tasks/W.50.bericht.md)
+- [x] W.53 Aufräumen verwaister Entwurfsfotos und Upload-Vormerkungen beim Start (`idbCleanup`) · 2026-11-24 · 45cd474 · [Bericht](docs/tasks/W.50.bericht.md)
 - ~~W.51 `name: my-cookbook` in `docker-compose.yml.example`~~ verworfen 2026-11-24: nicht benötigt (PO)
 - [x] W.34 Karten kennzeichnen „Nur auf diesem Gerät“ / „Vom Server abgelehnt“ (`store.localStatus`), auch kompakt · 2026-11-18 · `957605a`
 - [x] W.36 Frontend-Kleinkram: `no-footer`, `views/Settings.vue` entfernt, `manifest.webmanifest` als `application/manifest+json` · 2026-11-18 · `9b5720c`
