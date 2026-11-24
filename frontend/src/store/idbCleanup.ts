@@ -25,6 +25,10 @@
  * - **Favoriten-Vormerkungen** (`pendingFavorites`, W.54) des Nutzers nach
  *   denselben Regeln wie die Upload-Vormerkungen (nur nach einer Liste aus
  *   der API, gleiche Lesereihenfolge), aber nicht in der Reihe der Uploads.
+ * - Eine **vorgemerkte Änderung** (`pendingUpdates`, 12.5, gleich welches
+ *   Nutzers und Zustands, auch `gone`) hält Upload- und Favoriten-Vormerkung
+ *   sowie das Detail. Verwaiste Änderungen des Nutzers selbst entfallen nach
+ *   denselben Regeln, außer `gone`.
  * - **Detail-Einträge** (`recipe:<uuid>`, 12.3) nach denselben Regeln; sie
  *   bleiben zusätzlich, solange irgendein Nutzer einen Entwurf,
  *   Entwurfsfotos oder eine Upload-Vormerkung zu dem Rezept hat.
@@ -51,6 +55,11 @@ import { afterUploads } from "@/store/imageUploads";
 import { isForeign } from "@/store/pendingCreates";
 import { heldDeletions } from "@/store/pendingDeletes";
 import {
+  dropOrphanedUpdates,
+  readAllPendingUpdates,
+  readPendingUpdates,
+} from "@/store/pendingUpdates";
+import {
   dropPendingFavorites,
   readPendingFavorites,
 } from "@/store/pendingFavorites";
@@ -76,6 +85,8 @@ export interface CleanupReport {
   draftBases: number;
   uploads: number;
   favorites: number;
+  /** Vorgemerkte Änderungen (12.5) */
+  updates: number;
   details: number;
 }
 
@@ -131,27 +142,34 @@ async function cleanupDraftBases(sub: string, now: number): Promise<number> {
 }
 
 /**
- * Bekannte Rezepte, gelesen in der Reihenfolge Vormerkung → Löschungen →
- * Liste (nach den zu prüfenden Einträgen). Wirft, wenn die Vormerkung nicht
- * lesbar ist; dann bleibt alles liegen.
+ * Bekannte Rezepte, gelesen in der Reihenfolge Vormerkung → vorgemerkte
+ * Änderungen → Löschungen → Liste (nach den zu prüfenden Einträgen). Wirft,
+ * wenn eine der Vormerkungen nicht lesbar ist; dann bleibt alles liegen.
+ * `updates`: Rezepte mit vorgemerkter Änderung (12.5) gleich welches
+ * Nutzers und Zustands (auch `conflict`, `gone`, `rejected`).
  */
 async function knownRecipes(ctx: CleanupContext) {
   const pending = await readPendingCreates();
+  const updates = new Set(
+    (await readAllPendingUpdates()).map((e) => e.recipe?.recipe_uuid),
+  );
   const held = await heldDeletions();
   const listed = new Set(ctx.recipeIds());
-  return { pending, held, listed };
+  return { pending, updates, held, listed };
 }
+
+type Known = Awaited<ReturnType<typeof knownRecipes>>;
 
 /**
  * Gehört die Vormerkung zu einem Rezept, das es nicht (mehr) gibt? Nein,
- * wenn es in der Liste, zum Löschen vorgemerkt oder (nicht tot) in der
- * Vormerkung steht; sonst ja, wenn der Server es nicht kennt (404). Ausfall:
- * nicht entscheidbar, nein.
+ * wenn es in der Liste, zum Löschen vorgemerkt, (nicht tot) in der
+ * Vormerkung oder mit vorgemerkter Änderung steht; sonst ja, wenn der Server
+ * es nicht kennt (404). Ausfall: nicht entscheidbar, nein.
  */
 async function isOrphan(
   uuid: string,
   sub: string,
-  { pending, held, listed }: Awaited<ReturnType<typeof knownRecipes>>,
+  { pending, updates, held, listed }: Known,
 ): Promise<boolean> {
   if (listed.has(uuid) || held.has(uuid)) return false;
   const entries = pending.filter((e) => e.recipe?.recipe_uuid === uuid);
@@ -159,6 +177,7 @@ async function isOrphan(
     const own = entries.find((e) => sameUser(e.sub, sub));
     return !!own && (own.deleted === true || isForeign(own));
   }
+  if (updates.has(uuid)) return false;
   try {
     return (await serverCreator(uuid)) === "missing";
   } catch {
@@ -198,6 +217,27 @@ async function cleanupFavorites(ctx: CleanupContext): Promise<number> {
     if (await isOrphan(uuid, ctx.sub, known)) orphans.add(uuid);
   }
   if (orphans.size > 0) await dropPendingFavorites(ctx.sub, orphans);
+  return orphans.size;
+}
+
+/**
+ * Vorgemerkte Änderungen (12.5) des Nutzers zu Rezepten, die es nicht gibt
+ * (`isOrphan` ohne die Änderungen selbst). `gone` bleibt: Das Rezept fehlt
+ * dort erwartungsgemäß, der Nutzer entscheidet (12.6).
+ */
+async function cleanupUpdates(ctx: CleanupContext): Promise<number> {
+  const queued = (await readPendingUpdates(ctx.sub)).filter(
+    (e) => e.state !== "gone",
+  );
+  if (queued.length === 0) return 0;
+  const known: Known = { ...(await knownRecipes(ctx)), updates: new Set() };
+  const orphans = new Set<string>();
+  for (const { recipe } of queued) {
+    if (await isOrphan(recipe.recipe_uuid, ctx.sub, known)) {
+      orphans.add(recipe.recipe_uuid);
+    }
+  }
+  if (orphans.size > 0) await dropOrphanedUpdates(ctx.sub, orphans);
   return orphans.size;
 }
 
@@ -249,6 +289,7 @@ export async function cleanupIdb(
     draftBases: 0,
     uploads: 0,
     favorites: 0,
+    updates: 0,
     details: 0,
   };
   if (base) {
@@ -278,6 +319,11 @@ export async function cleanupIdb(
       report.favorites = await cleanupFavorites(ctx);
     } catch (e) {
       console.warn("[IdbCleanup] Favoriten-Vormerkung nicht aufgeräumt", e);
+    }
+    try {
+      report.updates = await cleanupUpdates(ctx);
+    } catch (e) {
+      console.warn("[IdbCleanup] Änderungs-Vormerkung nicht aufgeräumt", e);
     }
     try {
       report.details = await cleanupDetails(ctx);
