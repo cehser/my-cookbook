@@ -54,6 +54,8 @@ Erledigte und verworfene Punkte aus [ROADMAP.md](../ROADMAP.md), wörtlich über
 - [x] W.50 Letzter Admin kann sich nicht aussperren (409, Sperre per `FOR UPDATE`) · 2026-11-24 · 45cd474 · [Bericht](docs/tasks/W.50.bericht.md)
 - [x] W.52 Bild-Altsystem im Store entfernt (`setRecipePicture`, `recipe_pictures`, `fileStorage.ts`) · 2026-11-24 · 45cd474 · [Bericht](docs/tasks/W.50.bericht.md)
 - [x] W.53 Aufräumen verwaister Entwurfsfotos und Upload-Vormerkungen beim Start (`idbCleanup`) · 2026-11-24 · 45cd474 · [Bericht](docs/tasks/W.50.bericht.md)
+- [x] W.54 Favoriten offline vormerken und übertragen (`pendingFavorites` je `sub`, letzter Zustand gewinnt, Überlagerung in `loadFavorites`, Favorit wartet auf vorgemerkte Anlage) · 2026-11-24 · 359a298 · [Bericht](docs/tasks/W.54.bericht.md)
+- [x] W.55 `pendingCreates`/`pendingDeletes` tabsicher per `update()`, `transferPending` unter Web Lock `my-cookbook-transfer` (`ifAvailable`, `store/transferLock.ts`) · 2026-11-24 · 359a298 · [Bericht](docs/tasks/W.54.bericht.md)
 - ~~W.51 `name: my-cookbook` in `docker-compose.yml.example`~~ verworfen 2026-11-24: nicht benötigt (PO)
 - [x] W.34 Karten kennzeichnen „Nur auf diesem Gerät“ / „Vom Server abgelehnt“ (`store.localStatus`), auch kompakt · 2026-11-18 · `957605a`
 - [x] W.36 Frontend-Kleinkram: `no-footer`, `views/Settings.vue` entfernt, `manifest.webmanifest` als `application/manifest+json` · 2026-11-18 · `9b5720c`
