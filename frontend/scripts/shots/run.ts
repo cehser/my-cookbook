@@ -237,6 +237,8 @@ async function runStep(page: Page, step: Step): Promise<void> {
     }
     await page.locator(step.upload).first().setInputFiles(files);
     if (step.waitFor) await page.locator(step.waitFor).first().waitFor();
+  } else if ("fill" in step) {
+    await page.locator(step.fill).first().fill(step.text);
   } else {
     await page.locator(step.scrollTo).first().scrollIntoViewIfNeeded();
   }
