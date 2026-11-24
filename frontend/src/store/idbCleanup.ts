@@ -24,14 +24,25 @@
  * - **Favoriten-Vormerkungen** (`pendingFavorites`, W.54) des Nutzers nach
  *   denselben Regeln wie die Upload-Vormerkungen (nur nach einer Liste aus
  *   der API, gleiche Lesereihenfolge), aber nicht in der Reihe der Uploads.
+ * - **Detail-Einträge** (`recipe:<uuid>`, 12.3) nach denselben Regeln; sie
+ *   bleiben zusätzlich, solange irgendein Nutzer einen Entwurf,
+ *   Entwurfsfotos oder eine Upload-Vormerkung zu dem Rezept hat.
  *
  * Einträge anderer Nutzer bleiben unberührt. Jeder Fehler (IndexedDB, Netz)
  * bleibt still: Was nicht sicher verwaist ist, bleibt liegen.
  */
 
 import { del } from "idb-keyval";
-import { deleteStoredImages, listStoredImages } from "@/js/draftImages";
-import { readPendingCreates } from "@/js/offlineCache";
+import {
+  deleteStoredImages,
+  listStoredImages,
+  storedImageRecipeIds,
+} from "@/js/draftImages";
+import {
+  deleteRecipeDetail,
+  listRecipeDetailIds,
+  readPendingCreates,
+} from "@/js/offlineCache";
 import { sameUser } from "@/auth/userId";
 import { DRAFT_PREFIX } from "@/composables/useDraft";
 import { afterUploads } from "@/store/imageUploads";
@@ -62,6 +73,7 @@ export interface CleanupReport {
   draftImages: number;
   uploads: number;
   favorites: number;
+  details: number;
 }
 
 /** UUIDs der Entwürfe des Nutzers samt Altschlüsseln (für alle sichtbar). */
@@ -165,6 +177,41 @@ async function cleanupFavorites(ctx: CleanupContext): Promise<number> {
   return orphans.size;
 }
 
+/** UUIDs aller Entwürfe in localStorage, gleich welches Nutzers. */
+function allDraftUuids(): Set<string> {
+  const uuids = new Set<string>();
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key?.startsWith(DRAFT_PREFIX)) {
+      uuids.add(key.slice(key.lastIndexOf(":") + 1));
+    }
+  }
+  return uuids;
+}
+
+/**
+ * Detail-Einträge (`recipe:<uuid>`, 12.3) zu Rezepten, die es nicht mehr
+ * gibt. Bleiben: Entwurf, Entwurfsfotos oder Upload-Vormerkung (alle
+ * Nutzer; das Detail ist die mögliche Basis, O17), sonst wie `isOrphan`.
+ * Reihenfolge: Detail-Einträge → Entwürfe und Fotos → Vormerkung →
+ * Löschungen → Liste.
+ */
+async function cleanupDetails(ctx: CleanupContext): Promise<number> {
+  const cached = await listRecipeDetailIds();
+  if (cached.length === 0) return 0;
+  const drafts = allDraftUuids();
+  const images = await storedImageRecipeIds();
+  const known = await knownRecipes(ctx);
+  let removed = 0;
+  for (const uuid of cached) {
+    if (drafts.has(uuid) || images.has(uuid)) continue;
+    if (!(await isOrphan(uuid, ctx.sub, known))) continue;
+    await deleteRecipeDetail(uuid);
+    removed++;
+  }
+  return removed;
+}
+
 /**
  * Einmal aufräumen; Fehler bleiben still (Bericht zählt nur Gelöschtes).
  * `base: false` lässt Altbestand und Entwurfsfotos aus (schon erledigt).
@@ -173,7 +220,12 @@ export async function cleanupIdb(
   ctx: CleanupContext,
   { base = true, now = Date.now() }: { base?: boolean; now?: number } = {},
 ): Promise<CleanupReport> {
-  const report: CleanupReport = { draftImages: 0, uploads: 0, favorites: 0 };
+  const report: CleanupReport = {
+    draftImages: 0,
+    uploads: 0,
+    favorites: 0,
+    details: 0,
+  };
   if (base) {
     try {
       await del(LEGACY_PICTURES_KEY);
@@ -196,6 +248,11 @@ export async function cleanupIdb(
       report.favorites = await cleanupFavorites(ctx);
     } catch (e) {
       console.warn("[IdbCleanup] Favoriten-Vormerkung nicht aufgeräumt", e);
+    }
+    try {
+      report.details = await cleanupDetails(ctx);
+    } catch (e) {
+      console.warn("[IdbCleanup] Detail-Cache nicht aufgeräumt", e);
     }
   }
   return report;
