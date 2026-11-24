@@ -90,7 +90,7 @@ function amountOf(ingredient: Ingredient) {
         <div class="col-4 ingredient-amount">
           <template v-if="amountOf(ingredient).spoken !== null"
             ><span aria-hidden="true">{{ amountOf(ingredient).shown }}</span
-            ><span class="visually-hidden">{{
+            ><span class="visually-hidden amount-spoken">{{
               amountOf(ingredient).spoken
             }}</span></template
           ><template v-else>{{ amountOf(ingredient).shown }}</template>
@@ -154,6 +154,12 @@ function amountOf(ingredient: Ingredient) {
 .ingredient-amount {
   font-weight: var(--font-weight-semibold);
   color: var(--color-text-muted);
+}
+
+/* Nur für Screenreader: beim Kopieren nicht „1½1,5 TL“ (U.26) */
+.amount-spoken {
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .ingredient-name {
