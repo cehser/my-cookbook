@@ -1,6 +1,6 @@
 # Bericht U.22: „Bild übernehmen“ für Bearbeiter
 
-> Branch `U.22-bild-uebernehmen` · Basis `becd309` (HEAD-Start `c2dad67`, dazwischen nur `docs(roadmap)`) · Stand siehe letzter Commit · 2026-11-24 · Dauer: 08:08 – 09:02 (54 min), Nacharbeit 1: 09:06 – 09:24 (18 min); Warten an Checkpoints 0 min · Status: fertig
+> Branch `U.22-bild-uebernehmen` · Basis `becd309` (HEAD-Start `c2dad67`, dazwischen nur `docs(roadmap)`) · Stand siehe letzter Commit · 2026-11-24 · Dauer: 08:08 – 09:02 (54 min), Nacharbeit 1: 09:06 – 09:24 (18 min), Nacharbeit 2: 09:24 – 09:29 (5 min); Warten an Checkpoints 0 min · Status: fertig
 
 ## Ergebnis
 Hat ein Rezept nur ein verlinktes Bild (`imageurl` mit `http…`, kein eigenes Foto), sehen Bearbeiter den Hinweis „Bild nur verlinkt“ mit „Bild übernehmen“. Er steht in der Rezeptansicht unter der Zubereitung und im Editor unter dem Bild. Der neue Endpunkt `POST /v1/recipes/{id}/image-from-url` lädt das Bild herunter, legt es als Foto ab (neue ID) und leert `imageurl`. Ansicht, Liste und Detail-Cache zeigen danach das Foto, dazu kommt ein Toast. Bei einem Fehler erscheint eine Meldung mit dem Grund vom Server, der Link bleibt. Leser und vorgemerkte Rezepte sehen nichts, offline ist der Knopf gesperrt. Der Download ist für alle drei Wege gemeinsam (Endpunkt, Speichern, Sammelmigration) und gegen SSRF geschützt.
@@ -21,7 +21,9 @@ Hat ein Rezept nur ein verlinktes Bild (`imageurl` mit `http…`, kein eigenes F
 - `4d6dc22` fix(images): Download robuster gegen Fehler, NAT64 und IPv6-lose Netze (Nacharbeit 1)
 - `5375323` fix(images): Pixelgrenze 50 Mio. für alle Bilder (Nacharbeit 1)
 - `51aa3de` docs(images): Rule zu Download-Modul, NAT64, Adressfolge und Pixelgrenze (Nacharbeit 1)
-- (Bericht-Nachtrag, `docs:`)
+- `1e00085` docs: Bericht U.22 um Nacharbeit 1 ergänzt
+- `15ee252` Merge branch 'main' into U.22-bild-uebernehmen (Nacharbeit 2)
+- (Bericht-Nachtrag Runde 2, `docs:`)
 
 ## Verifikation
 - Frontend:
@@ -106,6 +108,24 @@ Hat ein Rezept nur ein verlinktes Bild (`imageurl` mit `http…`, kein eigenes F
     - Backend +24 (`test_image_download.py` 33 → 51, `test_image_processing.py` +3, `db/test_admin_images.py` 9 → 12)
     - Langsamste neue: `test_over_pixel_limit_rejected_before_decoding` 0,22 s, `test_truncated_gif_is_not_image` 0,15 s
   - `main` nicht hereingeholt (laut Vorgabe).
+- **Runde 2** (09:24 – 09:29 laut `date`): `main` mit W.50/W.52/W.53 per `git merge main` hereingeholt → `15ee252`
+  - Konflikt nur in `.claude/rules/frontend.md`: Beide Inhalte sind erhalten.
+    - Punkt „Bild nur verlinkt“ (U.22)
+    - Punkt „Verwaltung“ in der Fassung von `main` (W.50: 409 für den letzten Admin, `apiDetail`)
+    - Diff gegen `main` in der Rule: nur die eine U.22-Zeile
+  - Die übrigen Dateien (`recipeStore.ts`, `recipeStore.spec.ts`, `Edit.spec.ts`, Shots `rezept.ts`, Rule `backend-db.md`) hat git automatisch zusammengeführt.
+  - Altsystem geprüft: Mein Code (`adoptLinkedImage` in `recipeStore.ts`, die Specs, `LinkedImageHint`, `Edit.vue`, `EditImage.vue`) nutzt weder `setRecipePicture` noch `recipe_pictures` noch `fileStorage.ts`. Treffer gibt es nur noch in `store/idbCleanup.ts` und dessen Spec aus `main` (Löschen des Altbestands).
+  - Verifikation nach dem Merge:
+    - Frontend:
+      - `lint:check` grün (14,0 s), `typecheck` grün (10,0 s), `build` grün (4,9 s)
+      - `npm test` 83 Dateien, 1049 Tests grün (11,0 s, Seed 1795508809567)
+      - `npm audit --audit-level=high` Exit 0
+    - Backend:
+      - `uv sync --frozen` ok, `uv audit` ohne Funde
+      - `ruff check` grün, `ruff format --check` → 77 Dateien formatiert
+      - `pytest` 304 bestanden, 60 übersprungen (2,03 s)
+      - `pytest -m db` gegen `postgres:16-alpine` 60 bestanden (17,98 s), Container danach entfernt
+  - Tests Runde 2: keine eigenen. Der Zuwachs (Frontend 1034 → 1049, DB 56 → 60) stammt aus `main`.
 
 ## Abweichungen vom Auftrag
 - **Statuscodes:** 422 für „kein verlinktes Bild“, internes Ziel, kein Bild und „zu groß“; 502 für „nicht erreichbar“ (Gegenstelle). Der Auftrag nannte nur 422 für den fehlenden Link.
