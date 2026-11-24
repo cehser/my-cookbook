@@ -15,7 +15,8 @@ import {
   writeRecipes,
   writeSettings,
 } from "@/js/offlineCache";
-import { api, ApiError, isClientError } from "@/api/client";
+import { api, ApiError, ConflictError, isClientError } from "@/api/client";
+import { generateUUID } from "@/js/uuid";
 import { recipeApi, type RecipeDetail } from "@/api/recipes";
 import { canDeleteRecipe, canEdit } from "@/auth/role";
 import {
@@ -54,9 +55,11 @@ import {
   type TransferHost,
 } from "@/store/transferRun";
 import {
+  loadCompleteEntry,
   loadCompleteRecipe,
   loadRecipeDetailFromApi,
   prefetchRecipeDetails,
+  type CompleteEntry,
 } from "@/store/recipeDetails";
 import { scheduleIdbCleanup } from "@/store/idbCleanup";
 import { forgetRecipeImages } from "@/js/draftImages";
@@ -72,7 +75,12 @@ import {
   type ScheduleResult,
   type UndoResult,
 } from "@/store/scheduledDeletes";
-import { saveChange, sessionError, type SaveResult } from "@/store/saveRecipe";
+import {
+  saveChange,
+  sessionError,
+  type SaveCondition,
+  type SaveResult,
+} from "@/store/saveRecipe";
 import {
   markListRows,
   mergeFetched,
@@ -133,6 +141,13 @@ function sessionExpired(): AppendResult {
 export const useRecipeStore = defineStore("recipe", {
   state: () => ({
     recipes: [] as Recipe[],
+    /**
+     * Revision je Listenzeile (12.4), neben dem `Recipe` (O16): aus der
+     * API-Liste und aus jeder Serverantwort, die die Zeile zugleich angleicht.
+     * Nur im Speicher; Zeilen aus dem Cache haben keine (Tag-PUT dann ohne
+     * Basis wie vor 12.4).
+     */
+    listRevisions: {} as Record<string, string>,
     settings: { ...default_settings } as Settings,
     /**
      * Rolle aus Server oder Cache bekannt? Bis dahin gilt der Vorgabewert
@@ -342,6 +357,7 @@ export const useRecipeStore = defineStore("recipe", {
       }
       if (recipes) {
         this.recipes = withoutHeld(markListRows(recipes, pending), held);
+        this.listRevisions = {};
       }
       if (favorites) {
         this.favorites = withPendingFavorites(favorites, pendingFavorites);
@@ -391,6 +407,7 @@ export const useRecipeStore = defineStore("recipe", {
           if (isClientError(e)) {
             // z. B. 403 für `pending`: verbindlich keine Rezepte, kein Cache
             this.recipes = [];
+            this.listRevisions = {};
             return "api";
           }
           console.warn("API load failed, falling back to IDB", e);
@@ -398,6 +415,8 @@ export const useRecipeStore = defineStore("recipe", {
       }
 
       console.warn("Read recipes from idb");
+      // Zeilen ohne Serverantwort: keine Revision (Tag-PUT ohne Basis)
+      this.listRevisions = {};
       const val = await readRecipes();
       if (val) {
         const pending = await listPending();
@@ -636,6 +655,7 @@ export const useRecipeStore = defineStore("recipe", {
         (id) => id !== recipe.recipe_uuid,
       );
       void writeRecipeDetail(recipe, detail.revision);
+      this.listRevisions[recipe.recipe_uuid] = detail.revision;
       noteCreated(recipe);
       const index = this.recipes.findIndex(
         (r) => r.recipe_uuid === recipe.recipe_uuid,
@@ -653,8 +673,15 @@ export const useRecipeStore = defineStore("recipe", {
      * raus: Das Backend ersetzt `data` vollständig, Zutaten und Schritte
      * wären weg (`failed` mit `IncompleteRecipeError`, unabhängig vom
      * Aufrufer).
+     *
+     * `condition` (Editor, 12.4): bedingt speichern, siehe `saveChange`. Bei
+     * `ConflictError` übernehmen Liste und Detail-Cache die aktuelle Fassung
+     * des Servers (`noteServerVersion`).
      */
-    async setRecipe(recipe: Recipe): Promise<SaveResult> {
+    async setRecipe(
+      recipe: Recipe,
+      condition?: SaveCondition,
+    ): Promise<SaveResult> {
       if (recipe.listOnly) {
         return { status: "failed", error: new IncompleteRecipeError() };
       }
@@ -663,14 +690,21 @@ export const useRecipeStore = defineStore("recipe", {
         copy,
         recipeToPayload(copy),
         this.pendingIds.includes(copy.recipe_uuid),
+        condition,
       );
-      if (result.status === "failed") return result;
+      if (result.status === "failed") {
+        if (result.error instanceof ConflictError) {
+          this.noteServerVersion(result.error.current);
+        }
+        return result;
+      }
       // Detail-Cache aus der Antwort: Inhalt und Revision gehören zusammen
       if (result.status === "saved") {
         void writeRecipeDetail(
           detailToRecipe(result.detail),
           result.detail.revision,
         );
+        this.listRevisions[copy.recipe_uuid] = result.detail.revision;
       }
       this.applySaved(copy.recipe_uuid, () => copy, result);
       return result;
@@ -678,7 +712,9 @@ export const useRecipeStore = defineStore("recipe", {
 
     /**
      * Speichert nur die Tags (`PUT` ohne `data`: Die Listenzeile kennt
-     * Zutaten und Schritte nicht). Ergebnis wie `setRecipe`.
+     * Zutaten und Schritte nicht). Ergebnis wie `setRecipe`. Mit Revision der
+     * Listenzeile bedingt (12.4): Bei 409 zeigt die Liste danach den Stand
+     * des Servers (`failed` mit `ConflictError`); ohne Revision unbedingt.
      */
     async setRecipeTags(uuid: string, tags: string[]): Promise<SaveResult> {
       const current = this.recipes.find((r) => r.recipe_uuid === uuid);
@@ -687,12 +723,19 @@ export const useRecipeStore = defineStore("recipe", {
       }
       // Vorgemerkt: Die Listenzeile ist das vollständige Rezept
       const changed = { ...deepCopyJSON(current), tags: [...tags] };
+      const baseRevision = this.listRevisions[uuid];
       const result = await saveChange(
         changed,
         { tags: [...tags] },
         this.pendingIds.includes(uuid),
+        baseRevision ? { baseRevision, revision: generateUUID() } : undefined,
       );
-      if (result.status === "failed") return result;
+      if (result.status === "failed") {
+        if (result.error instanceof ConflictError) {
+          this.noteServerVersion(result.error.current, { listRow: true });
+        }
+        return result;
+      }
       if (result.status === "saved") {
         void writeRecipeDetail(
           detailToRecipe(result.detail),
@@ -700,7 +743,46 @@ export const useRecipeStore = defineStore("recipe", {
         );
       }
       this.applySaved(uuid, (r) => ({ ...r, tags: [...tags] }), result);
+      // Die Zeile gleicht dem Server nur, wenn sie ihn vorher kannte (Basis)
+      if (result.status === "saved" && baseRevision) {
+        this.listRevisions[uuid] = result.detail.revision;
+      }
       return result;
+    },
+
+    /**
+     * Fassung aus einer Serverantwort (409 beim bedingten Speichern, Bild
+     * übernommen, Nährwerte; 12.4) samt Revision in Detail-Cache und Liste
+     * übernehmen. `listRow`: Die Liste hält eine
+     * Listenzeile (Karte), sie bleibt eine; sonst die vollständige Fassung
+     * wie nach `setRecipe`.
+     */
+    noteServerVersion(detail: RecipeDetail, { listRow = false } = {}) {
+      const recipe = detailToRecipe(detail);
+      void writeRecipeDetail(recipe, detail.revision);
+      const index = this.recipes.findIndex(
+        (r) => r.recipe_uuid === recipe.recipe_uuid,
+      );
+      if (index < 0) return;
+      const row = this.recipes[index];
+      const next =
+        listRow || row.listOnly
+          ? listItemToRecipe({
+              id: detail.id,
+              recipe_name: detail.recipe_name,
+              author: recipe.author ?? null,
+              subtitle: recipe.subtitle ?? null,
+              tags: detail.tags,
+              imageurl: recipe.imageurl ?? null,
+              first_image_id: detail.first_image_id,
+              updated_at: detail.updated_at,
+              created_by: detail.created_by,
+              revision: detail.revision,
+            })
+          : recipe;
+      this.listRevisions[recipe.recipe_uuid] = detail.revision;
+      this.recipes.splice(index, 1, next);
+      this.saveRecipes();
     },
 
     /**
@@ -712,23 +794,35 @@ export const useRecipeStore = defineStore("recipe", {
      * Rezept wird neu geladen, damit der Stand des Servers erscheint;
      * scheitert das Neuladen, bleibt es still bei `recipe: null`. Andere
      * Fehler werden geworfen (`ApiError` mit Klartext, `OfflineError`,
-     * Timeout); dann bleibt alles unverändert.
+     * Timeout); dann bleibt alles unverändert. `revision` (12.4) nur nach
+     * Erfolg: Revision des Servers nach der Übernahme (der Editor nimmt sie
+     * als Basis, das Speichern danach ist kein Konflikt mit sich selbst).
      */
-    async adoptLinkedImage(
-      uuid: string,
-    ): Promise<{ recipe: Recipe | null; conflict: ApiError | null }> {
+    async adoptLinkedImage(uuid: string): Promise<{
+      recipe: Recipe | null;
+      conflict: ApiError | null;
+      revision?: string;
+    }> {
       let recipe: Recipe | null;
       let conflict: ApiError | null = null;
       try {
         const detail = await recipeApi.adoptImage(uuid);
-        recipe = detailToRecipe(detail);
-        void writeRecipeDetail(recipe, detail.revision);
+        // Liste und Detail-Cache auf den Stand der Antwort, samt Revision
+        this.noteServerVersion(detail);
+        return {
+          recipe: detailToRecipe(detail),
+          conflict,
+          revision: detail.revision,
+        };
       } catch (e) {
         if (!(e instanceof ApiError && e.status === 409)) throw e;
         conflict = e;
         recipe = await this.loadRecipeDetailFromApi(uuid).catch(() => null);
         if (!recipe) return { recipe, conflict };
       }
+      // Ohne Revision der Antwort gleicht die Zeile nicht mehr sicher dem
+      // Server: Tag-PUT wieder ohne Basis
+      delete this.listRevisions[uuid];
       // Listenzeile bleibt Listenzeile: nur Bildfelder und Zeitstempel
       this.applySaved(
         uuid,
@@ -751,14 +845,9 @@ export const useRecipeStore = defineStore("recipe", {
      */
     async estimateNutrition(uuid: string): Promise<Recipe> {
       const detail = await recipeApi.estimateNutrition(uuid);
-      const recipe = detailToRecipe(detail);
-      void writeRecipeDetail(recipe, detail.revision);
-      this.applySaved(
-        uuid,
-        (r) => ({ ...r, lastUpdated: recipe.lastUpdated }),
-        { status: "saved" },
-      );
-      return recipe;
+      // Liste (Listenzeile bleibt Listenzeile) und Detail-Cache samt Revision
+      this.noteServerVersion(detail);
+      return detailToRecipe(detail);
     },
 
     /** Gespeicherte Änderung in die Liste übernehmen (nicht gelöschte). */
@@ -836,9 +925,16 @@ export const useRecipeStore = defineStore("recipe", {
       this.recipes = withoutHeld(this.withPendingIds(merged, pending), held);
       void writeRecipes(deepCopyJSON(this.recipes));
       // Revision direkt aus der API-Liste, nie über das `Recipe` (O16)
-      void this.prefetchRecipeDetails(
-        new Map(listed.map((item) => [item.id, item.revision])),
-      );
+      const revisions = new Map(listed.map((item) => [item.id, item.revision]));
+      // Während des Abrufs angelegte Zeilen behalten ihre (`insertCreated`)
+      const kept: Record<string, string> = {};
+      for (const r of this.recipes) {
+        const revision =
+          revisions.get(r.recipe_uuid) ?? this.listRevisions[r.recipe_uuid];
+        if (revision) kept[r.recipe_uuid] = revision;
+      }
+      this.listRevisions = kept;
+      void this.prefetchRecipeDetails(revisions);
     },
 
     // --- Detail (Ablauf in `store/recipeDetails.ts`) ---
@@ -846,6 +942,11 @@ export const useRecipeStore = defineStore("recipe", {
     /** Vollständige Fassung oder `null`, siehe `loadCompleteRecipe`. */
     loadCompleteRecipe(recipe: Recipe): Promise<Recipe | null> {
       return loadCompleteRecipe(recipe);
+    },
+
+    /** Vollständige Fassung samt Revision (Editor, 12.4), siehe `loadCompleteEntry`. */
+    loadCompleteEntry(recipe: Recipe): Promise<CompleteEntry | null> {
+      return loadCompleteEntry(recipe, this.listRevisions[recipe.recipe_uuid]);
     },
 
     loadRecipeDetailFromApi(id: string): Promise<Recipe> {

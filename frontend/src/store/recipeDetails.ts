@@ -15,11 +15,7 @@ import {
   looksLikeListRow,
   withoutListOnly,
 } from "@/js/recipeMapping";
-import {
-  readRecipeDetail,
-  readRecipeDetailEntry,
-  writeRecipeDetail,
-} from "@/js/offlineCache";
+import { readRecipeDetailEntry, writeRecipeDetail } from "@/js/offlineCache";
 import type { Recipe } from "@/types/recipe";
 
 /**
@@ -31,30 +27,60 @@ import type { Recipe } from "@/types/recipe";
 export async function loadCompleteRecipe(
   recipe: Recipe,
 ): Promise<Recipe | null> {
-  if (!recipe.listOnly && recipe.ingredients?.length) return recipe;
+  return (await loadCompleteEntry(recipe))?.recipe ?? null;
+}
+
+/** Vollständige Fassung samt Revision (12.4); `null` wie `loadCompleteRecipe`. */
+export interface CompleteEntry {
+  recipe: Recipe;
+  /** Revision genau dieser Fassung; `null`: unbekannt (O17) */
+  revision: string | null;
+}
+
+/**
+ * Wie `loadCompleteRecipe`, dazu die Revision der gelieferten Fassung (Basis
+ * des Editors, 12.4): von der API aus der Antwort, aus dem Detail-Cache aus
+ * der Hülle (Altformat: `null`). Ist schon `recipe` vollständig (vorgemerkt,
+ * nach dem Speichern in der Liste), gilt `listRevision` (Revision der
+ * Listenzeile), sonst `null`.
+ */
+export async function loadCompleteEntry(
+  recipe: Recipe,
+  listRevision?: string,
+): Promise<CompleteEntry | null> {
+  if (!recipe.listOnly && recipe.ingredients?.length) {
+    return { recipe, revision: listRevision ?? null };
+  }
   if (navigator.onLine && (await isAuthenticated())) {
     try {
-      return await loadRecipeDetailFromApi(recipe.recipe_uuid);
+      return await loadDetailEntryFromApi(recipe.recipe_uuid);
     } catch {
       // API nicht erreichbar: Detail-Cache
     }
   }
-  const cached = await readRecipeDetail(recipe.recipe_uuid);
+  const cached = await readRecipeDetailEntry(recipe.recipe_uuid);
   // Ein leerer Cache-Eintrag kann eine früher gespeicherte Listenzeile
   // sein (Tag-Fehler vor W.37): nicht als vollständig nehmen
-  if (cached && !(recipe.listOnly && looksLikeListRow(cached))) {
-    return withoutListOnly(cached);
+  if (cached && !(recipe.listOnly && looksLikeListRow(cached.recipe))) {
+    return {
+      recipe: withoutListOnly(cached.recipe),
+      revision: cached.revision ?? null,
+    };
   }
   // Vorgemerkt bzw. neu ohne Zutaten: ist bereits vollständig
-  return recipe.listOnly ? null : recipe;
+  return recipe.listOnly ? null : { recipe, revision: listRevision ?? null };
+}
+
+async function loadDetailEntryFromApi(id: string): Promise<CompleteEntry> {
+  const detail = await recipeApi.get(id);
+  const recipe = detailToRecipe(detail);
+  void writeRecipeDetail(recipe, detail.revision);
+  return { recipe, revision: detail.revision };
 }
 
 /** Detail von der API holen und samt Revision in den Detail-Cache schreiben. */
 export async function loadRecipeDetailFromApi(id: string): Promise<Recipe> {
-  const detail = await recipeApi.get(id);
-  const recipe = detailToRecipe(detail);
-  void writeRecipeDetail(recipe, detail.revision);
-  return recipe;
+  return (await loadDetailEntryFromApi(id)).recipe;
 }
 
 /**
