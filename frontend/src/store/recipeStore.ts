@@ -743,6 +743,24 @@ export const useRecipeStore = defineStore("recipe", {
       return { recipe, conflict };
     },
 
+    /**
+     * Nährwerte schätzen (13.2, `POST /ai/recipes/{id}/nutrition`). Nach
+     * Erfolg gehen Detail-Cache (mit der Revision der Antwort) und Liste
+     * (Zeitstempel; Listenzeilen bleiben Listenzeilen) mit; geliefert wird das
+     * Rezept laut Server. Fehler werden geworfen, dann bleibt alles, wie es ist.
+     */
+    async estimateNutrition(uuid: string): Promise<Recipe> {
+      const detail = await recipeApi.estimateNutrition(uuid);
+      const recipe = detailToRecipe(detail);
+      void writeRecipeDetail(recipe, detail.revision);
+      this.applySaved(
+        uuid,
+        (r) => ({ ...r, lastUpdated: recipe.lastUpdated }),
+        { status: "saved" },
+      );
+      return recipe;
+    },
+
     /** Gespeicherte Änderung in die Liste übernehmen (nicht gelöschte). */
     applySaved(
       uuid: string,

@@ -28,6 +28,40 @@ export interface Yield {
   value: number;
 }
 
+/** Nährwerte (13.2): kcal und Gramm */
+export interface NutritionValues {
+  kcal: number;
+  protein_g: number;
+  fat_g: number;
+  carbs_g: number;
+}
+
+/** Annahme der KI zu einer Zutat (ganze Rezeptmenge) */
+export interface NutritionItem extends NutritionValues {
+  ingredient: string;
+  grams: number;
+}
+
+/**
+ * KI-Schätzung der Nährwerte (13.2), vom Backend nachgerechnet und
+ * gespeichert. `basis` und `stale` setzt nur das Backend; ein PUT übernimmt
+ * das Feld nicht aus dem Body (nur `null` entfernt es). Im geteilten Link
+ * fehlen `basis` und `model`.
+ */
+export interface Nutrition {
+  per_portion: NutritionValues;
+  /** Portionen bei der Schätzung, `null`: Werte für das ganze Rezept */
+  portions: number | null;
+  /** Einheit der Portionen bei der Schätzung („Stück“), `null`: ohne */
+  unit?: string | null;
+  items: NutritionItem[];
+  basis?: string;
+  model?: string;
+  estimated_at: string;
+  /** Zutaten, Portionen oder deren Einheit seit der Schätzung geändert */
+  stale: boolean;
+}
+
 export interface Recipe {
   recipe_uuid: string;
   recipe_name: string;
@@ -48,6 +82,8 @@ export interface Recipe {
   steps: Step[];
   imageurl?: string | null;
   recalc_exp?: number;
+  /** KI-Schätzung (13.2), nur Anzeige; der Editor zeigt sie nicht */
+  nutrition?: Nutrition;
   sections: Section[];
   lastUpdated: string;
   first_image_id?: string;

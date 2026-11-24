@@ -116,6 +116,26 @@ describe("recipePdfDefinition", () => {
     expect(def.info.title).toBe("Apfelkuchen");
   });
 
+  it("Nährwerte (13.2): kompakte Zeile unter der Infozeile, unabhängig von den Portionen", () => {
+    const nutrition = {
+      per_portion: { kcal: 254, protein_g: 4.4, fat_g: 11.6, carbs_g: 33 },
+      portions: 4,
+      items: [],
+      basis: "b",
+      model: "m",
+      estimated_at: "2026-11-24T12:00:00+00:00",
+      stale: true,
+    };
+    const def = recipePdfDefinition(recipe({ nutrition }), options());
+    expect(texts(def.content).slice(2, 4)).toEqual([
+      sep("Gesamtzeit 1 Std. 30 Min.  ·  8 Stück  ·  Mittel"),
+      "≈ 250 kcal · 4 g Eiweiß · 12 g Fett · 33 g KH je Portion (geschätzt, veraltet)",
+    ]);
+    expect(
+      texts(recipePdfDefinition(recipe(), options()).content),
+    ).not.toContain(expect.stringContaining("kcal"));
+  });
+
   it("Zutaten umgerechnet mit Bruch, Einheit, Verarbeitung und Notiz", () => {
     const all = texts(recipePdfDefinition(recipe(), options()).content);
     expect(all).toContain("400 g");

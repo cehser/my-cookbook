@@ -484,6 +484,7 @@ function close() {
         :recipe="current_recipe"
         :image-src="pictureSrc"
         title-tag="h2"
+        :with-nutrition="false"
       />
     </BModal>
   </div>

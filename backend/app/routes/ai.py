@@ -24,7 +24,12 @@ from app.database import get_db
 from app.models.user import AppUser
 from app.schemas.ai import AIImportResponse, AIRecipe
 from app.services.image_download import FetchedPage, ImageDownloadError, fetch_page_html
-from app.services.openai_client import get_client, openai_errors, require_openai_key
+from app.services.openai_client import (
+    get_client,
+    openai_errors,
+    require_openai_key,
+    unusable_answer,
+)
 from app.services.page_image import ai_image_in_input, choose_image
 from app.services.site_settings import get_site_settings
 
@@ -60,13 +65,6 @@ SYSTEM_PROMPT = _load_system_prompt()
 # ---------------------------------------------------------------------------
 
 
-def _unusable_answer() -> HTTPException:
-    return HTTPException(
-        status_code=status.HTTP_502_BAD_GATEWAY,
-        detail="Die KI-Antwort war unvollständig oder ungültig. Bitte erneut versuchen.",
-    )
-
-
 async def _extract_recipe(
     model: str, user_input: str | list[dict[str, Any]], *, web_search: bool = False
 ) -> AIImportResponse:
@@ -88,7 +86,7 @@ async def _extract_recipe(
     except ValidationError as exc:
         # openai validiert das Schema schon in parse(); das ist kein OpenAIError.
         logger.warning("Antwort passt nicht zum Rezeptschema (Modell %s): %s", model, exc)
-        raise _unusable_answer() from exc
+        raise unusable_answer() from exc
 
     recipe = response.output_parsed
     if response.status != "completed" or recipe is None:
@@ -98,7 +96,7 @@ async def _extract_recipe(
             response.status,
             response.incomplete_details,
         )
-        raise _unusable_answer()
+        raise unusable_answer()
     return AIImportResponse(recipe=recipe, model=model)
 
 

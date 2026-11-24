@@ -9,6 +9,7 @@ from typing import Any
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.recipe_time import normalize_times
+from app.schemas.nutrition import Nutrition
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -117,6 +118,8 @@ class RecipeData(BaseModel):
     sections: list[Section] = Field(default_factory=lambda: [Section()])
     imageurl: str | None = None
     recalc_exp: float | None = None
+    # KI-Schätzung (13.2); `stale` berechnet das Backend bei jedem Speichern neu
+    nutrition: Nutrition | None = None
     model_config = {"extra": "allow"}
 
     @model_validator(mode="before")

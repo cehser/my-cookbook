@@ -263,8 +263,9 @@ Verbindlich für alle Texte in `src`, auch `aria-label`, Toasts, Fehlermeldungen
 | Editor | **Speichern, Schließen, Entwurf, Verwerfen, Abschnitt, Weitere Angaben** | — |
 | Zeiten | **Std.**, **Min.** | „h“, „Minuten“ in Anzeigen |
 | Rückfragen | Verb auf dem Knopf (**Löschen/Behalten**, **Abmelden/Angemeldet bleiben**) | „OK/Abbrechen“ |
+| Nährwerte | **Nährwerte** (schätzen, neu schätzen), **geschätzt**, **veraltet**; **Eiweiß / Fett / Kohlenhydrate**, kompakt **KH**; Einheiten **kcal**, **g**, für Screenreader „Kilokalorien“, „Gramm“ | „Protein(e)“, „Kalorien“, „Kohlehydrate“ |
 
-`src/glossary.spec.ts` sucht nach den ersetzten Begriffen („AI-Import“, „Share-Link“, „Units“, „Freigaben“); neue ersetzte Begriffe dort ergänzen.
+`src/glossary.spec.ts` sucht nach den ersetzten Begriffen („AI-Import“, „Share-Link“, „Units“, „Freigaben“, „Protein(e)“, „Kalorien“, „Kohlehydrate“); neue ersetzte Begriffe dort ergänzen.
 
 ---
 

@@ -19,6 +19,7 @@ from app.routes import (
     health,
     images,
     me,
+    nutrition,
     recipes,
     shares,
     tags,
@@ -93,6 +94,7 @@ app.include_router(images.router)
 app.include_router(admin_images.router)
 app.include_router(admin_export.router)
 app.include_router(ai.router)
+app.include_router(nutrition.router)
 app.include_router(favorites.router)
 app.include_router(tags.router)
 app.include_router(shares.router)

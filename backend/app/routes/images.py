@@ -40,7 +40,7 @@ def _image_to_dict(img: RecipeImage) -> dict:
     }
 
 
-async def _get_recipe_or_404(recipe_id: uuid.UUID, db: AsyncSession) -> Recipe:
+async def get_recipe_or_404(recipe_id: uuid.UUID, db: AsyncSession) -> Recipe:
     result = await db.execute(select(Recipe).where(Recipe.id == recipe_id))
     recipe = result.scalar_one_or_none()
     if recipe is None:
@@ -76,7 +76,7 @@ async def upload_image(
 
     ``kind=source`` speichert eine Vorlage des Foto-Imports (nie Titelbild).
     """
-    await _get_recipe_or_404(recipe_id, db)
+    await get_recipe_or_404(recipe_id, db)
 
     if file.content_type not in image_service.ALLOWED_MIME:
         allowed = ", ".join(image_service.ALLOWED_MIME)
@@ -136,7 +136,7 @@ async def list_images(
     _user: AppUser = Depends(require_readonly),
 ):
     """List all images for a recipe (optional nur eine Bildart)."""
-    await _get_recipe_or_404(recipe_id, db)
+    await get_recipe_or_404(recipe_id, db)
 
     query = select(RecipeImage).where(RecipeImage.recipe_id == recipe_id)
     if kind is not None:

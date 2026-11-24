@@ -1,6 +1,6 @@
 /** Rezeptansicht (U.4, U.11, U.15, U.21). */
 
-import type { Scenario, Theme } from "../types.ts";
+import type { DeviceName, Scenario, Theme } from "../types.ts";
 import { SERVER_ID, apfelkuchen, user } from "./common.ts";
 
 const LASAGNE_ID = "3f9a6c2e-81d4-4b7a-9e05-7c1d2b8a4f36";
@@ -69,6 +69,41 @@ const lasagne = {
   },
 };
 
+// 13.2: Schätzung zur Lasagne (Werte je Portion, Annahmen je Zutat)
+function lasagneNutrition(stale: boolean) {
+  const item = (
+    ingredient: string,
+    grams: number,
+    kcal: number,
+    protein_g: number,
+    fat_g: number,
+    carbs_g: number,
+  ) => ({ ingredient, grams, kcal, protein_g, fat_g, carbs_g });
+  const items = [
+    item("Zwiebel", 80, 32, 1, 0, 6),
+    item("Hackfleisch", 600, 1500, 108, 120, 0),
+    item("Milch", 928, 576, 31, 32, 43),
+    item("Muskatnuss", 1, 5, 0, 0.4, 0.5),
+  ];
+  // Wie das Backend: Summe der Annahmen geteilt durch die Portionen (≈ 350 kcal)
+  const per = (key: "kcal" | "protein_g" | "fat_g" | "carbs_g") =>
+    items.reduce((sum, i) => sum + i[key], 0) / 6;
+  return {
+    per_portion: {
+      kcal: per("kcal"),
+      protein_g: per("protein_g"),
+      fat_g: per("fat_g"),
+      carbs_g: per("carbs_g"),
+    },
+    portions: 6,
+    unit: "Portionen",
+    items,
+    basis: "shots",
+    model: "gpt-6-luna",
+    estimated_at: "2026-11-24T12:00:00+00:00",
+    stale,
+  };
+}
 const linsen = {
   id: LINSEN_ID,
   recipe_name: "Linsensuppe",
@@ -500,4 +535,31 @@ export const scenarios: Scenario[] = [
     responses: { "GET /recipes": { status: 503 } },
     waitForText: "Rezept nicht verfügbar",
   },
+  // 13.2: Nährwerte unter der Infozeile, zugeklappt, aufgeklappt, veraltet
+  ...(["", "offen", "veraltet"] as const).map((variant) => ({
+    name: `rezept-naehrwerte${variant ? `-${variant}` : ""}`,
+    description: `Rezeptansicht mit Nährwerten (13.2)${
+      variant === "offen"
+        ? ": aufgeklappt mit Annahmen je Zutat"
+        : variant === "veraltet"
+          ? ": veraltet mit „Neu schätzen“"
+          : ""
+    }`,
+    route: `/recipe/${LASAGNE_ID}`,
+    seed: {
+      user,
+      serverRecipes: [
+        {
+          ...lasagne,
+          data: {
+            ...lasagne.data,
+            nutrition: lasagneNutrition(variant === "veraltet"),
+          },
+        },
+      ],
+    },
+    devices: ["iphone-se", "desktop"] as DeviceName[],
+    waitForText: "je Portion (geschätzt)",
+    clicks: variant === "offen" ? [".recipe-nutrition summary"] : [],
+  })),
 ];

@@ -17,6 +17,7 @@ from app.models.image import IMAGE_KIND_PHOTO, RecipeImage
 from app.models.recipe import Recipe, pin_revision, unpin_revision
 from app.models.tag import RecipeTag, Tag
 from app.models.user import AppUser
+from app.recipe_nutrition import storable_data
 from app.schemas.recipe import (
     EMPTYING_UPDATE_DETAIL,
     RecipeCreate,
@@ -24,7 +25,6 @@ from app.schemas.recipe import (
     RecipeListResponse,
     RecipeResponse,
     RecipeUpdate,
-    normalize_recipe_data,
     would_empty_recipe,
 )
 from app.services.image_download import (
@@ -48,7 +48,7 @@ UNIQUE_VIOLATION = "23505"
 # ---------------------------------------------------------------------------
 
 
-async def _get_recipe_or_404(recipe_id: uuid.UUID, db: AsyncSession) -> Recipe:
+async def get_recipe_or_404(recipe_id: uuid.UUID, db: AsyncSession) -> Recipe:
     result = await db.execute(select(Recipe).where(Recipe.id == recipe_id))
     recipe = result.scalar_one_or_none()
     if recipe is None:
@@ -111,13 +111,13 @@ def _recipe_to_response(
     )
 
 
-async def _recipe_response(recipe: Recipe, db: AsyncSession) -> RecipeResponse:
+async def recipe_response(recipe: Recipe, db: AsyncSession) -> RecipeResponse:
     tags = await _get_tags_for_recipe(recipe.id, db)
     first_image_id = await _get_first_image_id(recipe.id, db)
     return _recipe_to_response(recipe, tags, first_image_id)
 
 
-async def _lock_recipe_or_404(recipe_id: uuid.UUID, db: AsyncSession) -> Recipe:
+async def lock_recipe_or_404(recipe_id: uuid.UUID, db: AsyncSession) -> Recipe:
     """Rezeptzeile bis zum Ende der Transaktion sperren und frisch aus der DB lesen.
 
     Bewusst bis zum Commit, auch während eines Downloads der ``imageurl`` (bis 30 s):
@@ -234,7 +234,7 @@ async def get_recipe(
     user: AppUser = Depends(require_readonly),
     db: AsyncSession = Depends(get_db),
 ):
-    recipe = await _get_recipe_or_404(recipe_id, db)
+    recipe = await get_recipe_or_404(recipe_id, db)
     tags = await _get_tags_for_recipe(recipe_id, db)
     first_image_id = await _get_first_image_id(recipe_id, db)
     return _recipe_to_response(recipe, tags, first_image_id)
@@ -263,7 +263,7 @@ async def create_recipe(
     user: AppUser = Depends(require_editor),
     db: AsyncSession = Depends(get_db),
 ):
-    data = normalize_recipe_data(body.data.model_dump())
+    data = storable_data(body.data)
 
     recipe = Recipe(
         recipe_name=body.recipe_name,
@@ -334,17 +334,17 @@ async def update_recipe(
 ):
     if body.base_revision is None:
         # Unbedingt wie vor 12.2 (alte PWA-Stände); die neue Revision setzt `before_update`
-        recipe = await _get_recipe_or_404(recipe_id, db)
+        recipe = await get_recipe_or_404(recipe_id, db)
     else:
         # Bedingt (K-B): unter Sperre bis zum Commit, vor jeder Änderung und jedem Download
-        recipe = await _lock_recipe_or_404(recipe_id, db)
+        recipe = await lock_recipe_or_404(recipe_id, db)
         if recipe.revision == body.revision:
             # Wiederholung (Antwort ging verloren): aktueller Stand, keine zweite Änderung
-            response = await _recipe_response(recipe, db)
+            response = await recipe_response(recipe, db)
             await db.rollback()
             return response
         if recipe.revision != body.base_revision:
-            current = await _recipe_response(recipe, db)
+            current = await recipe_response(recipe, db)
             await db.rollback()
             raise HTTPException(
                 status_code=409,
@@ -352,7 +352,8 @@ async def update_recipe(
             )
 
     # Vor jeder Änderung am Objekt prüfen: PUT ersetzt `data`, ein Merge gibt es nicht
-    new_data = normalize_recipe_data(body.data.model_dump()) if body.data is not None else None
+    # `nutrition.stale` immer neu, nie aus dem Body (13.2)
+    new_data = storable_data(body.data, recipe.data, update=True) if body.data is not None else None
     if new_data is not None and would_empty_recipe(recipe.data, new_data):
         raise HTTPException(status_code=422, detail=EMPTYING_UPDATE_DETAIL)
 
@@ -380,7 +381,7 @@ async def update_recipe(
         unpin_revision(recipe)
     await db.refresh(recipe)
 
-    return await _recipe_response(recipe, db)
+    return await recipe_response(recipe, db)
 
 
 # ---------------------------------------------------------------------------
@@ -415,7 +416,7 @@ async def adopt_recipe_image(
     db: AsyncSession = Depends(get_db),
 ):
     """Lädt ``data.imageurl`` herunter, speichert es als Foto und leert ``imageurl``."""
-    recipe = await _get_recipe_or_404(recipe_id, db)
+    recipe = await get_recipe_or_404(recipe_id, db)
     try:
         await adopt_linked_image(recipe, db, user.oidc_sub)
     except ImageDownloadError as e:
@@ -450,7 +451,7 @@ async def delete_recipe(
     user: AppUser = Depends(require_editor),
     db: AsyncSession = Depends(get_db),
 ):
-    recipe = await _get_recipe_or_404(recipe_id, db)
+    recipe = await get_recipe_or_404(recipe_id, db)
     if not can_delete_recipe(user, recipe.created_by):
         raise HTTPException(
             status_code=403, detail="Nur eigene Rezepte löschen (Rolle Verwalten: alle)"
@@ -473,7 +474,7 @@ async def set_recipe_tags(
     user: AppUser = Depends(require_editor),
     db: AsyncSession = Depends(get_db),
 ):
-    await _get_recipe_or_404(recipe_id, db)
+    await get_recipe_or_404(recipe_id, db)
     await sync_tags(recipe_id, tags, db)
     await db.commit()
     return await _get_tags_for_recipe(recipe_id, db)

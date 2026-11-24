@@ -37,7 +37,8 @@ from app.config import settings
 from app.models.image import ImageKind, RecipeImage
 from app.models.recipe import Recipe
 from app.models.user import AppUser
-from app.schemas.recipe import RecipeData, normalize_recipe_data
+from app.recipe_nutrition import storable_data
+from app.schemas.recipe import RecipeData
 from app.services import images as image_service
 from app.services.export import EXPORT_FORMAT, EXPORT_VERSION
 from app.services.recipe_tags import sync_tags
@@ -270,7 +271,7 @@ async def _apply_recipe(
     written: list[image_service.StoredImage],
 ) -> list[RecipeImage]:
     """Rezept, Tags und Bilder schreiben (ohne Commit); gibt die ersetzten Bilder zurück."""
-    data = normalize_recipe_data(doc.data.model_dump())
+    data = storable_data(doc.data)
     old_images: list[RecipeImage] = []
     if existing is not None:
         rows = await db.execute(select(RecipeImage).where(RecipeImage.recipe_id == doc.id))
