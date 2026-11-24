@@ -16,33 +16,20 @@ import { useToast } from "@/composables/useToast";
 import { useConfirm } from "@/composables/useConfirm";
 import { useEditLeave } from "@/composables/useEditLeave";
 import { useDraft, type DraftEntry } from "@/composables/useDraft";
-import { editorRecipe, useEditBase } from "@/composables/useEditBase";
+import { useEditBase } from "@/composables/useEditBase";
 import { useEditImages } from "@/composables/useEditImages";
+import { NOT_LOADABLE_TEXT, useEditSave } from "@/composables/useEditSave";
 import { useEditHistory } from "@/composables/useEditHistory";
 import { useNewRecipe } from "@/composables/useNewRecipe";
 import { useSessionSub } from "@/composables/useSessionSub";
 import { useRecipeStore } from "@/store/recipeStore";
 import { editStatus } from "@/js/editStatus";
-import { findInvalidQuantity } from "@/js/invalidQuantity";
 import { normalizeForEditor } from "@/js/recipeSections";
 import {
   applyAdoptedImage,
   imageOriginText,
   showLinkedImageHint,
 } from "@/js/linkedImage";
-import {
-  TITLE_MISSING_TEXT,
-  dropEmptyRows,
-  saveBlockedText,
-} from "@/js/recipeRows";
-import {
-  LOCAL_PENDING_TEXT,
-  LOCAL_REJECTED_TEXT,
-  saveFailedMessage,
-} from "@/js/appendFeedback";
-import { deepCopyJSON } from "@/js/deepCopy";
-import { ConflictError } from "@/api/client";
-import type { RecipeDetail } from "@/api/recipes";
 import type { Recipe } from "@/types/recipe";
 
 const props = defineProps<{ id: string }>();
@@ -112,7 +99,6 @@ const images = useEditImages({
 const { file, deleteImage: delete_image, sources, pictureSrc } = images;
 const imageChanged = images.changed;
 const hasChanges = computed(() => isDirty.value || imageChanged.value);
-const saving = ref(false);
 const editRoot = ref<HTMLElement>();
 const showPreview = ref(false);
 
@@ -183,6 +169,32 @@ const { undo, redo, canUndo, canRedo, reset } = useEditHistory(
   },
 );
 
+// Detail nicht ladbar: Die Listenzeile hat keine Zutaten und Schritte, ein
+// Speichern ersetzte das Rezept auf dem Server (der Store lehnt es zusätzlich ab)
+const listRowOnly = computed(() => current_recipe.value?.listOnly === true);
+const notLoadable = computed(
+  () => isLoaded.value && (loadFailed.value || listRowOnly.value),
+);
+
+// --- Speichern (Prüfungen, PUT gegen die Basis, Konflikt-Sheet) ---
+const { saving, saveRecipe } = useEditSave({
+  current: current_recipe,
+  loadedSnapshot,
+  currentJson,
+  hasChanges,
+  isNew,
+  notLoadable: () => listRowOnly.value || notLoadable.value,
+  editRoot,
+  focusTitle,
+  base,
+  images,
+  create: newMode.create,
+  discardDraft,
+  onTheirs: () => {
+    bannerFor.value = null;
+  },
+});
+
 const status = computed(() =>
   editStatus({
     saving: saving.value,
@@ -202,145 +214,6 @@ onKeyStroke("s", (e) => {
     void saveRecipe();
   }
 });
-
-// Detail nicht ladbar: Die Listenzeile hat keine Zutaten und Schritte, ein
-// Speichern ersetzte das Rezept auf dem Server (der Store lehnt es zusätzlich ab)
-const listRowOnly = computed(() => current_recipe.value?.listOnly === true);
-const notLoadable = computed(
-  () => isLoaded.value && (loadFailed.value || listRowOnly.value),
-);
-const NOT_LOADABLE_TEXT =
-  "Rezept konnte nicht geladen werden. Bearbeiten ist erst wieder möglich, wenn der Server erreichbar ist.";
-/**
- * Speichern. `true`, wenn nichts offen bleibt (gespeichert, vorgemerkt oder
- * unverändert); bei `failed` bleiben Entwurf und Änderungen, der Grund kommt
- * als Toast. Ein neues Rezept wird dabei angelegt (`appendRecipe`).
- */
-async function saveRecipe(): Promise<boolean> {
-  const recipe = current_recipe.value;
-  if (!recipe || saving.value) return false;
-  if (listRowOnly.value || notLoadable.value) {
-    toast(NOT_LOADABLE_TEXT, "danger");
-    return false;
-  }
-  // Rotes Mengenfeld: Das Rezept hält noch den alten Wert, nicht speichern
-  const invalid = findInvalidQuantity(editRoot.value);
-  if (invalid) {
-    toast(invalid.message, "warning");
-    // Zugeklappte „Weitere Angaben“ (Zeiten) öffnen, sonst kein Fokus möglich
-    const details = invalid.field.closest("details");
-    if (details) details.open = true;
-    // nach dem Schließen eines Sheets (Verlassen), das den Fokus zurückgibt
-    void nextTick(() => invalid.field.focus());
-    return false;
-  }
-  // Ohne Titel bzw. Inhalt nicht senden (422, W.40; neues Rezept: 7.1)
-  const saved = JSON.parse(loadedSnapshot.value || "null") as Recipe | null;
-  const blocked = saveBlockedText(recipe, saved, isNew.value);
-  if (blocked) {
-    toast(blocked, "warning");
-    if (blocked === TITLE_MISSING_TEXT) focusTitle();
-    return false;
-  }
-  dropEmptyRows(recipe);
-  if (!hasChanges.value && !isNew.value) {
-    toast("Unverändert.", "success");
-    return true;
-  }
-  const uuid = recipe.recipe_uuid;
-  const changes = images.current();
-  const settleLink = images.dropLinkedImage(recipe, changes);
-  const json = JSON.stringify(recipe);
-  // Zeitstempel nur an der gesendeten Kopie: Aus dem lebenden Rezept
-  // schreibt der Entwurf, nach `failed` stünde dort sonst „jetzt“ (12.4)
-  const sending: Recipe = {
-    ...deepCopyJSON(recipe),
-    lastUpdated: new Date().toISOString(),
-  };
-  saving.value = true;
-  const answer: SaveAnswer = {};
-  try {
-    // Neues Rezept: anlegen (meldet selbst); sonst PUT gegen die Basis
-    const status = await settleLink(
-      isNew.value ? newMode.create(sending) : saveExisting(sending, answer),
-    );
-    if (!status) return false;
-    await images.commit(uuid, changes, status);
-    // Nur verwerfen, was gespeichert wurde (nicht spätere Eingaben)
-    if (currentJson.value === json) discardDraft();
-    if (status === "local") loadedSnapshot.value = json;
-    // Gespeichert bzw. angelegt: Antwort-Revision wird Basis
-    else {
-      base.setLoaded(
-        answer.revision ?? store.listRevisions[uuid] ?? null,
-        json,
-      );
-    }
-    return true;
-  } finally {
-    saving.value = false;
-    // Konflikt: Rückfrage erst nach dem Speichern (aus dem Verlassen-Sheet
-    // ist die Navigation dann abgebrochen, das Sheet übernimmt)
-    if (answer.conflict) {
-      void resolveConflict(answer.conflict, answer.unknownBase);
-    }
-  }
-}
-
-/** Ergebnis des PUT für `saveRecipe`: Revision bzw. Serverfassung bei 409. */
-interface SaveAnswer {
-  revision?: string | null;
-  conflict?: RecipeDetail;
-  /** Abweichung bei Basis ohne Revision (O17), kein 409 des Servers */
-  unknownBase?: boolean;
-}
-
-/**
- * PUT eines vorhandenen Rezepts gegen die Basis, mit Meldung; `null` bei
- * `failed`. Ein Konflikt kommt in `answer.conflict` zurück.
- */
-async function saveExisting(recipe: Recipe, answer: SaveAnswer) {
-  const result = await base.save(recipe);
-  if (result.status === "failed") {
-    if (result.error instanceof ConflictError) {
-      answer.conflict = result.error.current;
-      answer.unknownBase = result.error.unknownBase;
-    } else toast(saveFailedMessage(result.error), "danger");
-    return null;
-  }
-  // Fremd abgelehnt: bleibt nur hier, wird nicht übertragen
-  if (result.status === "saved") {
-    answer.revision = result.detail?.revision ?? null;
-    toast("Gespeichert.", "success");
-  } else if (result.stillRejected) toast(LOCAL_REJECTED_TEXT, "warning");
-  else toast(LOCAL_PENDING_TEXT, "warning");
-  return result.status;
-}
-
-/**
- * Konflikt beim Speichern (12.4, Minimal-Sheet): „Meine übernehmen“ setzt
- * die Serverfassung als Basis und speichert erneut (überschreibt bewusst),
- * „Meine verwerfen“ zeigt sie und verwirft Entwurf und Fotos, Abbrechen
- * lässt Editor und Entwurf, wie sie sind (die Basis bleibt; erneutes
- * Speichern fragt wieder). Gespeicherter Stand und Basis gehören danach
- * zusammen, sonst gälte der Editor als geändert, wo er es nicht ist.
- */
-async function resolveConflict(current: RecipeDetail, unknownBase = false) {
-  const name = current_recipe.value?.recipe_name || current.recipe_name;
-  const choice = await base.askConflict(name, { unknownBase });
-  if (!choice || current_recipe.value?.recipe_uuid !== current.id) return;
-  const theirs = editorRecipe(current);
-  base.setLoaded(current.revision, JSON.stringify(theirs));
-  if (choice === "mine") {
-    await saveRecipe();
-    return;
-  }
-  bannerFor.value = null;
-  current_recipe.value = theirs;
-  images.clear();
-  discardDraft();
-  toast("Änderungen verworfen, aktueller Stand geladen.", "info");
-}
 
 // „Bild nur verlinkt“ (E6): nur für Rezepte, die der Server schon hat
 const linkedRecipeId = computed(() => {
