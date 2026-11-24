@@ -39,6 +39,9 @@ vi.mock("@/api/favorites", () => ({
 vi.mock("@/api/images", () => ({
   imageApi: { list: vi.fn(), upload: vi.fn(), delete: vi.fn() },
 }));
+vi.mock("@/store/idbCleanup", () => ({
+  scheduleIdbCleanup: vi.fn(() => null),
+}));
 vi.mock("@/auth/session", () => ({
   ensureAuth: vi.fn(),
   isAuthenticated: vi.fn(),
@@ -55,7 +58,6 @@ import {
   type RecipeDetail,
   type RecipeListItem,
 } from "@/api/recipes";
-import { imageApi, type ImageInfo } from "@/api/images";
 import {
   readFavorites,
   readRecipeDetail,
@@ -75,6 +77,7 @@ import {
 } from "@/auth/session";
 import type { PendingCreate } from "@/js/offlineCache";
 import { useRecipeStore } from "@/store/recipeStore";
+import { scheduleIdbCleanup } from "@/store/idbCleanup";
 import { appendFailedMessage } from "@/js/appendFeedback";
 import type { Settings } from "@/types/settings";
 import type { Recipe } from "@/types/recipe";
@@ -171,51 +174,6 @@ describe("recipeStore: Rolle und Bearbeitungsrecht", () => {
     expect(store.dataSource).toBe("cache");
     expect(store.settings.role).toBe("editor");
     expect(store.roleKnown).toBe(true);
-  });
-});
-
-describe("recipeStore.setRecipePicture", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    setActivePinia(createPinia());
-    vi.mocked(isAuthenticated).mockResolvedValue(true);
-  });
-
-  it("ersetzt nur Fotos, Vorlagen bleiben", async () => {
-    vi.mocked(imageApi.list).mockResolvedValue([
-      { id: "foto-alt" } as ImageInfo,
-    ]);
-    vi.mocked(imageApi.upload).mockResolvedValue({
-      id: "foto-neu",
-    } as ImageInfo);
-    const store = useRecipeStore();
-    store.recipes = [
-      { recipe_uuid: "r1", first_image_id: "foto-alt" } as Recipe,
-    ];
-
-    const picture = new File(["x"], "foto.jpg", { type: "image/jpeg" });
-    await store.setRecipePicture({ uuid: "r1", picture });
-
-    expect(imageApi.list).toHaveBeenCalledWith("r1", "photo");
-    expect(imageApi.delete).toHaveBeenCalledWith("r1", "foto-alt");
-    expect(imageApi.upload).toHaveBeenCalledWith("r1", picture);
-    expect(store.recipes[0].first_image_id).toBe("foto-neu");
-  });
-
-  it("entfernt beim Löschen nur Fotos", async () => {
-    vi.mocked(imageApi.list).mockResolvedValue([
-      { id: "foto-alt" } as ImageInfo,
-    ]);
-    const store = useRecipeStore();
-    store.recipes = [
-      { recipe_uuid: "r1", first_image_id: "foto-alt" } as Recipe,
-    ];
-
-    await store.setRecipePicture({ uuid: "r1", picture: null });
-
-    expect(imageApi.list).toHaveBeenCalledWith("r1", "photo");
-    expect(imageApi.delete).toHaveBeenCalledTimes(1);
-    expect(store.recipes[0].first_image_id).toBeUndefined();
   });
 });
 
@@ -1375,6 +1333,18 @@ describe("recipeStore.loadAll: dataSource", () => {
     expect(store.dataSource).toBe("cache");
     expect(store.recipeListSource).toBe("cache");
     expect(ids(store)).toEqual(["lokal-1"]);
+    // Aufräumen (W.53) nach dem Laden mit bekanntem sub, ohne Upload-Teil
+    expect(scheduleIdbCleanup).toHaveBeenCalledTimes(1);
+    const ctx = vi.mocked(scheduleIdbCleanup).mock.calls[0][0];
+    expect(ctx).toMatchObject({ sub: "user-a", listFromApi: false });
+    expect([...ctx.recipeIds()]).toEqual(["lokal-1"]);
+  });
+
+  it("Login folgt: kein Aufräumen (sub und Daten nicht verbindlich)", async () => {
+    vi.mocked(ensureAuth).mockResolvedValue("rejected");
+    vi.mocked(loginFollows).mockReturnValueOnce(true);
+    await useRecipeStore().loadAll();
+    expect(scheduleIdbCleanup).not.toHaveBeenCalled();
   });
 });
 

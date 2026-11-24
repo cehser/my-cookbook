@@ -102,6 +102,17 @@ export function uploadQueuedImages(
   return next;
 }
 
+/**
+ * `fn` in der Reihe der Upload-Läufe ausführen: nach dem laufenden und dem
+ * wartenden Lauf, ein später angeforderter Lauf wartet auf `fn`. Für das
+ * Aufräumen der Vormerkung (W.53), das sonst einem Lauf Einträge entzöge.
+ */
+export function afterUploads<T>(fn: () => Promise<T>): Promise<T> {
+  const next = tail.then(fn);
+  tail = next.catch(() => EMPTY);
+  return next;
+}
+
 async function run({
   sub,
   skip,

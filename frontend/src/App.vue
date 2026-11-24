@@ -85,7 +85,6 @@ onMounted(() => {
   // Wartet intern auf den Auth-Zustand (inkl. Token-Erneuerung). Auf
   // /callback ist noch keine Sitzung da; geladen wird dann über userLoaded.
   void store.loadAll();
-  store.loadRecipePictures();
 
   // Session Restore: redirect to last recipe if cold-starting on home
   // Use window.location.pathname (not route.path) because the router
@@ -175,6 +174,8 @@ onMounted(() => {
 
   /* Borders & Dividers */
   --color-border: #e0dbd5;
+  /* Ränder von Eingabefeldern: ≥ 3:1 gegen alle Flächen (WCAG 1.4.11) */
+  --color-border-strong: #857b73;
   --color-divider: #ede9e3;
 
   /* Neutrale Knöpfe (btn-secondary, btn-light) */
@@ -293,6 +294,7 @@ html[data-bs-theme="dark"] {
   --color-text-on-danger: #1e1b18;
 
   --color-border: #3d3733;
+  --color-border-strong: #857c74;
   --color-divider: #322d29;
 
   --color-neutral-bg: #3d3733;

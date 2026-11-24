@@ -15,7 +15,6 @@ const { store } = vi.hoisted(() => ({
     settings: { role: "editor" },
     recipes: [],
     setRecipe: vi.fn(),
-    setRecipePicture: vi.fn(),
     localStatus: () => null,
   },
 }));

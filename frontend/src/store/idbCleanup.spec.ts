@@ -1,0 +1,253 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// IndexedDB als Map (wie imageUploads.spec.ts)
+const idb = vi.hoisted(() => new Map<string, unknown>());
+vi.mock("idb-keyval", () => ({
+  get: vi.fn(async (key: string) => structuredClone(idb.get(key))),
+  set: vi.fn(async (key: string, value: unknown) => {
+    idb.set(key, structuredClone(value));
+  }),
+  del: vi.fn(async (key: string) => {
+    idb.delete(key);
+  }),
+  keys: vi.fn(async () => [...idb.keys()]),
+}));
+vi.mock("@/js/offlineCache", () => ({
+  readPendingCreates: vi.fn(async () => []),
+}));
+vi.mock("@/store/pendingDeletes", () => ({
+  heldDeletions: vi.fn(async () => new Set<string>()),
+}));
+vi.mock("@/store/serverCreator", () => ({
+  serverCreator: vi.fn(async () => "own"),
+}));
+vi.mock("@/store/pendingCreates", () => ({
+  isForeign: (e: { foreign?: boolean; rejected?: number }) =>
+    e.foreign === true || e.rejected === 409,
+}));
+
+import { keys } from "idb-keyval";
+import { readPendingCreates, type PendingCreate } from "@/js/offlineCache";
+import { heldDeletions } from "@/store/pendingDeletes";
+import { serverCreator } from "@/store/serverCreator";
+import {
+  cleanupIdb,
+  DRAFT_IMAGE_MIN_AGE_MS,
+  resetIdbCleanup,
+  scheduleIdbCleanup,
+  type CleanupContext,
+} from "@/store/idbCleanup";
+
+const NOW = 1_800_000_000_000;
+const OLD = NOW - DRAFT_IMAGE_MIN_AGE_MS - 1;
+const photo = { type: "image/jpeg", data: new ArrayBuffer(1) };
+
+function putDraftImages(sub: string, uuid: string, savedAt?: number) {
+  idb.set(`draftImages:${sub}:${uuid}`, { sub, uuid, savedAt, photo });
+}
+function putUpload(sub: string, uuid: string) {
+  idb.set(`imageUploads:${sub}:${uuid}`, { sub, uuid, photo });
+}
+function pending(uuid: string, extra: Partial<PendingCreate> = {}) {
+  return { recipe: { recipe_uuid: uuid }, sub: "user-a", ...extra };
+}
+const ctx = (recipeIds: string[] = [], listFromApi = true): CleanupContext => ({
+  sub: "user-a",
+  listFromApi,
+  recipeIds: () => recipeIds,
+});
+const stored = () => [...idb.keys()].sort();
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  idb.clear();
+  localStorage.clear();
+  resetIdbCleanup();
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("cleanupIdb: Entwurfsfotos", () => {
+  it("verwaistes Foto wird entfernt, Foto mit Entwurf bleibt", async () => {
+    putDraftImages("user-a", "orphan", OLD);
+    putDraftImages("user-a", "no-time"); // vor W.53 ohne Zeitpunkt
+    putDraftImages("user-a", "with-draft", OLD);
+    putDraftImages("user-a", "legacy-draft", OLD);
+    putDraftImages("user-a", "young", NOW - 60_000); // anderer Tab schreibt
+    localStorage.setItem("draft:user-a:with-draft", "{}");
+    localStorage.setItem("draft:legacy-draft", "{}");
+
+    const report = await cleanupIdb(ctx(), { now: NOW });
+
+    expect(report.draftImages).toBe(2);
+    expect(stored()).toEqual([
+      "draftImages:user-a:legacy-draft",
+      "draftImages:user-a:with-draft",
+      "draftImages:user-a:young",
+    ]);
+  });
+
+  it("Entwurf eines fremden Nutzers zählt nicht, seine Fotos bleiben", async () => {
+    putDraftImages("user-a", "r1", OLD);
+    putDraftImages("user-b", "r1", OLD);
+    localStorage.setItem("draft:user-b:r1", "{}");
+
+    await cleanupIdb(ctx(), { now: NOW });
+
+    expect(stored()).toEqual(["draftImages:user-b:r1"]);
+  });
+});
+
+describe("cleanupIdb: Upload-Vormerkung", () => {
+  it("verwaiste Vormerkung wird entfernt, vorgemerktes Rezept bleibt", async () => {
+    putUpload("user-a", "listed");
+    putUpload("user-a", "pending");
+    putUpload("user-a", "pending-other-user");
+    putUpload("user-a", "held");
+    putUpload("user-a", "deleted");
+    putUpload("user-a", "foreign-id");
+    putUpload("user-a", "gone");
+    putUpload("user-a", "on-server");
+    putUpload("user-a", "outage");
+    vi.mocked(readPendingCreates).mockResolvedValue([
+      pending("pending"),
+      pending("pending-other-user", { sub: "user-b" }),
+      pending("deleted", { deleted: true }),
+      pending("foreign-id", { rejected: 409 }),
+    ] as PendingCreate[]);
+    vi.mocked(heldDeletions).mockResolvedValue(new Set(["held"]));
+    vi.mocked(serverCreator).mockImplementation(async (uuid) => {
+      if (uuid === "outage") throw new Error("offline");
+      return uuid === "gone" ? "missing" : "own";
+    });
+
+    const report = await cleanupIdb(ctx(["listed"]), { now: NOW });
+
+    expect(report.uploads).toBe(3);
+    expect(stored()).toEqual([
+      "imageUploads:user-a:held",
+      "imageUploads:user-a:listed",
+      "imageUploads:user-a:on-server",
+      "imageUploads:user-a:outage",
+      "imageUploads:user-a:pending",
+      "imageUploads:user-a:pending-other-user",
+    ]);
+    // Bekannte Rezepte kosten keine Rückfrage beim Server
+    expect(
+      vi
+        .mocked(serverCreator)
+        .mock.calls.map((c) => c[0])
+        .sort(),
+    ).toEqual(["gone", "on-server", "outage"]);
+  });
+
+  it("Rennen: währenddessen lokal angelegtes Rezept behält seine Fotos", async () => {
+    // Ein anderer Tab legt offline an, direkt nachdem das Aufräumen die
+    // Vormerkung gelesen hat: erst addPending, dann queueImageUploads
+    const pendingNow: PendingCreate[] = [];
+    vi.mocked(readPendingCreates).mockImplementation(async () => {
+      const snapshot = [...pendingNow];
+      pendingNow.push(pending("new-offline") as PendingCreate);
+      putUpload("user-a", "new-offline");
+      return snapshot;
+    });
+    vi.mocked(serverCreator).mockResolvedValue("missing"); // noch nicht übertragen
+
+    const report = await cleanupIdb(ctx(), { now: NOW });
+
+    expect(report.uploads).toBe(0);
+    expect(stored()).toEqual(["imageUploads:user-a:new-offline"]);
+  });
+
+  it("löscht den gefundenen Schlüssel, auch wenn der sub anders geschrieben ist", async () => {
+    const sub = "AAAA-bbbb";
+    idb.set(`imageUploads:${sub}:gone`, { sub, uuid: "gone", photo });
+    idb.set(`draftImages:${sub}:orphan`, { sub, uuid: "orphan", photo });
+    vi.mocked(serverCreator).mockResolvedValue("missing");
+
+    const report = await cleanupIdb(
+      { sub: "aaaabbbb", listFromApi: true, recipeIds: () => [] },
+      { now: NOW },
+    );
+
+    expect(report).toEqual({ draftImages: 1, uploads: 1 });
+    expect(stored()).toEqual([]);
+  });
+
+  it("ohne Liste aus der API bleibt die Upload-Vormerkung unberührt", async () => {
+    putUpload("user-a", "gone");
+    vi.mocked(serverCreator).mockResolvedValue("missing");
+
+    await cleanupIdb(ctx([], false), { now: NOW });
+
+    expect(stored()).toEqual(["imageUploads:user-a:gone"]);
+    expect(serverCreator).not.toHaveBeenCalled();
+  });
+
+  it("fremder Nutzer bleibt unberührt", async () => {
+    putUpload("user-b", "gone");
+    putDraftImages("user-b", "orphan", OLD);
+    vi.mocked(serverCreator).mockResolvedValue("missing");
+
+    const report = await cleanupIdb(ctx(), { now: NOW });
+
+    expect(report).toEqual({ draftImages: 0, uploads: 0 });
+    expect(stored()).toEqual([
+      "draftImages:user-b:orphan",
+      "imageUploads:user-b:gone",
+    ]);
+  });
+});
+
+describe("cleanupIdb: Altbestand und Fehler", () => {
+  it("recipe_pictures wird gelöscht", async () => {
+    idb.set("recipe_pictures", { r1: [] });
+    await cleanupIdb(ctx(), { now: NOW });
+    expect(idb.has("recipe_pictures")).toBe(false);
+  });
+
+  it("ein IDB-Fehler beim Aufräumen bleibt still", async () => {
+    putDraftImages("user-a", "orphan", OLD);
+    vi.mocked(keys).mockRejectedValue(new Error("IDB gesperrt"));
+
+    await expect(cleanupIdb(ctx(), { now: NOW })).resolves.toEqual({
+      draftImages: 0,
+      uploads: 0,
+    });
+    expect(idb.has("draftImages:user-a:orphan")).toBe(true);
+  });
+
+  it("Vormerkung nicht lesbar: keine Upload-Vormerkung wird gelöscht", async () => {
+    putUpload("user-a", "maybe-pending");
+    vi.mocked(readPendingCreates).mockRejectedValue(new Error("IDB"));
+    vi.mocked(serverCreator).mockResolvedValue("missing");
+
+    await cleanupIdb(ctx(), { now: NOW });
+
+    expect(stored()).toEqual(["imageUploads:user-a:maybe-pending"]);
+  });
+});
+
+describe("scheduleIdbCleanup", () => {
+  it("im Leerlauf, je Teil einmal je Seitenaufruf; Upload-Teil erst mit Liste aus der API", async () => {
+    const idle = vi.fn((fn: () => void) => fn());
+    vi.stubGlobal("requestIdleCallback", idle);
+    putUpload("user-a", "gone");
+    vi.mocked(serverCreator).mockResolvedValue("missing");
+
+    // Start offline: nur Altbestand und Entwurfsfotos
+    await scheduleIdbCleanup(ctx([], false));
+    expect(idle).toHaveBeenCalledTimes(1);
+    expect(idb.has("imageUploads:user-a:gone")).toBe(true);
+
+    // Später mit Liste aus der API: nur noch die Upload-Vormerkung
+    await scheduleIdbCleanup(ctx([], true));
+    expect(idb.has("imageUploads:user-a:gone")).toBe(false);
+
+    expect(scheduleIdbCleanup(ctx([], true))).toBeNull();
+    expect(idle).toHaveBeenCalledTimes(2);
+  });
+});
