@@ -11,6 +11,7 @@ import { useToast } from "@/composables/useToast";
 import { useRecipeStore } from "@/store/recipeStore";
 import { uploadImages } from "@/store/imageUploads";
 import { isEmptyImages, queueImageUploads } from "@/js/draftImages";
+import { dropLinkForSave } from "@/js/linkedImage";
 import type { Recipe } from "@/types/recipe";
 
 export const IMAGE_TOO_LARGE_TEXT =
@@ -121,21 +122,15 @@ export function useEditImages({
 
   /**
    * Vor dem Speichern: Ein gewähltes oder entferntes Foto (`changes.photo`)
-   * ersetzt auch das verlinkte Bild, `imageurl` wird am Rezept geleert (E6,
-   * U.25). Sonst erschiene der Link nach dem Speichern wieder bzw. der Server
-   * lüde ihn herunter. Liefert, was bei gescheitertem Speichern den Link
-   * zurücksetzt (sonst ginge er mit „Behalten“ und erneutem Speichern verloren).
+   * ersetzt auch das verlinkte Bild (E6, U.25, `dropLinkForSave`). Das
+   * Ergebnis umschließt das Speichern und setzt den Link zurück, wenn es
+   * scheitert, auch per Ausnahme.
    */
   function dropLinkedImage(
     recipe: Recipe,
     changes: ReturnType<typeof draft.current>,
-  ): () => void {
-    const link = recipe.imageurl;
-    if (changes.photo === undefined || !link) return () => {};
-    recipe.imageurl = null;
-    return () => {
-      if (recipe.imageurl == null) recipe.imageurl = link;
-    };
+  ) {
+    return dropLinkForSave(recipe, changes.photo !== undefined);
   }
 
   /**

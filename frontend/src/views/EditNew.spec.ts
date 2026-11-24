@@ -615,6 +615,28 @@ describe("Edit: verlinktes Bild entfernen (E6, U.25)", () => {
     expect(w.text()).toContain("Wird beim Speichern entfernt.");
   });
 
+  it("Modus „neu“ (KI-Import mit Bild-Link): Entfernen, Anlegen ohne `imageurl`", async () => {
+    const sent: unknown[] = [];
+    store.appendRecipe.mockImplementation(async (r: Recipe) => {
+      sent.push(r.imageurl);
+      return { status: "created", detail: { id: "k3" } };
+    });
+    stageNewRecipe({ ...LINKED, recipe_uuid: "k3" } as Recipe, {
+      changed: true,
+    });
+    const w = await open("k3");
+    expect(recipeOf(w).imageurl).toBe(LINK);
+    // Neues Rezept: kein Hinweis „Bild nur verlinkt“, aber „Entfernen“
+    expect(hint(w).exists()).toBe(false);
+    await removeButton(w)!.trigger("click");
+    await flushPromises();
+
+    await save(w);
+
+    expect(sent).toEqual([null]);
+    expect(recipeOf(w).imageurl).toBeNull();
+  });
+
   it("Foto ersetzt den Link: Speichern sendet `imageurl` leer (kein Download)", async () => {
     store.setRecipe.mockResolvedValue({ status: "saved" });
     const w = await open("r1", { flagged: false, existing: LINKED });

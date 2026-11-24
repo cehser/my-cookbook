@@ -23,6 +23,34 @@ export function showLinkedImageHint(
 }
 
 /**
+ * Vor dem Speichern (U.25): Ist ein Foto gewählt oder entfernt
+ * (`photoChanged`), ersetzt es das verlinkte Bild, `imageurl` wird am Rezept
+ * geleert. Sonst erschiene der Link nach dem Speichern wieder bzw. der Server
+ * lüde ihn herunter. Liefert `settle`: wartet das Speichern ab und setzt den
+ * Link zurück, wenn es scheitert (Ergebnis leer oder Ausnahme); sonst ginge er
+ * mit „Behalten“ und erneutem Speichern verloren.
+ */
+export function dropLinkForSave(
+  recipe: Recipe,
+  photoChanged: boolean,
+): <T>(saving: Promise<T>) => Promise<T> {
+  const link = recipe.imageurl;
+  const drop = photoChanged && !!link;
+  if (drop) recipe.imageurl = null;
+  return async (saving) => {
+    let saved = false;
+    try {
+      const result = await saving;
+      saved = !!result;
+      return result;
+    } finally {
+      // Nur zurück, solange niemand den Link inzwischen anders gesetzt hat
+      if (drop && !saved && recipe.imageurl == null) recipe.imageurl = link;
+    }
+  };
+}
+
+/**
  * Rezept nach „Bild übernehmen“ an Ort und Stelle angleichen: Bildfelder
  * laut Server, sonst unverändert (Ansicht bzw. Editor behalten ihren Stand).
  */
