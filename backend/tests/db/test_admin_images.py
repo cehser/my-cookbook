@@ -6,18 +6,17 @@ Der Download (``fetch_image_bytes``) ist ersetzt; SSRF und Grenzen prüft
 """
 
 import asyncio
-import io
 import uuid
 from pathlib import Path
 
 import httpx
 import pytest
-from PIL import Image
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.services import image_download
 from app.services import images as image_service
+from tests.db.helpers import png, waiting_on_locks
 
 pytestmark = pytest.mark.anyio
 
@@ -28,12 +27,6 @@ _REAL_FETCH = image_download.fetch_image_bytes
 async def _no_download(*_args, **_kwargs):
     # Download scheitert: Die URL bleibt im Rezept (wie bei toten Links)
     raise image_download.ImageDownloadError("unreachable", "Bild nicht erreichbar")
-
-
-def _png() -> bytes:
-    buf = io.BytesIO()
-    Image.new("RGB", (40, 30), (200, 80, 40)).save(buf, "PNG")
-    return buf.getvalue()
 
 
 async def _create(client: httpx.AsyncClient, name: str, imageurl: str | None) -> str:
@@ -47,7 +40,7 @@ async def _create(client: httpx.AsyncClient, name: str, imageurl: str | None) ->
 async def _upload(client: httpx.AsyncClient, recipe_id: str, kind: str) -> None:
     r = await client.post(
         f"/api/v1/recipes/{recipe_id}/images",
-        files={"file": ("bild.png", _png(), "image/png")},
+        files={"file": ("bild.png", png(), "image/png")},
         data={"kind": kind},
     )
     assert r.status_code == 201, r.text
@@ -100,7 +93,7 @@ async def test_adopt_linked_image(
     await as_db_user("admin")
     recipe_id = await _create(db_client, "Verlinkt", "https://example.org/a.jpg")
     editor = await as_db_user("editor")
-    urls = _serve(monkeypatch, _png())
+    urls = _serve(monkeypatch, png())
 
     r = await db_client.post(f"/api/v1/recipes/{recipe_id}/image-from-url")
 
@@ -186,7 +179,7 @@ async def test_save_and_migration_use_shared_download(
     async def _fetch(url: str) -> bytes:
         if "tot" in url:
             raise image_download.ImageDownloadError("unreachable", "Bild nicht erreichbar")
-        return _png()
+        return png()
 
     monkeypatch.setattr(image_download, "fetch_image_bytes", _fetch)
     r = await db_client.post("/api/v1/admin/migrate-images")
@@ -224,7 +217,7 @@ async def test_adopt_with_photo_409_keeps_link(
     await _upload(db_client, recipe_id, "photo")
     photos = await _photos(db_client, recipe_id)
     files = _files(uploads)
-    urls = _serve(monkeypatch, _png())
+    urls = _serve(monkeypatch, png())
 
     r = await db_client.post(f"/api/v1/recipes/{recipe_id}/image-from-url")
 
@@ -245,7 +238,7 @@ async def test_save_with_photo_clears_link_without_download(
     recipe_id = await _create(db_client, "Mit Foto", None)
     await _upload(db_client, recipe_id, "photo")
     photos = await _photos(db_client, recipe_id)
-    urls = _serve(monkeypatch, _png())
+    urls = _serve(monkeypatch, png())
 
     r = await db_client.put(
         f"/api/v1/recipes/{recipe_id}",
@@ -256,17 +249,6 @@ async def test_save_with_photo_clears_link_without_download(
     assert r.json()["data"]["imageurl"] is None
     assert urls == []
     assert await _photos(db_client, recipe_id) == photos
-
-
-async def _waiting_on_locks(engine: AsyncEngine) -> int:
-    async with engine.connect() as conn:
-        result = await conn.execute(
-            text(
-                "SELECT count(*) FROM pg_stat_activity "
-                "WHERE datname = current_database() AND wait_event_type = 'Lock'"
-            )
-        )
-        return result.scalar_one()
 
 
 @pytest.mark.parametrize("second", ["adopt", "save"])
@@ -280,7 +262,7 @@ async def test_concurrent_adoption_yields_one_photo(
 ) -> None:
     await as_db_user("editor")
     recipe_id = await _create(db_client, "Gleichzeitig", "https://example.org/a.jpg")
-    urls = _serve(monkeypatch, _png())
+    urls = _serve(monkeypatch, png())
 
     async def adopt() -> httpx.Response:
         return await db_client.post(f"/api/v1/recipes/{recipe_id}/image-from-url")
@@ -302,7 +284,7 @@ async def test_concurrent_adoption_yields_one_photo(
         requests = asyncio.gather(adopt(), adopt() if second == "adopt" else save())
         try:
             async with asyncio.timeout(10):
-                while await _waiting_on_locks(db_engine) < 2:
+                while await waiting_on_locks(db_engine) < 2:
                     await asyncio.sleep(0.05)
         finally:
             await tx.rollback()
@@ -348,7 +330,7 @@ async def test_put_during_download_wins(
             raise image_download.ImageDownloadError("unreachable", "Bild nicht erreichbar")
         r = await db_client.put(f"/api/v1/recipes/{recipe_id}", json={"data": new_data})
         assert r.status_code == 200, r.text
-        return _png()
+        return png()
 
     monkeypatch.setattr(image_download, "fetch_image_bytes", _fetch)
 
@@ -375,7 +357,7 @@ async def test_failed_commit_leaves_no_files(
 
     await as_db_user("editor")
     recipe_id = await _create(db_client, "Scheitert spät", None)
-    _serve(monkeypatch, _png())
+    _serve(monkeypatch, png())
 
     async def _broken(*_args, **_kwargs) -> None:
         raise RuntimeError("Tags kaputt")
@@ -446,7 +428,7 @@ async def test_unexpected_error_never_breaks_save_or_migration(
     async def _fetch(url: str) -> bytes:
         if "bricht" in url:
             raise RuntimeError("unerwartet")
-        return _png()
+        return png()
 
     monkeypatch.setattr(image_download, "fetch_image_bytes", _fetch)
 
