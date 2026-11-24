@@ -41,7 +41,8 @@ export function listItemToRecipe(item: RecipeListItem): Recipe {
 
 /**
  * Detailantwort der API als vollständiges Rezept. Die Revision bleibt
- * draußen (O16), auch ein `revision` in `data` aus Altbestand.
+ * draußen (O16), auch ein `revision` in `data` aus Altbestand. Felder, die
+ * die API neben `data` liefert, gewinnen gegen Altfelder in `data` (W.75).
  */
 export function detailToRecipe(detail: RecipeDetail): Recipe {
   const {
@@ -49,6 +50,10 @@ export function detailToRecipe(detail: RecipeDetail): Recipe {
     created_by: _cb,
     listOnly: _lo,
     revision: _rev,
+    lastUpdated: _lu,
+    recipe_uuid: _uuid,
+    recipe_name: _name,
+    tags: _tags,
     ...data
   } = (detail.data ?? {}) as Record<string, unknown>;
   return normalizeRecipeTimes({
