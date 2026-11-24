@@ -132,6 +132,46 @@ export const scenarios: Scenario[] = [
     responses: { "GET /recipes/:id": { status: 503 } },
     waitForText: "Rezept konnte nicht geladen werden",
   },
+  // 12.4: Speichern gegen die Basis, inzwischen anderswo gespeichert (409)
+  {
+    name: "edit-konflikt-sheet",
+    description:
+      "Editor (12.4): Untertitel geändert, Speichern → 409, Minimal-Sheet „… wurde inzwischen geändert“ mit Meine übernehmen / Meine verwerfen / Abbrechen",
+    route: `/edit/${SERVER_ID}`,
+    seed: editorSeed,
+    responses: {
+      "PUT /recipes/:id": {
+        status: 409,
+        body: {
+          detail: {
+            code: "conflict",
+            current: {
+              id: SERVER_ID,
+              recipe_name: editLasagne.recipe_name,
+              data: {
+                ...editLasagne.data,
+                sections: [{ section: "" }],
+                subtitle: "wie bei Oma, mit Ricotta",
+              },
+              tags: editLasagne.tags,
+              first_image_id: null,
+              created_by: user.sub,
+              updated_by: user.sub,
+              created_at: "2026-11-18T12:00:00Z",
+              updated_at: "2026-11-24T19:30:00Z",
+              revision: "00000000-0000-4000-8000-0000000000bb",
+            },
+          },
+        },
+      },
+    },
+    devices: ["iphone-se", "desktop"],
+    waitForText: "Ergibt",
+    clicks: [
+      { fill: "#v2-subtitle", text: "wie bei Oma, mit Béchamel" },
+      ".edit-save",
+    ],
+  },
   // U.22: Bild nur verlinkt, Hinweis unter dem Bild
   {
     name: "edit-bild-verlinkt",

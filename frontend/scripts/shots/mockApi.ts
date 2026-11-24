@@ -24,8 +24,12 @@ function listItem(r: ServerRecipe, sub: string | null) {
     first_image_id: null,
     updated_at: NOW,
     created_by: r.created_by === undefined ? sub : r.created_by,
+    revision: REVISION,
   };
 }
+
+/** Revision aller Mock-Rezepte (12.2); Konflikte setzen eine andere. */
+export const REVISION = "00000000-0000-4000-8000-0000000000aa";
 
 function detail(r: ServerRecipe, sub: string | null) {
   return {
@@ -43,6 +47,7 @@ function detail(r: ServerRecipe, sub: string | null) {
     updated_by: sub,
     created_at: NOW,
     updated_at: NOW,
+    revision: REVISION,
   };
 }
 
