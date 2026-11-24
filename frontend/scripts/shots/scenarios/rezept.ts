@@ -1,6 +1,6 @@
 /** Rezeptansicht (U.4, U.11, U.15, U.21). */
 
-import type { Scenario } from "../types.ts";
+import type { Scenario, Theme } from "../types.ts";
 import { SERVER_ID, apfelkuchen, user } from "./common.ts";
 
 const LASAGNE_ID = "3f9a6c2e-81d4-4b7a-9e05-7c1d2b8a4f36";
@@ -109,6 +109,41 @@ const kekse = {
       { step: "Bei 180 °C backen.", section: "" },
     ],
   },
+};
+
+// U.26: Mengen als Bruch; 3 Portionen, damit Drittel beim Umrechnen entstehen
+const PFANNKUCHEN_ID = "7b2d4e81-9c36-4a5f-8e17-2f6a0c9d3b54";
+const pfannkuchen = {
+  id: PFANNKUCHEN_ID,
+  recipe_name: "Pfannkuchen",
+  tags: ["Süß"],
+  data: {
+    total_time: 30,
+    yields: [{ unit: "Portionen", value: 3 }],
+    ingredients: [
+      { name: "Mehl", amounts: [{ amount: 200, unit: "g" }], section: "" },
+      { name: "Milch", amounts: [{ amount: 0.5, unit: "l" }], section: "" },
+      { name: "Eier", amounts: [{ amount: 2, unit: "" }], section: "" },
+      { name: "Zucker", amounts: [{ amount: 1, unit: "EL" }], section: "" },
+      { name: "Salz", amounts: [{ amount: 0.25, unit: "TL" }], section: "" },
+      {
+        name: "Backpulver",
+        amounts: [{ amount: 0.3, unit: "TL" }],
+        section: "",
+      },
+      { name: "Butter", amounts: [{ amount: 1.5, unit: "EL" }], section: "" },
+    ],
+    steps: [
+      { step: "Alles zu einem glatten Teig verrühren.", section: "" },
+      { step: "In Butter portionsweise ausbacken.", section: "" },
+    ],
+  },
+};
+const brueche = {
+  route: `/recipe/${PFANNKUCHEN_ID}`,
+  seed: { user, serverRecipes: [pfannkuchen] },
+  themes: ["hell"] as Theme[],
+  waitForText: "Alles zu einem glatten Teig",
 };
 
 // U.22: Bild nur verlinkt (fremde Seite, im Shot nicht erreichbar)
@@ -386,6 +421,24 @@ export const scenarios: Scenario[] = [
     route: `/recipe/${SERVER_ID}`,
     seed: { user: { ...user, role: "readonly" }, serverRecipes: [verlinkt] },
     waitForText: "Äpfel schälen.",
+  },
+  // U.26: Brüche in der Zutatenliste
+  {
+    ...brueche,
+    name: "rezept-brueche",
+    description:
+      "Zutaten-Sheet (U.26), 3 Portionen wie gespeichert: ½ l, ¼ TL, 1½ EL als Bruch, 0,3 TL bleibt dezimal",
+    clicks: [".bottom-bar-collapsed"],
+  },
+  {
+    ...brueche,
+    name: "rezept-brueche-umgerechnet",
+    description:
+      "Zutaten-Sheet (U.26), auf 4 Portionen umgerechnet: ⅔ l, 2⅔ Eier, 1⅓ EL, ⅓ TL, 2 EL; 270 g und 0,4 TL dezimal",
+    clicks: [
+      ".bottom-bar-collapsed",
+      "[role=dialog] [aria-label='Portion mehr']",
+    ],
   },
   {
     name: "rezept-ohne-bild",
