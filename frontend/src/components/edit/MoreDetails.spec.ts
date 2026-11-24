@@ -60,6 +60,19 @@ describe("MoreDetails: Zeiten in Minuten (U.20)", () => {
     },
   );
 
+  it("Platzhalter mit „z. B.“, nicht mit Werten verwechselbar (W.64)", () => {
+    const { w } = setup({ bake_time: 45 });
+    const placeholders = ["prep", "cook", "bake", "total"].map((k) =>
+      w.find(`#v2-${k}_time`).attributes("placeholder"),
+    );
+    expect(placeholders).toEqual([
+      "z. B. 15",
+      "z. B. 30",
+      "z. B. 45",
+      "z. B. 90",
+    ]);
+  });
+
   it("Änderung von außen (Rückgängig) setzt Feld und Fehler zurück", async () => {
     const { recipe, w } = setup({ cook_time: 20 });
     const cook = w.find<HTMLInputElement>("#v2-cook_time");

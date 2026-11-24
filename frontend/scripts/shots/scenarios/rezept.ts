@@ -354,6 +354,41 @@ export const scenarios: Scenario[] = [
     waitForText: "Bei 180 °C backen",
   },
   {
+    name: "rezept-gesamt-und-backzeit",
+    description:
+      "Rezept mit Gesamt- und Backzeit (W.64): Infozeile „1 Std. 40 Min. · Backen 45 Min.“, Stück, Schwierigkeit",
+    route: `/recipe/${KEKSE_ID}`,
+    seed: {
+      user,
+      serverRecipes: [{ ...kekse, data: { ...kekse.data, total_time: 100 } }],
+    },
+    devices: ["iphone-se", "desktop"],
+    waitForText: "Bei 180 °C backen",
+  },
+  {
+    name: "rezept-alle-zeiten",
+    description:
+      "Rezept mit allen vier Zeiten, Portionen und Schwierigkeit bei 375 px (W.64): Umbruch der Infozeile",
+    route: `/recipe/${KEKSE_ID}`,
+    seed: {
+      user,
+      serverRecipes: [
+        {
+          ...kekse,
+          data: {
+            ...kekse.data,
+            prep_time: 20,
+            cook_time: 15,
+            total_time: 100,
+            difficulty: "medium",
+          },
+        },
+      ],
+    },
+    devices: ["iphone-se"],
+    waitForText: "Bei 180 °C backen",
+  },
+  {
     name: "rezept-fusszeile",
     description:
       "Rezept mit Gesamtzeit (U.21), ans Ende gescrollt: Quelle und Autor als Fußzeile unter der Zubereitung, frei über der Zutatenleiste (Infozeile mit Gesamtzeit: `rezept-notizen-auf`)",

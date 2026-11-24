@@ -8,8 +8,8 @@
  *   npm run shots -- --list
  * Vorgabe Ausgabeordner: `docs/plans/shots/` (relativ zum Repo).
  * Browser: `SHOTS_BROWSER=<pfad>` oder Kanal `msedge`, sonst `chrome`.
- * Geräte bzw. Themen einschränken: `SHOTS_DEVICES=iphone,desktop`,
- * `SHOTS_THEMES=hell,dunkel`.
+ * Geräte bzw. Themen einschränken: `SHOTS_DEVICES=iphone,iphone-se,desktop`
+ * (Schlüssel von `DEVICES`), `SHOTS_THEMES=hell,dunkel`.
  */
 
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
@@ -40,6 +40,13 @@ const DEVICES: Record<
   iphone: {
     viewport: { width: 390, height: 844 },
     deviceScaleFactor: 3,
+    isMobile: true,
+    hasTouch: true,
+  },
+  // Schmalste Breite der Abnahmen (375 px, iPhone SE/mini)
+  "iphone-se": {
+    viewport: { width: 375, height: 667 },
+    deviceScaleFactor: 2,
     isMobile: true,
     hasTouch: true,
   },
@@ -247,10 +254,10 @@ async function shoot(
   scenario: Scenario,
   outDir: string,
 ): Promise<string[]> {
-  const devices = listFromEnv<DeviceName>("SHOTS_DEVICES", [
-    "iphone",
-    "desktop",
-  ]) ??
+  const devices = listFromEnv(
+    "SHOTS_DEVICES",
+    Object.keys(DEVICES) as DeviceName[],
+  ) ??
     scenario.devices ?? ["iphone"];
   const themes = listFromEnv<Theme>("SHOTS_THEMES", ["hell", "dunkel"]) ??
     scenario.themes ?? ["hell", "dunkel"];

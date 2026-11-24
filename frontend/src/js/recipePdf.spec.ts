@@ -209,6 +209,15 @@ describe("infoLine", () => {
       ),
     ).toBe("Vorbereitung 15 Min.  ·  Backen 45 Min.  ·  Mittel");
   });
+
+  it("mit Gesamtzeit zusätzlich die Einzelzeiten (W.64)", () => {
+    expect(
+      infoLine(
+        recipe({ total_time: 100, bake_time: 45 }),
+        options({ portions: null, unit: null }),
+      ),
+    ).toBe("Gesamtzeit 1 Std. 40 Min.  ·  Backen 45 Min.  ·  Mittel");
+  });
 });
 
 describe("keepHeadingWithNext", () => {

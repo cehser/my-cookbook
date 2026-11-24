@@ -62,7 +62,7 @@ export type Step =
   | { upload: string; images: string[]; waitFor?: string }
   | { scrollTo: string };
 
-export type DeviceName = "iphone" | "desktop";
+export type DeviceName = "iphone" | "iphone-se" | "desktop";
 export type Theme = "hell" | "dunkel";
 
 export interface Scenario {

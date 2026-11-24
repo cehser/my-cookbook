@@ -5,9 +5,12 @@ import { infoTimes } from "@/js/formatRecipeTime";
 import { DIFFICULTY_LABELS } from "@/js/recipeLabels";
 
 /**
- * Infozeile unter dem Titel (R-04, U.21): Zeit, Portionen, Schwierigkeit,
- * nur vorhandene Werte. Mit Gesamtzeit nur diese, sonst alle vorhandenen
- * Einzelzeiten mit Kurzbezeichnung („Backen 45 Min.“).
+ * Infozeile unter dem Titel (R-04, U.21, W.64): Zeiten, Portionen,
+ * Schwierigkeit, nur vorhandene Werte. Die Zeiten bilden eine Gruppe mit
+ * einer Uhr: Gesamtzeit zuerst (Bezeichnung nur für Screenreader), danach
+ * die vorhandenen Einzelzeiten mit Kurzbezeichnung, getrennt durch „·“
+ * („🕐 1 Std. 40 Min. · Backen 45 Min.“). Der Punkt ist `aria-hidden`,
+ * Screenreader hören stattdessen ein Komma.
  */
 const props = defineProps<{
   recipe: Recipe;
@@ -18,27 +21,22 @@ const props = defineProps<{
 
 interface Item {
   key: string;
-  /** Icon; ohne Icon (weitere Einzelzeit) folgt der Eintrag dem ersten */
-  icon?: string;
+  icon: string;
   /** Bezeichnung nur für Screenreader */
-  hidden?: string;
+  hidden: string;
   text: string;
 }
 
-function times(): Item[] {
-  return infoTimes(props.recipe).map((t, i) =>
+const times = computed(() =>
+  infoTimes(props.recipe).map((t) =>
     t.key === "total"
-      ? { key: t.key, icon: "bi-clock", hidden: t.label, text: t.text }
-      : {
-          key: t.key,
-          icon: i === 0 ? "bi-clock" : undefined,
-          text: `${t.label} ${t.text}`,
-        },
-  );
-}
+      ? { key: t.key, hidden: `${t.label}:`, text: t.text }
+      : { key: t.key, hidden: "", text: `${t.label} ${t.text}` },
+  ),
+);
 
 const items = computed(() => {
-  const list = times();
+  const list: Item[] = [];
   if (props.portions && props.unit) {
     list.push({
       key: "yields",
@@ -61,10 +59,21 @@ const items = computed(() => {
 </script>
 
 <template>
-  <ul v-if="items.length" class="info-line">
+  <ul v-if="times.length || items.length" class="info-line">
+    <li v-if="times.length" class="info-times">
+      <i class="bi bi-clock" aria-hidden="true"></i>
+      <span v-for="(t, i) in times" :key="t.key" class="info-time">
+        <template v-if="i">
+          <span class="info-sep" aria-hidden="true"> · </span>
+          <span class="visually-hidden">, </span>
+        </template>
+        <span v-if="t.hidden" class="visually-hidden">{{ t.hidden }}</span>
+        {{ t.text }}
+      </span>
+    </li>
     <li v-for="item in items" :key="item.key">
-      <i v-if="item.icon" class="bi" :class="item.icon" aria-hidden="true"></i>
-      <span v-if="item.hidden" class="visually-hidden">{{ item.hidden }}:</span>
+      <i class="bi" :class="item.icon" aria-hidden="true"></i>
+      <span class="visually-hidden">{{ item.hidden }}:</span>
       {{ item.text }}
     </li>
   </ul>
@@ -90,7 +99,19 @@ const items = computed(() => {
   overflow-wrap: anywhere;
 }
 
-.info-line i {
+/* Zeitgruppe bricht zwischen den Zeiten um; die Folgezeile beginnt mit „·“ */
+.info-line .info-times {
+  flex-wrap: wrap;
+}
+
+.info-time {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.info-line i,
+.info-sep {
   opacity: 0.75;
 }
 </style>

@@ -8,8 +8,9 @@ export interface InfoTime {
 }
 
 /**
- * Zeiten der Infozeile (U.21, auch PDF 10.1): mit Gesamtzeit nur diese,
- * sonst alle vorhandenen Einzelzeiten. Leer ohne Zeiten.
+ * Zeiten der Infozeile (W.64, auch PDF 10.1): Gesamtzeit (falls vorhanden)
+ * zuerst, danach alle vorhandenen Einzelzeiten in der Reihenfolge
+ * Vorbereitung, Kochen, Backen. Leer ohne Zeiten.
  */
 export function infoTimes(recipe: {
   total_time?: number | string | null;
@@ -17,10 +18,9 @@ export function infoTimes(recipe: {
   cook_time?: number | string | null;
   bake_time?: number | string | null;
 }): InfoTime[] {
-  const total = formatRecipeTime(recipe.total_time);
-  if (total) return [{ key: "total", label: "Gesamtzeit", text: total }];
   return (
     [
+      ["total", "Gesamtzeit", recipe.total_time],
       ["prep", "Vorbereitung", recipe.prep_time],
       ["cook", "Kochen", recipe.cook_time],
       ["bake", "Backen", recipe.bake_time],

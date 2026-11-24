@@ -25,12 +25,13 @@ const source = computed({
   },
 });
 
-// Zeiten als ganze Minuten (U.20); ab 60 Min. zeigt ein Hinweis die Umrechnung
+// Zeiten als ganze Minuten (U.20); ab 60 Min. zeigt ein Hinweis die Umrechnung.
+// Platzhalter mit „z. B.“, sonst wirken sie wie eingetragene Werte (W.64)
 const TIMES = [
-  { key: "prep_time", label: TIME_FIELDS.prep_time, placeholder: "15" },
-  { key: "cook_time", label: TIME_FIELDS.cook_time, placeholder: "30" },
-  { key: "bake_time", label: TIME_FIELDS.bake_time, placeholder: "45" },
-  { key: "total_time", label: TIME_FIELDS.total_time, placeholder: "90" },
+  { key: "prep_time", label: TIME_FIELDS.prep_time, placeholder: "z. B. 15" },
+  { key: "cook_time", label: TIME_FIELDS.cook_time, placeholder: "z. B. 30" },
+  { key: "bake_time", label: TIME_FIELDS.bake_time, placeholder: "z. B. 45" },
+  { key: "total_time", label: TIME_FIELDS.total_time, placeholder: "z. B. 90" },
 ] as const;
 
 const TIME_INPUT_HINT = "Minuten als Zahl, z. B. 90 oder 1:30";
