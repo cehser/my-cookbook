@@ -59,6 +59,8 @@ Erledigte und verworfene Punkte aus [ROADMAP.md](../ROADMAP.md), wörtlich über
 - [x] W.57 DB-Testhelfer `png`/`waiting_on_locks` in `backend/tests/db/helpers.py` · 2026-11-24 · b6a1ed7 · [Bericht](docs/tasks/W.60.bericht.md)
 - [x] W.60 Ein Lock-Fake für Session und Übertragung (`frontend/src/test/fakeLocks.ts`, `signal`/`ifAvailable`/`holdElsewhere`) · 2026-11-24 · b6a1ed7 · [Bericht](docs/tasks/W.60.bericht.md)
 - [x] W.62 `recipeStore.ts` geschnitten (942 → 828 Z.; `transferRun.ts`, `recipeDetails.ts`, `favorites.ts` über Host-Schnittstellen, Pinia-API unverändert; Richtwert < 750 vom PO so abgenommen) · 2026-11-24 · b796d6a · [Bericht](docs/tasks/W.62.bericht.md)
+- [x] W.63 Editor: Notiz und Verarbeitung als beschriftete Zusatzzeile (`RowExtra.vue`, sichtbares Label, Linie, Autosize; 16 px auf Touch), Shot-Gerät `iphone-se` (375 px) · 2026-11-24 · 8f4f3d1 · [Bericht](docs/tasks/W.63.bericht.md)
+- [x] W.64 Infozeile und PDF: Gesamtzeit plus Einzelzeiten als Gruppe mit „ · “, Platzhalter der Zeitfelder „z. B. …“ · 2026-11-24 · 8f4f3d1 · [Bericht](docs/tasks/W.63.bericht.md)
 - ~~W.51 `name: my-cookbook` in `docker-compose.yml.example`~~ verworfen 2026-11-24: nicht benötigt (PO)
 - [x] W.34 Karten kennzeichnen „Nur auf diesem Gerät“ / „Vom Server abgelehnt“ (`store.localStatus`), auch kompakt · 2026-11-18 · `957605a`
 - [x] W.36 Frontend-Kleinkram: `no-footer`, `views/Settings.vue` entfernt, `manifest.webmanifest` als `application/manifest+json` · 2026-11-18 · `9b5720c`
