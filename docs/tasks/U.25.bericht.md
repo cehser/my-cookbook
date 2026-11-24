@@ -1,6 +1,6 @@
 # Bericht U.25: Verlinktes Bild entfernen, kein Doppelfoto
 
-> Branch `U.25-verlinktes-bild-nachschliff` · Basis `7eecd38` (HEAD-Start `a5096d4`, nur `docs(roadmap)`) · Stand siehe letzter Commit · 2026-11-24 · Dauer: 09:41 – 10:01 (20 min, davon Warten an Checkpoints 0 min) · Status: fertig
+> Branch `U.25-verlinktes-bild-nachschliff` · Basis `7eecd38` (HEAD-Start `a5096d4`, nur `docs(roadmap)`) · Stand siehe letzter Commit · 2026-11-24 · Dauer: 09:41 – 10:01 (20 min) plus Nacharbeit 1 10:08 – 10:23 (15 min), davon Warten an Checkpoints 0 min · Status: fertig
 
 ## Ergebnis
 - **Editor:** „Entfernen“ entfernt jetzt auch ein nur verlinktes Bild (etwa einen toten Link). Wie bei einem Foto wird es zuerst nur markiert: „Wird beim Speichern entfernt.“, mit „Behalten“, Verwerfen und Entwurf (`draftImages`). Beim Speichern ist `imageurl` leer, danach ist die Vorschau leer und der Hinweis „Bild nur verlinkt“ verschwunden. Das gilt auch für vorgemerkte Rezepte.
@@ -16,7 +16,13 @@
 - `55dd2e4` feat(frontend): verlinktes Bild im Editor entfernen
 - `f929855` docs: verlinktes Bild entfernen und Übernahme nur ohne Foto
 - `1df70d7` test(backend): Reihenfolge an der Sperre bei Übernahme plus Speichern offen
-- (dieser Bericht)
+- `1ae3f57` docs: Bericht U.25
+- Nacharbeit 1:
+  - `2e751e4` fix(backend): kein Lost Update und keine Datei-Waisen bei der Übernahme
+  - `188d34c` fix(frontend): Link auch bei Ausnahme im Speichern zurücksetzen
+  - `31934be` fix(frontend): 409 bleibt Erfolg, auch wenn das Neuladen scheitert
+  - `439fbe6` docs: Nacharbeit U.25 in Rules und Konzept
+  - (Ergänzung dieses Berichts)
 
 ## Verifikation
 - Frontend: `npm run lint:check && npm run typecheck && npm test && npm run build` → grün. 83 Dateien, 1058 Tests (Seed `1795510583375`), Vitest 11,67 s, Build ok.
@@ -53,7 +59,36 @@
 - keine
 
 ## Nacharbeit
-- keine
+- **Runde 1** (10:08 – 10:23, 15 min). Befunde 1 und 2 stecken in einem Commit, weil sie dieselben Zeilen in `download_and_store_image` ändern.
+  - **Befund 1, Lost Update** → `2e751e4`:
+    - Endpunkt und Sammelmigration laden das Rezept unter der Sperre neu (`populate_existing`) und prüfen den Link erneut.
+    - Ist der Link weg oder ein anderer: 409 „Bild-Link wurde inzwischen geändert.“, nichts abgelegt.
+    - Das Speichern lädt nicht neu (`reload=False`).
+    - Nebenbei: Ein inzwischen gelöschtes Rezept ergibt 404 (`gone`) statt eines FK-Fehlers.
+    - DB-Test, parametrisiert: Ein PUT während des Downloads entfernt den Link bzw. ändert nur den Inhalt. Der Inhalt des PUT bleibt, aus einem entfernten Link entsteht kein Foto.
+    - Gegenprobe: Ohne Neuladen scheitern beide Fälle.
+  - **Befund 2, Datei-Waisen** → `2e751e4`, Rule in `439fbe6`:
+    - Aufgeräumt an einer Stelle, `_discard_files_unless_committed`. Nach dem `flush` merkt es sich die äußerste Transaktion über Session-Events.
+    - Endet diese ohne Commit (Rollback, Fehler in `sync_tags` oder `commit`, Session ohne Commit geschlossen), werden die Dateien gelöscht.
+    - DB-Test: `sync_tags` wirft nach abgelegtem Foto, danach liegen keine Dateien und kein Foto mehr.
+    - Gegenprobe: Ohne Aufräumen bleiben Dateien.
+    - Die Rule nennt jetzt genau das und nicht mehr pauschal „kein Datei-Waise“.
+  - **Befund 3, Ausnahme beim Speichern** → `188d34c`:
+    - `newMode.create` und `saveExisting` können werfen. Sie liefern zwar `failed`, aber Store-Fehler etwa beim Schreiben des Caches sind nicht ausgeschlossen.
+    - Neu ist die reine Funktion `dropLinkForSave` in `js/linkedImage.ts`. Sie umschließt das Speichern und setzt den Link per `try/finally` zurück, bei leerem Ergebnis wie bei einer Ausnahme.
+    - `Edit.vue` ruft nur noch `settleLink(...)` auf und ist um 3 Zeilen kürzer.
+    - Unit-Tests: Erfolg, leeres Ergebnis, Ausnahme, inzwischen anders gesetzter Link, ohne Änderung.
+  - **Befund 4, Neuladen nach 409 scheitert** → `31934be`:
+    - `adoptLinkedImage` liefert `{ recipe | null, conflict }`. Scheitert das Neuladen, bleibt es still bei `recipe: null`.
+    - Der Hinweis zeigt den Grund vom Server als `info`, über `adoptImageFailedMessage`, das jetzt auch 409 kennt. `adopted` kommt nur mit Rezept.
+    - Tests: Store mit Neuladen offline, Hinweis mit und ohne Rezept.
+  - **Befund 5, Modus „neu“** → `188d34c`: Test für einen KI-Import mit Bild-Link. „Entfernen“ ist sichtbar, `appendRecipe` erhält `imageurl: null`.
+  - **Doku** → `439fbe6`: Rules `backend-db.md` und `frontend.md`, Konzept 6.3.
+- **Verifikation Runde 1:**
+  - Frontend: `lint:check`, `typecheck`, `npm test` mit 84 Dateien und 1066 Tests (Seed `1795511984385`, 21,56 s), Build → grün.
+  - Backend: `uv sync --frozen`, `uv audit` (0 Funde), `ruff check` und `ruff format --check` → grün. `pytest` mit DB → 371 passed in 28,40 s; `tests/db/test_admin_images.py` danach 5× einzeln grün.
+  - Langsamster Test: `test_import.py::test_roundtrip_export_import` 1,32 s.
+  - Tests in Runde 1: Backend +3 DB-Fälle, Frontend +8.
 
 ## Abweichungen vom Auftrag
 - **409 im Frontend:** Ich lade per `store.loadRecipeDetailFromApi` neu, nicht per `loadCompleteRecipe`. Grund: `loadCompleteRecipe` gibt ein schon vollständiges Rezept ohne Abruf zurück, das vorhandene Foto käme also nicht an. `loadRecipeDetailFromApi` ist der API-Zweig von `loadCompleteRecipe` und schreibt auch den Detail-Cache. Rückgabe ist jetzt `{ recipe, hadPhoto }`; der einzige Aufrufer ist `LinkedImageHint`.
