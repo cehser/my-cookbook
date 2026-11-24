@@ -698,6 +698,10 @@ describe("RecipeDisplay: Nährwerte (13.2)", () => {
   it("veraltet: Hinweis, „Neu schätzen“ nur mit Aktion", async () => {
     const w = await render(lasagne({ nutrition: nutrition({ stale: true }) }));
     expect(w.find(".nutrition-stale").text()).toContain("veraltet");
+    // Screenreader hören „veraltet“ nur einmal (Nacharbeit 1)
+    expect(w.find(".recipe-nutrition").text().split("veraltet")).toHaveLength(
+      2,
+    );
     expect(w.find(".nutrition-stale button").exists()).toBe(false);
 
     await w.setProps({ nutritionAction: { busy: false, disabled: false } });
