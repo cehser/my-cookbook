@@ -11,14 +11,12 @@ import {
   readFavorites,
   readRecipes,
   readSettings,
-  writeFavorites,
   writeRecipeDetail,
   writeRecipes,
   writeSettings,
 } from "@/js/offlineCache";
 import { api, ApiError, isClientError } from "@/api/client";
 import { recipeApi, type RecipeDetail } from "@/api/recipes";
-import { favoritesApi } from "@/api/favorites";
 import { canDeleteRecipe, canEdit } from "@/auth/role";
 import {
   currentUserSub,
@@ -38,12 +36,16 @@ import {
 } from "@/store/pendingCreates";
 import { heldDeletions } from "@/store/pendingDeletes";
 import {
-  noteFavorite,
-  readPendingFavorites,
-  sendFavorite,
   withPendingFavorites,
   type FavoriteAction,
+  type PendingFavorite,
 } from "@/store/pendingFavorites";
+import {
+  loadFavorites,
+  ownPendingFavorites,
+  saveFavorite,
+  type FavoriteHost,
+} from "@/store/favorites";
 import { withTransferLock } from "@/store/transferLock";
 import {
   runTransfer,
@@ -747,50 +749,29 @@ export const useRecipeStore = defineStore("recipe", {
       this.saveRecipes();
     },
 
-    // --- Favoriten (Vormerkung in `store/pendingFavorites.ts`, W.54) ---
+    // --- Favoriten (Ablauf in `store/favorites.ts`, Vormerkung in
+    // `store/pendingFavorites.ts`, W.54) ---
 
-    /**
-     * Favoriten aus API bzw. Cache, überlagert mit den offenen Vormerkungen
-     * des Nutzers: Ein noch nicht übertragener Stern bleibt sichtbar.
-     */
-    async loadFavorites(useApi: boolean): Promise<DataSource> {
-      if (useApi) {
-        try {
-          const favorites = await favoritesApi.list();
-          const pending = await this.ownPendingFavorites();
-          this.favorites = withPendingFavorites(favorites, pending);
-          void writeFavorites([...this.favorites]);
-          return "api";
-        } catch (e) {
-          if (isClientError(e)) {
-            this.favorites = [];
-            return "api";
-          }
-          console.warn(
-            "Failed to load favorites from API, falling back to IDB",
-            e,
-          );
-        }
-      }
-      const val = await readFavorites();
-      if (!val) return "none";
-      this.favorites = withPendingFavorites(
-        val,
-        await this.ownPendingFavorites(),
-      );
-      return "cache";
+    /** Zustand und Rückrufe für `store/favorites.ts` */
+    favoriteHost(): FavoriteHost {
+      return {
+        favorites: () => this.favorites,
+        setFavorites: (favorites) => {
+          this.favorites = favorites;
+        },
+        knownSub: () => this.knownSub(),
+        isPending: (uuid) => this.pendingIds.includes(uuid),
+      };
+    },
+
+    /** Favoriten aus API bzw. Cache samt offener Vormerkungen. */
+    loadFavorites(useApi: boolean): Promise<DataSource> {
+      return loadFavorites(this.favoriteHost(), useApi);
     },
 
     /** Vorgemerkte Favoriten des Nutzers; ohne `sub` oder nicht lesbar: leer. */
-    async ownPendingFavorites() {
-      const sub = await this.knownSub();
-      if (!sub) return [];
-      try {
-        return await readPendingFavorites(sub);
-      } catch (e) {
-        console.warn("Pending favorites not readable", e);
-        return [];
-      }
+    ownPendingFavorites(): Promise<PendingFavorite[]> {
+      return ownPendingFavorites(this.favoriteHost());
     },
 
     addFavorite(uuid: string): Promise<void> {
@@ -804,29 +785,9 @@ export const useRecipeStore = defineStore("recipe", {
       return this.saveFavorite(uuid, "remove");
     },
 
-    /**
-     * Stern (schon im Store gesetzt) vormerken und mit gültiger Sitzung
-     * senden. Ein vorgemerktes (nicht angelegtes) Rezept wartet auf die
-     * Übertragung. Fehler bleiben still: Ohne `sub` bzw. IndexedDB gilt der
-     * Stern nur, bis die nächste Serverliste kommt (wie vor W.54).
-     */
-    async saveFavorite(uuid: string, action: FavoriteAction): Promise<void> {
-      // Aus dem Store, nicht aus dem Cache: Der kann fremd oder leer sein
-      void writeFavorites([...this.favorites]);
-      const sub = await this.knownSub();
-      if (sub) {
-        try {
-          await noteFavorite(sub, uuid, action);
-        } catch (e) {
-          console.warn("Favorite not persisted", e);
-        }
-      }
-      if (this.pendingIds.includes(uuid) || !(await isAuthenticated())) return;
-      try {
-        await sendFavorite(sub, uuid, action);
-      } catch (e) {
-        console.warn("Sent favorite not cleared", e);
-      }
+    /** Stern (schon im Store gesetzt) vormerken und senden, Fehler still. */
+    saveFavorite(uuid: string, action: FavoriteAction): Promise<void> {
+      return saveFavorite(this.favoriteHost(), uuid, action);
     },
 
     // --- API-backed actions ---
