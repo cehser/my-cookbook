@@ -10,10 +10,10 @@ Projektstandard, Altlasten, Qualitätssicherung und Zuverlässigkeit. Reihenfolg
 Erledigt (Archiv): W.1, W.2, W.3, W.4, W.5, W.6, W.7, W.8, W.9, W.10, W.11, W.12, W.13, W.14, W.15, W.16, W.17, W.18, W.19, W.20, W.22, W.23, W.25, W.26, W.27, W.28, W.29, W.30, W.31, W.32, W.33, W.34, W.35, W.36, W.37, W.38, W.40, W.41, W.42, W.43, W.45, W.46, W.47, W.48, W.49 · verworfen: W.39 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
 - [ ] W.21 PostgreSQL 16 → 19: Dump/Restore als Skript mit Zielversion als Parameter (`scripts/pg-major-upgrade.sh`: Backup, Stopp, neues Volume an `/var/lib/postgresql` – ab 18 liegt PGDATA unter `/<major>/docker`, Restore, Gegenprüfung; altes Volume als Rückweg), CI, DB-Tests, Compose-Beispiel und Doku auf 19, Probelauf mit Kopie der Produktivdaten, Checkpoint vor dem Live-Schritt · M · Opus · nach Release von 19.1 (voraussichtlich 2027-02; PG 16 hat Support bis 2028-11) · Server ohne Git-Checkout (Skript per `scp`), vorher Backup laut README
-- [ ] W.50 Letzter Admin kann sich nicht aussperren: Backend lehnt Herabstufen des letzten `admin` ab (Klartext-`detail`), Frontend zeigt den Grund (Befund U.9) · XS–S · Opus
+- [~] W.50 Letzter Admin kann sich nicht aussperren (409, mit Sperre) · S (mit W.52, W.53) · Opus · 2026-11-24 · [Auftrag](docs/tasks/W.50-admin-schutz-und-aufraeumen.md)
 - [ ] W.51 `name: my-cookbook` in `docker-compose.yml.example`, damit Volumes nicht am Ordnernamen hängen (Umzug am Server 2026-11-23) · XS · Sonnet
-- [ ] W.52 Ungenutztes `setRecipePicture` und `recipe_pictures` entfernen (Befund 7.1) · XS · Opus
-- [ ] W.53 Verwaiste Entwurfsfotos und Upload-Vormerkungen in der IndexedDB beim Start aufräumen (Befund 7.1) · S · Opus
+- [~] W.52 Ungenutztes `setRecipePicture`/`recipe_pictures` entfernen · XS · Opus · 2026-11-24 · [Auftrag](docs/tasks/W.50-admin-schutz-und-aufraeumen.md)
+- [~] W.53 Verwaiste Entwurfsfotos und Upload-Vormerkungen beim Start aufräumen · S · Opus · 2026-11-24 · [Auftrag](docs/tasks/W.50-admin-schutz-und-aufraeumen.md)
 
 ## U — UX-2
 Bewertung und Verbesserung der Bedienung in Rezeptansicht, Bearbeitung, Profil und Verwaltung. Grundlage: [Audit](docs/plans/ux-audit.md) (61 Befunde, IDs in Klammern), Editor nach [Konzept](docs/plans/konzept-editor.md) (D1–D15 entschieden 2026-11-23). Reihenfolge: U.22–U.24 frei. Touch-Ziele (X-03) je Ansicht im jeweiligen Punkt.
