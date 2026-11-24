@@ -45,7 +45,11 @@ import { currentUserSub } from "@/auth/userManager";
 import { useImportPages } from "@/composables/useImportPages";
 import { useDraftIndex } from "@/composables/useDraftIndex";
 import { findDraft } from "@/composables/useDraft";
-import { newRecipeUrl } from "@/composables/useNewRecipe";
+import {
+  consumeStaged,
+  newRecipeUrl,
+  resetStagedRecipes,
+} from "@/composables/useNewRecipe";
 import { readDraftImages } from "@/js/draftImages";
 import type { ToastOptions } from "@/composables/useToast";
 import ImportNotice from "./ImportNotice.vue";
@@ -125,6 +129,7 @@ beforeEach(() => {
   useImportPages().resetImport();
   localStorage.clear();
   idb.clear();
+  resetStagedRecipes();
   store.userSub = "user-a";
   mountNotice();
 });
@@ -196,6 +201,34 @@ describe("ImportNotice: Dialog geschlossen (W.66)", () => {
     expect(findDraft(uuid, "user-a")?.entry?.recipe.recipe_name).toBe(
       "Apfelkuchen",
     );
+  });
+
+  it("URL-Import mit Bild (W.65): Herkunftshinweis liegt für den Editor bereit, nicht im Entwurf", async () => {
+    const url = "https://www.chefkoch.de/rezepte/1/zopf.html";
+    vi.mocked(aiApi.importText).mockResolvedValue({
+      ...aiRecipe,
+      image_source: "jsonld",
+      recipe: { recipe_name: "Apfelkuchen", imageurl: "https://img/x.jpg" },
+    } as AIImportResponse);
+    useImportPages().textInput.value = url;
+    await useImportPages().recognize("text");
+    await flushPromises();
+
+    const [key] = draftKeys();
+    const uuid = key.split(":").at(-1)!;
+    expect(localStorage.getItem(key)).not.toContain("jsonld");
+    // Öffnen über Toast oder Home: Editor nimmt die Vorlage samt Hinweis
+    expect(consumeStaged(uuid)?.imageOrigin).toEqual({
+      url: "https://img/x.jpg",
+      source: "jsonld",
+      pageUrl: url,
+    });
+  });
+
+  it("ohne Herkunft: keine Vorlage im Speicher", async () => {
+    await recognizeText();
+    const uuid = draftKeys()[0].split(":").at(-1)!;
+    expect(consumeStaged(uuid)).toBeNull();
   });
 
   it("Kaltstart: Nutzer noch nicht im Store, aus der Sitzung gelesen", async () => {

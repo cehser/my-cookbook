@@ -60,13 +60,23 @@ export function useRecipeImport({ onOpened }: RecipeImportOptions = {}) {
   const saveAsDraft = async (): Promise<SavedDraft | null> => {
     const pending = pendingResult();
     if (!pending) return null;
-    const { recipe, sources } = pending;
+    const { recipe, sources, imageOrigin } = pending;
     // Entwürfe nur je Nutzer; beim Kaltstart setzt loadAllOnce store.userSub erst später
     const sub =
       store.userSub || (await currentUserSub().catch(() => null)) || null;
     if (!sub) return null;
     const uuid = await writeNewRecipeDraft(sub, recipe, sources);
     if (!uuid) return null;
+    // Herkunftshinweis des Bilds (W.65) gehört nicht ins Rezept: als Vorlage
+    // unter derselben UUID bereitlegen. Der Editor nimmt beim Öffnen das Rezept
+    // aus dem Entwurf (geht vor), den Hinweis aus der Vorlage; gilt nur in
+    // diesem Tab, nach dem Neuladen fehlt der Hinweis
+    if (imageOrigin) {
+      stageNewRecipe(
+        { ...recipe, recipe_uuid: uuid },
+        { changed: true, imageOrigin },
+      );
+    }
     // Inzwischen über den Dialog im Editor geöffnet: Der Entwurf hat dieselbe
     // UUID (kein zweiter Eintrag), dort ist schon geleert
     if (result.value === recipe) handOff();

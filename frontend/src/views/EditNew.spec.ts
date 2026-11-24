@@ -692,6 +692,25 @@ describe("Edit: verlinktes Bild entfernen (E6, U.25)", () => {
       expect(note(w).text()).toBe(text);
     });
 
+    it("Weg über den Entwurf (W.66, Dialog war zu): Rezept aus dem Entwurf, Hinweis aus der Vorlage", async () => {
+      // Wie saveAsDraft: Entwurf schreiben, Vorlage mit Herkunft bereitlegen
+      const imported = {
+        ...LINKED,
+        recipe_uuid: "k5",
+        recipe_name: "Aus dem Entwurf",
+      } as Recipe;
+      await writeNewRecipeDraft("user-a", imported);
+      stageNewRecipe(
+        { ...imported, recipe_name: "Vorlage" },
+        { changed: true, imageOrigin: origin("jsonld") },
+      );
+      const w = await open("k5");
+
+      expect(recipeOf(w).recipe_name).toBe("Aus dem Entwurf");
+      expect(note(w).text()).toBe("Bild aus den Seitenangaben von chefkoch.de");
+      expect(draftKeys()).toEqual(["draft:user-a:k5"]);
+    });
+
     it("ohne Herkunft kein Hinweis", async () => {
       const w = await openImported(null);
       expect(editImage(w).find("img").exists()).toBe(true);
