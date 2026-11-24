@@ -7,11 +7,19 @@ import uuid
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.recipe import Recipe, renew_revision
 from app.models.tag import RecipeTag, Tag
 
 
 async def sync_tags(recipe_id: uuid.UUID, tag_names: list[str], db: AsyncSession) -> None:
-    """Alle Tags des Rezepts durch die Liste ersetzen (getrimmt, ohne Duplikate)."""
+    """Alle Tags des Rezepts durch die Liste ersetzen (getrimmt, ohne Duplikate).
+
+    Erneuert die Revision der Rezeptzeile: Tags liegen in einer eigenen Tabelle,
+    ``before_update`` auf ``Recipe`` greift dort nicht. ``updated_at`` bleibt.
+    """
+    recipe = await db.get(Recipe, recipe_id)
+    if recipe is not None:
+        renew_revision(recipe)
     await db.execute(delete(RecipeTag).where(RecipeTag.recipe_id == recipe_id))
 
     if not tag_names:
