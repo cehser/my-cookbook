@@ -32,7 +32,7 @@ vi.mock("@/api/recipes", () => ({ recipeApi: { listAll: vi.fn() } }));
 vi.mock("@/api/favorites", () => ({ favoritesApi: { list: vi.fn() } }));
 vi.mock("@/api/images", () => ({ imageApi: {} }));
 
-import { update } from "idb-keyval";
+import { get, update } from "idb-keyval";
 import { currentUserSub } from "@/auth/userManager";
 import {
   clearUserData,
@@ -40,10 +40,12 @@ import {
   readFavorites,
   readPendingCreates,
   readRecipeDetail,
+  readRecipeDetailEntry,
   readRecipes,
   readSettings,
   unlockUserData,
   writeFavorites,
+  writeRecipeDetail,
   writeRecipes,
   writeSettings,
 } from "@/js/offlineCache";
@@ -263,5 +265,72 @@ describe("offlineCache: Zeiten alter Stände (U.20)", () => {
       expect(r.bake_time).toBeNull();
       expect(r.notes).toBe("Backzeit: 130°–150° ca. 25 Min Umluft");
     }
+  });
+
+  it("Detail in der Hülle mit Revision ebenso", async () => {
+    idb.data.set("recipe:r1", {
+      recipe: { recipe_uuid: "r1", prep_time: "15 Minuten" },
+      revision: "rev-1",
+    });
+
+    expect((await readRecipeDetail("r1"))?.prep_time).toBe(15);
+  });
+});
+
+describe("offlineCache: Detail mit Revision (12.3)", () => {
+  const recipe = (extra: Record<string, unknown> = {}) =>
+    ({
+      recipe_uuid: "r1",
+      recipe_name: "Apfelkuchen",
+      lastUpdated: "2026-11-24T10:00:00Z",
+      ingredients: [{ name: "Mehl", amounts: [], section: "" }],
+      steps: [],
+      sections: [],
+      ...extra,
+    }) as unknown as Recipe;
+
+  it("Revision liegt neben dem Rezept, nie darin", async () => {
+    await writeRecipeDetail(recipe(), "rev-1");
+
+    expect(idb.data.get("recipe:r1")).toEqual({
+      recipe: recipe(),
+      revision: "rev-1",
+    });
+    const entry = await readRecipeDetailEntry("r1");
+    expect(entry).toEqual({ recipe: recipe(), revision: "rev-1" });
+    expect(entry?.recipe).not.toHaveProperty("revision");
+    expect(await readRecipeDetail("r1")).toEqual(recipe());
+  });
+
+  it("ein am Rezept hängendes revision wird nicht gespeichert, listOnly ebenso", async () => {
+    await writeRecipeDetail(
+      recipe({ revision: "angehängt", listOnly: true }),
+      "rev-1",
+    );
+
+    const stored = idb.data.get("recipe:r1") as { recipe: object };
+    expect(stored.recipe).not.toHaveProperty("revision");
+    expect(stored.recipe).not.toHaveProperty("listOnly");
+  });
+
+  it("ohne Revision geschrieben: Eintrag ohne Revision", async () => {
+    await writeRecipeDetail(recipe());
+
+    expect(await readRecipeDetailEntry("r1")).toEqual({ recipe: recipe() });
+  });
+
+  it("Altformat (nacktes Rezept) bleibt lesbar und gilt als ohne Revision", async () => {
+    idb.data.set("recipe:r1", recipe());
+
+    const entry = await readRecipeDetailEntry("r1");
+    expect(entry).toEqual({ recipe: recipe() });
+    expect(entry).not.toHaveProperty("revision");
+    expect(await readRecipeDetail("r1")).toEqual(recipe());
+  });
+
+  it("kein Eintrag bzw. Lesefehler: undefined", async () => {
+    expect(await readRecipeDetailEntry("fehlt")).toBeUndefined();
+    vi.mocked(get).mockRejectedValueOnce(new Error("IDB gesperrt"));
+    expect(await readRecipeDetail("r1")).toBeUndefined();
   });
 });

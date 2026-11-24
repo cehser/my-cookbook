@@ -18,6 +18,7 @@ const listItem: RecipeListItem = {
   first_image_id: "img1",
   updated_at: "2026-01-01T00:00:00Z",
   created_by: "u1",
+  revision: "rev-list",
 };
 
 const detail: RecipeDetail = {
@@ -36,6 +37,7 @@ const detail: RecipeDetail = {
   updated_by: "u2",
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-02-01T00:00:00Z",
+  revision: "rev-detail",
 };
 
 describe("listItemToRecipe", () => {
@@ -154,6 +156,26 @@ describe("detailToRecipe", () => {
     });
     expect(r.recipe_uuid).toBe("r1");
     expect(r.ingredients).toEqual([]);
+  });
+});
+
+describe("Revision nie am Rezept (12.3, O16)", () => {
+  it("Listenzeile und Detail tragen keine Revision, auch nicht aus data", () => {
+    expect(listItemToRecipe(listItem)).not.toHaveProperty("revision");
+    expect(detailToRecipe(detail)).not.toHaveProperty("revision");
+    const r = detailToRecipe({
+      ...detail,
+      data: { ...detail.data, revision: "aus-data" },
+    });
+    expect(r).not.toHaveProperty("revision");
+  });
+
+  it("Nutzlast enthält kein revision, auch wenn eines am Objekt hängt", () => {
+    const r = { ...detailToRecipe(detail), revision: "angehängt" };
+    const payload = recipeToPayload(r);
+    expect(payload).not.toHaveProperty("revision");
+    expect(payload.data).not.toHaveProperty("revision");
+    expect(JSON.stringify(payload)).not.toContain("angehängt");
   });
 });
 

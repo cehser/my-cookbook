@@ -16,6 +16,8 @@ export interface RecipeListItem {
   first_image_id: string | null;
   updated_at: string;
   created_by: string | null;
+  /** Revision des Servers (12.2), neu bei jeder Änderung der Rezeptzeile */
+  revision: string;
 }
 
 export interface RecipeListResponse {
@@ -35,6 +37,8 @@ export interface RecipeDetail {
   updated_by: string | null;
   created_at: string;
   updated_at: string;
+  /** Revision des Servers (12.2); gehört nie ans `Recipe` (O16) */
+  revision: string;
 }
 
 export interface TagItem {
