@@ -10,8 +10,10 @@ import {
   api,
   ApiError,
   ApiTimeoutError,
+  ConflictError,
   postFormWithProgress,
   readDownload,
+  serverDetail,
 } from "./client";
 
 /** XMLHttpRequest-Attrappe: Antworten je Aufruf aus `replies`. */
@@ -165,5 +167,79 @@ describe("readDownload", () => {
     expect(file.filename).toBe("a.zip");
     const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
     expect(new Headers(init.headers).get("Authorization")).toBe("Bearer token");
+  });
+});
+
+describe("Fehler-detail (12.4)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function reply(status: number, body: string, type?: string) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(body, {
+            status,
+            headers: type ? { "Content-Type": type } : {},
+          }),
+      ),
+    );
+  }
+  const caught = (p: Promise<unknown>) =>
+    p.then(
+      () => {
+        throw new Error("kein Fehler");
+      },
+      (e: unknown) => e,
+    );
+
+  it("409 mit code conflict → ConflictError mit current samt Revision", async () => {
+    const current = { id: "r1", recipe_name: "X", revision: "rev-2" };
+    reply(
+      409,
+      JSON.stringify({ detail: { code: "conflict", current } }),
+      "application/json",
+    );
+
+    const e = await caught(api.put("/recipes/r1", { tags: [] }));
+
+    expect(e).toBeInstanceOf(ConflictError);
+    expect(e).toBeInstanceOf(ApiError);
+    expect((e as ConflictError).status).toBe(409);
+    expect((e as ConflictError).current).toEqual(current);
+    expect((e as ConflictError).detail).toEqual({
+      detail: { code: "conflict", current },
+    });
+  });
+
+  it("anderes 409 (Klartext-detail) bleibt ApiError", async () => {
+    reply(409, JSON.stringify({ detail: "ID vergeben" }), "application/json");
+    const e = await caught(api.post("/recipes", {}));
+    expect(e).toBeInstanceOf(ApiError);
+    expect(e).not.toBeInstanceOf(ConflictError);
+    expect(serverDetail((e as ApiError).detail)).toBe("ID vergeben");
+  });
+
+  it("JSON geparst, sonst Text wie bisher", async () => {
+    reply(422, JSON.stringify({ detail: "leer" }), "application/json");
+    expect(((await caught(api.get("/x"))) as ApiError).detail).toEqual({
+      detail: "leer",
+    });
+
+    reply(502, "<html>Bad Gateway</html>", "text/html");
+    expect(((await caught(api.get("/x"))) as ApiError).detail).toBe(
+      "<html>Bad Gateway</html>",
+    );
+
+    // Kaputtes JSON trotz Typ: Text
+    reply(500, "{kaputt", "application/json");
+    expect(((await caught(api.get("/x"))) as ApiError).detail).toBe("{kaputt");
+  });
+
+  it("serverDetail liest geparst und Rohtext, sonst undefined", () => {
+    expect(serverDetail({ detail: "a" })).toBe("a");
+    expect(serverDetail('{"detail":"b"}')).toBe("b");
+    expect(serverDetail("kein json")).toBeUndefined();
+    expect(serverDetail({ anders: 1 })).toBeUndefined();
   });
 });
