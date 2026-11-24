@@ -41,9 +41,27 @@ function processingText(ingredient: Ingredient) {
     .join(", ");
 }
 
-// Rundung auf 2 signifikante Stellen (Sprint 9), wie im PDF
+/**
+ * Menge wie im PDF: Brüche unter 10, sonst 2 signifikante Stellen (U.26).
+ * `spoken` ist die Dezimalzahl für Screenreader, wenn sichtbar ein Bruch
+ * steht (VoiceOver und NVDA lesen ½ ⅓ … je nach Version und Stimme
+ * verschieden oder gar nicht), sonst `null`.
+ */
 function formatAmount(ingredient: Ingredient) {
-  return formatScaledAmount(ingredient.amounts?.[0]?.amount, props.factor);
+  const amount = ingredient.amounts?.[0]?.amount;
+  const shown = formatScaledAmount(amount, props.factor);
+  const decimal = formatScaledAmount(amount, props.factor, {
+    fractions: false,
+  });
+  return { shown, spoken: /[^\d.,]/.test(shown) ? decimal : null };
+}
+
+const amounts = computed(
+  () => new Map(props.ingredients.map((x) => [x, formatAmount(x)])),
+);
+
+function amountOf(ingredient: Ingredient) {
+  return amounts.value.get(ingredient) ?? formatAmount(ingredient);
 }
 </script>
 
@@ -70,7 +88,12 @@ function formatAmount(ingredient: Ingredient) {
         :key="'ing-' + idx"
       >
         <div class="col-4 ingredient-amount">
-          {{ formatAmount(ingredient) }}
+          <template v-if="amountOf(ingredient).spoken !== null"
+            ><span aria-hidden="true">{{ amountOf(ingredient).shown }}</span
+            ><span class="visually-hidden">{{
+              amountOf(ingredient).spoken
+            }}</span></template
+          ><template v-else>{{ amountOf(ingredient).shown }}</template>
           {{ getUnit(ingredient) }}
         </div>
         <div class="col-8 ingredient-name">

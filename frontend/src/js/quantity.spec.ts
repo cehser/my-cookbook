@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { formatQuantity, parseQuantity } from "@/js/quantity";
+import {
+  formatQuantity,
+  formatScaledAmount,
+  parseQuantity,
+} from "@/js/quantity";
 
 describe("parseQuantity", () => {
   it.each([
@@ -37,6 +41,73 @@ describe("parseQuantity", () => {
     "„%s“ ist nicht lesbar",
     (input) => {
       expect(parseQuantity(input)).toEqual({ ok: false });
+    },
+  );
+});
+
+describe("formatScaledAmount", () => {
+  it.each([
+    [0.5, "½"],
+    [1 / 3, "⅓"],
+    [2 / 3, "⅔"],
+    [0.25, "¼"],
+    [0.75, "¾"],
+    [1.5, "1½"],
+    [1.25, "1¼"],
+    [2 + 2 / 3, "2⅔"],
+    [9.75, "9¾"],
+    [3, "3"],
+  ])("Bruch: %s → „%s“", (amount, text) => {
+    expect(formatScaledAmount(amount)).toBe(text);
+  });
+
+  it.each([
+    // gespeicherte Drittel, umgerechnet; 1/3 × 3 ist nicht genau 1
+    [1, 1 / 3, "⅓"],
+    [1 / 3, 3, "1"],
+    [0.33, 1, "⅓"],
+    [0.33, 2, "⅔"],
+    [0.33, 6, "2"],
+    [0.667, 3, "2"],
+    [0.75, 2, "1½"],
+    [0.25, 1.5, "0,38"], // ⅓ 0,042 entfernt, zu weit → dezimal
+  ])("Toleranz: %s × %s → „%s“", (amount, factor, text) => {
+    expect(formatScaledAmount(amount, factor)).toBe(text);
+  });
+
+  it.each([
+    [0.3, "0,3"],
+    [0.4, "0,4"],
+    [0.6, "0,6"],
+    [0.7, "0,7"],
+    [0.2, "0,2"],
+    [0.125, "0,13"],
+    [1.1, "1,1"],
+    [0.01, "0,01"],
+    [0, "0"],
+  ])("daneben dezimal: %s → „%s“", (amount, text) => {
+    expect(formatScaledAmount(amount)).toBe(text);
+  });
+
+  it.each([
+    [10.5, "11"],
+    [12.5, "13"],
+    [12.25, "12"],
+    [9.99, "10"],
+    [1200, "1.200"],
+  ])("ab 10 dezimal: %s → „%s“", (amount, text) => {
+    expect(formatScaledAmount(amount)).toBe(text);
+  });
+
+  it("ohne Brüche wie vor U.26", () => {
+    expect(formatScaledAmount(1.5, 1, { fractions: false })).toBe("1,5");
+    expect(formatScaledAmount(1, 1 / 3, { fractions: false })).toBe("0,33");
+  });
+
+  it.each([null, undefined, Number.NaN, Number.POSITIVE_INFINITY])(
+    "%s → leer",
+    (amount) => {
+      expect(formatScaledAmount(amount)).toBe("");
     },
   );
 });

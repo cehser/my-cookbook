@@ -100,13 +100,27 @@ describe("recipePdfDefinition", () => {
     expect(def.info.title).toBe("Apfelkuchen");
   });
 
-  it("Zutaten umgerechnet mit Komma, Einheit, Verarbeitung und Notiz", () => {
+  it("Zutaten umgerechnet mit Bruch, Einheit, Verarbeitung und Notiz", () => {
     const all = texts(recipePdfDefinition(recipe(), options()).content);
     expect(all).toContain("400 g");
     expect(all).toContain("Mehl, gesiebt");
     expect(all).toContain("Type 405");
-    expect(all).toContain("1,5 TL");
+    expect(all).toContain("1½ TL");
     expect(all).toContain("Zimt");
+  });
+
+  it("Mengen wie die Ansicht: Brüche unter 10, sonst dezimal (U.26)", () => {
+    const r = recipe({
+      ingredients: [
+        { name: "Zucker", amounts: [{ amount: 1, unit: "EL" }], section: "" },
+        { name: "Salz", amounts: [{ amount: 0.3, unit: "TL" }], section: "" },
+      ],
+    });
+    const all = texts(
+      recipePdfDefinition(r, options({ factor: 1 / 3 })).content,
+    );
+    expect(all).toContain("⅓ EL");
+    expect(all).toContain("0,1 TL");
   });
 
   it("Schritte nummeriert je Abschnitt (R-13), Notizen und HACCP", () => {
