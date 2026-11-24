@@ -59,6 +59,8 @@ export type MockResponses = Record<string, MockResponse>;
  */
 export type Step =
   | string
+  /** Taste drücken, z. B. `Escape` (Sheet schließen) */
+  | { press: string }
   | { upload: string; images: string[]; waitFor?: string }
   | { scrollTo: string };
 

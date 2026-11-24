@@ -226,6 +226,8 @@ async function pageImage(page: Page, heading: string): Promise<Buffer> {
 async function runStep(page: Page, step: Step): Promise<void> {
   if (typeof step === "string") {
     await page.locator(step).first().click();
+  } else if ("press" in step) {
+    await page.keyboard.press(step.press);
   } else if ("upload" in step) {
     const files = [];
     for (const [i, heading] of step.images.entries()) {
