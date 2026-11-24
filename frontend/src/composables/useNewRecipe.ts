@@ -8,7 +8,9 @@
  * Vorlage: KI-Import und Duplizieren übergeben ihr Rezept vor der Navigation
  * per `stageNewRecipe` (im Speicher des Tabs). Der Editor nimmt beim Öffnen
  * zuerst einen Entwurf (Home „Entwürfe“), sonst die Vorlage, sonst ein leeres
- * Rezept (FAB, Neuladen vor dem ersten Sichern).
+ * Rezept (FAB, Neuladen vor dem ersten Sichern). Endet ein KI-Import bei
+ * geschlossenem Dialog, legt `writeNewRecipeDraft` gleich einen Entwurf an
+ * (W.66), den der Editor dann wie jeden anderen herstellt.
  *
  * Schutz für vorhandene Rezepte: Steht die ID in der Rezeptliste, gilt das
  * Kennzeichen nicht; kommt die Liste erst später (Kaltstart, Deep-Link),
