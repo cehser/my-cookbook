@@ -70,9 +70,9 @@
 
 ---
 
-## 6. Nährwerte aus den Zutaten
+## 6. Nährwerte aus den Zutaten → 13
 
-> Quelle: PO 2026-11-24. Nicht geschnitten, erst Konzept.
+> Quelle: PO 2026-11-24. Auf der Roadmap als Abschnitt 13, zuerst Konzept 13.1.
 
 **Idee:** Nährwerte je Portion (kcal, Eiweiß, Fett, Kohlenhydrate, ggf. Ballaststoffe, Salz) aus der Zutatenliste ermitteln und in der Ansicht und im PDF zeigen; mit dem Portionsrechner skaliert.
 

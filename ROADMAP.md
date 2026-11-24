@@ -62,6 +62,11 @@ Erledigt (Archiv): 12.1, 12.2, 12.3 → [roadmap-archiv.md](docs/roadmap-archiv.
 - [ ] 12.9 Abmelde-Rückfrage mit offenen Vormerkungen, Tags an der Karte offline · S · Opus · nach 12.6
 - [ ] 12.10 Gerätetest iPhone (Offline-Bearbeitung, Konflikt, verlorene Antwort, Login nach Ablauf, `persist`) · S · nach Deploy 12.6–12.9
 
+## 13 — Nährwerte
+Nährwerte je Portion aus den Zutaten ermitteln, in Ansicht und PDF, mit dem Portionsrechner skaliert. Idee: [IDEAS.md](docs/IDEAS.md#6-nährwerte-aus-den-zutaten).
+
+- [ ] 13.1 Konzept Nährwerte: Datenquelle (BLS, USDA FoodData Central, Open Food Facts; Lizenz, Bezug, Pflege), Zuordnung Zutat → Eintrag (KI ordnet zu, Server rechnet), Mengen in Gramm (Dose, EL, Stück), Zutaten ohne Menge, Garverlust, Speicherung (berechnet vs. gespeichert, Revision), Korrektur im Editor, Anzeige als Schätzung, Kosten je Berechnung; PoC mit 5 Rezepten aus dem Bestand gegen eine Quelle; Umsetzungspunkte 13.2 ff. mit Entscheidungen · M · Opus
+
 ## Später
 - [ ] S.1 Rezept-Tracking serverseitig: „Zuletzt geöffnet“ je User, „Beliebt“ über alle → [IDEAS.md](docs/IDEAS.md#1-rezept-tracking-beliebt--zuletzt-geöffnet)
 - [ ] S.2 Home zum Dashboard ausbauen („Beliebt“, „Zuletzt hinzugefügt“) → [IDEAS.md](docs/IDEAS.md#2-dashboard-statt-galerie)
