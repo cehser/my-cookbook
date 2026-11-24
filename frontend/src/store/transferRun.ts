@@ -2,14 +2,15 @@
  * Lauf der Übertragung vorgemerkter Daten (`recipeStore.transferPending`).
  *
  * Reihenfolge: fällige Löschungen, Anlagen (ohne die zum Löschen
+ * vorgemerkten), Änderungen (12.5, ebenso ohne die zum Löschen
  * vorgemerkten), Favoriten, Fotos. Der Lauf steht unter dem
  * Übertragungs-Lock (`store/transferLock.ts`); das sichert der Store
  * (`transferPending` → `withTransferLock` → `transferPendingLocked`), nicht
  * dieses Modul. Neue Übertragungsschritte gehören in `runTransfer`.
  *
  * Der Store reicht Zustand und Rückrufe über `TransferHost` herein (wie
- * `DeleteHost` in `store/scheduledDeletes.ts`); Favoriten und Fotos laufen
- * über seine Aktionen, damit sie auch einzeln aufrufbar bleiben.
+ * `DeleteHost` in `store/scheduledDeletes.ts`); Änderungen, Favoriten und
+ * Fotos laufen über seine Aktionen, damit sie auch einzeln aufrufbar bleiben.
  */
 
 import type { RecipeDetail } from "@/api/recipes";
@@ -21,6 +22,11 @@ import {
 } from "@/store/pendingCreates";
 import { heldDeletions } from "@/store/pendingDeletes";
 import { transferFavorites } from "@/store/pendingFavorites";
+import {
+  transferUpdates,
+  type UpdateHandlers,
+  type UpdateReport,
+} from "@/store/pendingUpdates";
 import {
   uploadQueuedImages,
   type ImageUploadHandlers,
@@ -39,6 +45,8 @@ export interface TransferHost {
   notePending: (
     pending: readonly { recipe: Recipe; rejected?: number }[],
   ) => void;
+  /** `recipeStore.transferUpdates` (12.5) */
+  transferUpdates: () => Promise<void>;
   /** `recipeStore.transferFavorites` */
   transferFavorites: () => Promise<void>;
   /** `recipeStore.uploadQueuedImages` */
@@ -63,6 +71,7 @@ export async function runTransfer(host: TransferHost): Promise<void> {
   }
   // Ablehnungen kennzeichnen (die Vormerkung kennt die IDs)
   if (report.rejected.length > 0) host.notePending(await listPending());
+  await host.transferUpdates();
   await host.transferFavorites();
   // Danach Fotos der inzwischen angelegten Rezepte (7.1); verworfene melden
   const uploads = await host.uploadQueuedImages();
@@ -101,6 +110,27 @@ export async function transferOwnFavorites(
     await transferFavorites(sub, wait);
   } catch (e) {
     console.warn("Transfer of pending favorites failed", e);
+  }
+}
+
+/**
+ * Vorgemerkte Änderungen von `sub` übertragen (`store/pendingUpdates.ts`),
+ * ohne die zum Löschen vorgemerkten Rezepte. Ohne `sub` geschieht nichts;
+ * Fehler der Vormerkung bleiben still (Einträge bleiben, nächster Lauf).
+ */
+export async function transferOwnUpdates(
+  sub: string | null,
+  handlers: Omit<UpdateHandlers, "held">,
+): Promise<UpdateReport | null> {
+  if (!sub) return null;
+  try {
+    return await transferUpdates(sub, {
+      ...handlers,
+      held: await heldDeletions(),
+    });
+  } catch (e) {
+    console.warn("Transfer of pending updates failed", e);
+    return null;
   }
 }
 
