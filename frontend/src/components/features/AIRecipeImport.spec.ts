@@ -30,6 +30,7 @@ vi.mock("@/js/imageResize", async (importOriginal) => {
 
 import { imageApi } from "@/api/images";
 import { ImageResizeError, resizeImage } from "@/js/imageResize";
+import { imageOriginText } from "@/js/linkedImage";
 import { aiApi, type AIImportResponse } from "@/api/ai";
 import { useImportPages } from "@/composables/useImportPages";
 import { consumeStaged } from "@/composables/useNewRecipe";
@@ -388,6 +389,37 @@ describe("AIRecipeImport: Erkennen → Editor (7.1, A-02)", () => {
             }
           : null,
       );
+      w.unmount();
+    },
+  );
+
+  it.each([
+    ["Text", "Apfelkuchen, Bild https://bilder.example/a.jpg"],
+    ["HTML", '<html><img src="https://bilder.example/a.jpg"></html>'],
+  ])(
+    "%s-Import: KI-Bild geht mit Herkunft „ai“ in den Editor (W.69)",
+    async (_kind, text) => {
+      vi.mocked(aiApi.importText).mockResolvedValue({
+        recipe: {
+          recipe_name: "Apfelkuchen",
+          imageurl: "https://bilder.example/a.jpg",
+        },
+        model: "m",
+        image_source: "ai",
+      });
+      const w = mount(AIRecipeImport);
+      await w.find("textarea").setValue(text);
+      await button(pane(w, 1), "Erkennen").trigger("click");
+      await flushPromises();
+
+      const id = String(push.mock.calls[0][0]).split("/")[2];
+      const origin = consumeStaged(id)?.imageOrigin;
+      expect(origin).toEqual({
+        url: "https://bilder.example/a.jpg",
+        source: "ai",
+        pageUrl: "",
+      });
+      expect(imageOriginText(origin!)).toBe("Bild von der KI gefunden");
       w.unmount();
     },
   );

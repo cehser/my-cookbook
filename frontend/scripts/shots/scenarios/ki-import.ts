@@ -131,6 +131,31 @@ export const scenarios: Scenario[] = [
     ],
   },
   {
+    name: "ki-import-text-bild",
+    description:
+      "KI-Import per Text (W.69): Bild-Link steht im Text, Editor mit „Bild von der KI gefunden“",
+    route: "/",
+    seed: { user, serverRecipes: [apfelkuchen] },
+    responses: {
+      "POST /ai/import": {
+        status: 200,
+        body: { ...urlResult, image_source: "ai" },
+      },
+    },
+    waitForText: "Alle Rezepte",
+    clicks: [
+      ...openImport,
+      "[role=dialog] [role=tab]:has-text('Text oder Link')",
+      {
+        fill: "[role=dialog] textarea",
+        text: `Lemon Tree – Zitronenpasta mit Hähnchen\nBild: ${urlResult.recipe.imageurl}\n400 g Spaghetti …`,
+      },
+      recognizeButton,
+      ".edit-image-origin",
+      { scrollTo: ".edit-image" },
+    ],
+  },
+  {
     name: "ki-import-editor",
     description:
       "KI-Import (7.1): nach dem Erkennen direkt im Editor (Modus „neu“), Vorlage aufgeklappt",

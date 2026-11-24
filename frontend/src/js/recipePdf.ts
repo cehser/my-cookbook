@@ -66,6 +66,13 @@ const HACCP_LINE = "#d99a00";
 const PAGE_MARGIN_X = 48;
 const CONTENT_WIDTH = 595 - 2 * PAGE_MARGIN_X;
 const IMAGE_MAX_HEIGHT = 220;
+/**
+ * Trenner „·“ (W.67): vor dem Punkt geschützte Leerzeichen, damit pdfmake
+ * (Umbruch nach UAX #14) nur nach dem Punkt umbricht, keine Zeile beginnt
+ * mit „·“. `SEP` für Info- und Fußzeile, `SEP_TIGHT` für Tags.
+ */
+export const SEP = "\u00a0\u00a0·  ";
+export const SEP_TIGHT = "\u00a0· ";
 
 /** Infozeile: Zeiten, Portionen, Schwierigkeit; nur vorhandene Werte */
 export function infoLine(recipe: Recipe, scaling: PdfScaling): string {
@@ -75,7 +82,7 @@ export function infoLine(recipe: Recipe, scaling: PdfScaling): string {
   }
   const difficulty = DIFFICULTY_LABELS[recipe.difficulty ?? ""];
   if (difficulty) items.push(difficulty);
-  return items.join("  ·  ");
+  return items.join(SEP);
 }
 
 function cleanList(value: unknown): string[] {
@@ -180,7 +187,7 @@ function header(recipe: Recipe, scaling: PdfScaling): PdfContent[] {
   const info = infoLine(recipe, scaling);
   if (info) out.push({ text: info, style: "info" });
   const tags = cleanList(recipe.tags);
-  if (tags.length) out.push({ text: tags.join(" · "), style: "tags" });
+  if (tags.length) out.push({ text: tags.join(SEP_TIGHT), style: "tags" });
   return out;
 }
 
@@ -289,7 +296,7 @@ function sourceLine(recipe: Recipe): PdfContent[] {
   }
   if (book) source.push(source.length ? `, ${book}` : book);
   if (source.length) parts.push("Quelle: ", ...source);
-  if (author) parts.push(`${parts.length ? "  ·  " : ""}Autor: ${author}`);
+  if (author) parts.push(`${parts.length ? SEP : ""}Autor: ${author}`);
   if (!parts.length) return [];
   return [
     {

@@ -477,6 +477,38 @@ describe("RecipeDisplay: Rezeptinhalt (U.4)", () => {
     expect(w.find(".info-line").text()).not.toMatch(/Min\s+Min|Minuten Min/);
   });
 
+  it("Infozeile mit vier Zeiten: Umbruch nur nach dem „·“, nie davor (W.67)", async () => {
+    const w = await render(
+      lasagne({ prep_time: 20, cook_time: 15, bake_time: 45, total_time: 100 }),
+      375,
+    );
+    // Umbruchpunkte liegen nur zwischen den `.info-time`-Blöcken (je `nowrap`,
+    // scoped CSS wirkt in happy-dom nicht; Layout prüft der Shot
+    // `rezept-alle-zeiten`)
+    const blocks = w.findAll(".info-times > .info-time");
+    expect(blocks).toHaveLength(4);
+    const seen = blocks.map((b) => {
+      const el = b.element.cloneNode(true) as HTMLElement;
+      el.querySelectorAll(".visually-hidden").forEach((n) => n.remove());
+      return el.textContent!.replace(/\s+/g, " ").trim();
+    });
+    // Nach jedem Umbruchpunkt beginnt eine Zeit, der Punkt hängt am Ende davor
+    expect(seen).toEqual([
+      "1 Std. 40 Min. ·",
+      "Vorbereitung 20 Min. ·",
+      "Kochen 15 Min. ·",
+      "Backen 45 Min.",
+    ]);
+    blocks
+      .slice(0, 3)
+      .forEach((b) => expect(b.find(".info-sep").exists()).toBe(true));
+    expect(blocks[3].find(".info-sep").exists()).toBe(false);
+    // Screenreader unverändert: Komma statt Punkt
+    expect(infoItems(w)[0]).toBe(
+      "Gesamtzeit: 1 Std. 40 Min., Vorbereitung 20 Min., Kochen 15 Min., Backen 45 Min.",
+    );
+  });
+
   it("Infozeile ohne Gesamtzeit: alle Einzelzeiten mit Kurzbezeichnung (U.21)", async () => {
     const w = await render(
       lasagne({ prep_time: 20, cook_time: null, bake_time: 75 }),

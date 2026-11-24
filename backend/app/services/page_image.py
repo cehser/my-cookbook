@@ -1,4 +1,5 @@
-"""Rezeptbild einer Webseite beim KI-Import einer URL (W.65).
+"""Rezeptbild einer Webseite beim KI-Import einer URL (W.65), dazu die Prüfung des
+KI-Links beim Text- und HTML-Import (W.69, ``ai_image_in_input``).
 
 Rangfolge: JSON-LD ``Recipe.image`` > ``og:image`` (danach ``twitter:image``) aus dem
 ``<head>`` > ``imageurl`` von OpenAI. Den Link von OpenAI gibt es nur, wenn er wörtlich
@@ -172,6 +173,26 @@ def link_in_html(link: str, html: str) -> bool:
     if link in html or link.replace("/", "\\/") in html:
         return True
     return link in html_lib.unescape(html)
+
+
+def ai_image_in_input(ai_url: str | None, content: str) -> str | None:
+    """Bild-Link der KI beim Text- und HTML-Import (W.69): nur, wenn er wörtlich in
+    der Eingabe steht (wie ``link_in_html``, gilt für Text und HTML gleich) und schon
+    absolut ist. Eine Seiten-URL zum Auflösen gibt es nicht, relative Links und alles
+    außer ``http(s)`` werden verworfen. Nie eine Ausnahme nach außen."""
+    if not ai_url:
+        return None
+    try:
+        if not link_in_html(ai_url, content):
+            log.info("Bild-Link der KI nicht in der Eingabe, verworfen")
+            return None
+        url = _absolute(ai_url, "")
+    except Exception:
+        log.warning("Bild-Link der KI nicht prüfbar, verworfen", exc_info=True)
+        return None
+    if url is None:
+        log.info("Bild-Link der KI ist keine absolute http(s)-Adresse, verworfen")
+    return url
 
 
 def choose_image(

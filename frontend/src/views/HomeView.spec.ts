@@ -107,6 +107,18 @@ describe("HomeView: FAB nach Rolle", () => {
     expect(w.find("#home-view").classes("with-fab")).toBe(space);
     w.unmount();
   });
+
+  it.each([
+    ["editor", true],
+    ["readonly", false],
+  ])("%s → Toasts über dem FAB: %s (W.68)", (role, lifted) => {
+    const has = () => document.body.classList.contains("toasts-clear-fab");
+    const w = render(role);
+    expect(has()).toBe(lifted);
+    w.unmount();
+    // Startseite verlassen: wieder ohne FAB-Abstand
+    expect(has()).toBe(false);
+  });
 });
 
 describe("HomeView: KI-Import als AppSheet", () => {
