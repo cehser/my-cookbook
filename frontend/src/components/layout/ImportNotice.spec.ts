@@ -20,7 +20,11 @@ const push = vi.hoisted(() => vi.fn(async () => undefined));
 const toast = vi.hoisted(() => vi.fn());
 
 vi.mock("@/store/recipeStore", () => ({ useRecipeStore: () => store }));
-vi.mock("vue-router", () => ({ useRouter: () => ({ push }) }));
+// Echte Helfer (isNavigationFailure), nur der Router ist ein Mock
+vi.mock("vue-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("vue-router")>()),
+  useRouter: () => ({ push }),
+}));
 vi.mock("@/composables/useToast", () => ({
   useToast: () => ({ toast, showToast: toast }),
 }));
@@ -84,7 +88,33 @@ function lastToast() {
     [string, string, ToastOptions | undefined] | undefined;
   if (!call) throw new Error("kein Toast");
   const [message, variant, options] = call;
-  return { message, variant, action: options?.action };
+  return {
+    message,
+    variant,
+    action: options?.action,
+    durationMs: options?.durationMs,
+  };
+}
+
+/**
+ * Echter Router hinter dem `push`-Mock: von `from` aus; `leave` = Antwort
+ * eines Leave-Guards (false: „Weiter bearbeiten“, Navigation bleibt aus).
+ */
+async function realPush(from: string, leave: boolean) {
+  const { createMemoryHistory, createRouter } = await import("vue-router");
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/", component: { render: () => null } },
+      { path: "/edit/:id", component: { render: () => null } },
+    ],
+  });
+  await router.push(from);
+  router.beforeEach((_to, current) =>
+    current.path.startsWith("/edit") ? leave : true,
+  );
+  push.mockImplementation(((to: string) =>
+    router.push(to)) as unknown as () => Promise<undefined>);
 }
 
 const draftKeys = () =>
@@ -187,6 +217,8 @@ describe("ImportNotice: Dialog geschlossen (W.66)", () => {
     expect(t.message).toBe(aiErrorMessage(err));
     expect(t.variant).toBe("danger");
     expect(t.action?.label).toBe("Erneut versuchen");
+    // Länger als die üblichen 5 s (Nacharbeit 1)
+    expect(t.durationMs).toBe(15_000);
     expect(draftKeys()).toEqual([]);
     // Dialog zeigt den Fehler beim Öffnen weiter
     expect(useImportPages().error.value).toBe(aiErrorMessage(err));
@@ -249,6 +281,90 @@ describe("ImportNotice: Dialog geschlossen (W.66)", () => {
     expect(useImportPages().result.value?.recipe_name).toBe("Apfelkuchen");
     expect(useImportPages().pages.value).toHaveLength(2);
     expect(lastToast().message).toBe("Rezept erkannt, im KI-Import öffnen.");
+  });
+
+  it("Speicher voll und Aufräumen scheitert: Toast kommt trotzdem (Nacharbeit 1)", async () => {
+    const real = localStorage;
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => real.getItem(k),
+      removeItem: (k: string) => real.removeItem(k),
+      setItem: () => {
+        throw new DOMException("voll", "QuotaExceededError");
+      },
+    });
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { del } = await import("idb-keyval");
+    vi.mocked(del).mockRejectedValue(new Error("IDB weg"));
+    await recognizeImages();
+
+    expect(lastToast().message).toBe("Rezept erkannt, im KI-Import öffnen.");
+    expect(useImportPages().result.value?.recipe_name).toBe("Apfelkuchen");
+  });
+
+  it("Ablegen wirft unerwartet: Toast zum Dialog statt keiner (Nacharbeit 1)", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.mocked(currentUserSub).mockResolvedValue("user-a");
+    store.userSub = null;
+    // Zugriff auf den Nutzer wirft (z. B. kaputter Store)
+    Object.defineProperty(store, "userSub", {
+      configurable: true,
+      get: () => {
+        throw new Error("kaputt");
+      },
+    });
+    try {
+      await recognizeText();
+    } finally {
+      Object.defineProperty(store, "userSub", {
+        configurable: true,
+        writable: true,
+        value: "user-a",
+      });
+    }
+
+    expect(lastToast().message).toBe("Rezept erkannt, im KI-Import öffnen.");
+    expect(useImportPages().result.value?.recipe_name).toBe("Apfelkuchen");
+  });
+});
+
+describe("ImportNotice: „Öffnen“ zum Dialog (Nacharbeit 1)", () => {
+  /** Ergebnis ohne Entwurf (kein Nutzer): Toast führt zum Dialog */
+  async function fallbackToast() {
+    store.userSub = null;
+    await recognizeText();
+    return lastToast();
+  }
+
+  it("Navigation bleibt aus (Editor: „Weiter bearbeiten“): Dialog bleibt zu, nächste Erkennung wird Entwurf", async () => {
+    await realPush("/edit/x", false);
+    const t = await fallbackToast();
+
+    t.action!.onClick();
+    await flushPromises();
+    expect(push).toHaveBeenCalledWith("/");
+    expect(useImportPages().dialogOpen.value).toBe(false);
+
+    // Weiterhin „Dialog zu“: Ergebnis wird Entwurf mit Toast
+    store.userSub = "user-a";
+    await recognizeText();
+    expect(draftKeys()).toHaveLength(1);
+    expect(lastToast().message).toBe("Rezept erkannt: Apfelkuchen");
+  });
+
+  it("aus dem Editor auf die Startseite: Dialog offen", async () => {
+    await realPush("/edit/x", true);
+    const t = await fallbackToast();
+    t.action!.onClick();
+    await flushPromises();
+    expect(useImportPages().dialogOpen.value).toBe(true);
+  });
+
+  it("schon auf der Startseite (`duplicated`): Dialog offen", async () => {
+    await realPush("/", true);
+    const t = await fallbackToast();
+    t.action!.onClick();
+    await flushPromises();
+    expect(useImportPages().dialogOpen.value).toBe(true);
   });
 });
 

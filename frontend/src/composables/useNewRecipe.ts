@@ -128,7 +128,13 @@ export async function writeNewRecipeDraft(
     });
   } catch (e) {
     console.warn("Entwurf konnte nicht gesichert werden", e);
-    if (sources.length) await deleteDraftImages(sub, uuid);
+    // Das Ergebnis meldet der Aufrufer; ein Fehler beim Aufräumen darf das
+    // nicht verhindern (verwaiste Fotos entfernt idbCleanup nach 10 min)
+    if (sources.length) {
+      await deleteDraftImages(sub, uuid).catch((err: unknown) =>
+        console.warn("Vorlage nicht entfernt", err),
+      );
+    }
     return null;
   }
   notifyDraftsChanged();

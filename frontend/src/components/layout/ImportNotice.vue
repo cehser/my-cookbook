@@ -9,11 +9,18 @@
  * Orchestrator von BApp braucht.
  */
 import { watch } from "vue";
-import { useRouter } from "vue-router";
+import {
+  NavigationFailureType,
+  isNavigationFailure,
+  useRouter,
+} from "vue-router";
 import { useToast } from "@/composables/useToast";
 import { useImportPages } from "@/composables/useImportPages";
 import { useRecipeImport } from "@/composables/useRecipeImport";
 import { newRecipeUrl } from "@/composables/useNewRecipe";
+
+/** Anzeigedauer des Fehler-Toasts mit „Erneut versuchen“ */
+const ERROR_TOAST_MS = 15_000;
 
 const router = useRouter();
 const { toast } = useToast();
@@ -22,8 +29,19 @@ const { saveAsDraft } = useRecipeImport();
 
 /** Startseite mit offenem Dialog (Ergebnis liegt dort, Entwurf ging nicht). */
 async function openDialog() {
-  // Erst navigieren: Beim Verlassen schließt HomeView den Dialog
-  await router.push("/");
+  // Erst navigieren: Beim Verlassen schließt HomeView den Dialog. Bleibt die
+  // Navigation aus (Editor: „Weiter bearbeiten“), bleibt der Dialog zu, sonst
+  // gälte er ohne Startseite als offen und die nächste Erkennung verschwände.
+  // `duplicated` heißt: schon auf der Startseite, dort öffnen
+  const failure = await router.push("/");
+  if (
+    isNavigationFailure(
+      failure,
+      NavigationFailureType.aborted | NavigationFailureType.cancelled,
+    )
+  ) {
+    return;
+  }
   dialogOpen.value = true;
 }
 
@@ -31,7 +49,9 @@ watch(background, async (done) => {
   if (!done) return;
   background.value = null;
   if (!done.ok) {
+    // Länger als die üblichen 5 s: Meldung lesen und erneut versuchen
     toast(done.message, "danger", {
+      durationMs: ERROR_TOAST_MS,
       action: {
         label: "Erneut versuchen",
         onClick: () => void recognize(done.from),
@@ -39,7 +59,11 @@ watch(background, async (done) => {
     });
     return;
   }
-  const saved = await saveAsDraft();
+  // Ein unerwarteter Fehler beim Ablegen darf die Meldung nicht verschlucken
+  const saved = await saveAsDraft().catch((e: unknown) => {
+    console.warn("KI-Import nicht als Entwurf gesichert", e);
+    return null;
+  });
   if (saved) {
     toast(`Rezept erkannt: ${saved.name}`, "success", {
       action: {
