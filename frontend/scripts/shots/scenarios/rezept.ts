@@ -1,6 +1,6 @@
 /** Rezeptansicht (U.4, U.11, U.15, U.21). */
 
-import type { Scenario, Theme } from "../types.ts";
+import type { DeviceName, Scenario, Theme } from "../types.ts";
 import { SERVER_ID, apfelkuchen, user } from "./common.ts";
 
 const LASAGNE_ID = "3f9a6c2e-81d4-4b7a-9e05-7c1d2b8a4f36";
@@ -68,6 +68,32 @@ const lasagne = {
     ],
   },
 };
+
+// 13.2: Schätzung zur Lasagne (Werte je Portion, Annahmen je Zutat)
+function lasagneNutrition(stale: boolean) {
+  const item = (ingredient: string, grams: number, kcal: number) => ({
+    ingredient,
+    grams,
+    kcal,
+    protein_g: 0,
+    fat_g: 0,
+    carbs_g: 0,
+  });
+  return {
+    per_portion: { kcal: 424, protein_g: 26.4, fat_g: 27.2, carbs_g: 18.6 },
+    portions: 6,
+    items: [
+      item("Zwiebel", 80, 32),
+      item("Hackfleisch", 600, 1500),
+      item("Milch", 900, 576),
+      item("Muskatnuss", 1, 5),
+    ],
+    basis: "shots",
+    model: "gpt-6-luna",
+    estimated_at: "2026-11-24T12:00:00+00:00",
+    stale,
+  };
+}
 
 const linsen = {
   id: LINSEN_ID,
@@ -500,4 +526,31 @@ export const scenarios: Scenario[] = [
     responses: { "GET /recipes": { status: 503 } },
     waitForText: "Rezept nicht verfügbar",
   },
+  // 13.2: Nährwerte unter der Infozeile, zugeklappt, aufgeklappt, veraltet
+  ...(["", "offen", "veraltet"] as const).map((variant) => ({
+    name: `rezept-naehrwerte${variant ? `-${variant}` : ""}`,
+    description: `Rezeptansicht mit Nährwerten (13.2)${
+      variant === "offen"
+        ? ": aufgeklappt mit Annahmen je Zutat"
+        : variant === "veraltet"
+          ? ": veraltet mit „Neu schätzen“"
+          : ""
+    }`,
+    route: `/recipe/${LASAGNE_ID}`,
+    seed: {
+      user,
+      serverRecipes: [
+        {
+          ...lasagne,
+          data: {
+            ...lasagne.data,
+            nutrition: lasagneNutrition(variant === "veraltet"),
+          },
+        },
+      ],
+    },
+    devices: ["iphone-se", "desktop"] as DeviceName[],
+    waitForText: "je Portion (geschätzt)",
+    clicks: variant === "offen" ? [".recipe-nutrition summary"] : [],
+  })),
 ];
