@@ -4,6 +4,7 @@ Die App wird über ``httpx.ASGITransport`` angesprochen. Dabei läuft der
 ``lifespan`` nicht, also auch keine Alembic-Migration.
 """
 
+import ipaddress
 import os
 import uuid
 from collections.abc import AsyncIterator, Callable
@@ -21,6 +22,7 @@ from app.auth.dependencies import get_current_user  # noqa: E402
 from app.database import get_db  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models.user import AppUser  # noqa: E402
+from app.services import image_download  # noqa: E402
 
 ROLES = ("pending", "readonly", "editor", "admin")
 
@@ -82,6 +84,53 @@ def as_role(override_db: FakeSession) -> AsyncIterator[Callable[[str], AppUser]]
 
     yield _set
     app.dependency_overrides.pop(get_current_user, None)
+
+
+# --- Abruf fremder URLs ohne Netz (``services/image_download``) ---------------
+
+PUBLIC_IP = "93.184.215.14"
+HOSTS = {"bilder.example": [PUBLIC_IP], "cdn.example": ["2606:2800:21f:cb07::1"]}
+
+
+@pytest.fixture
+def resolve(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[str]]:
+    """Feste Namensauflösung; IP-Literale lösen auf sich selbst auf (wie ``getaddrinfo``)."""
+    table = dict(HOSTS)
+
+    async def _fake(host: str, _port: int) -> list[str]:
+        try:
+            return [str(ipaddress.ip_address(host.strip("[]")))]
+        except ValueError:
+            pass
+        if host not in table:
+            raise OSError("Name or service not known")
+        return table[host]
+
+    monkeypatch.setattr(image_download, "_resolve", _fake)
+    return table
+
+
+@pytest.fixture
+def serve(monkeypatch: pytest.MonkeyPatch) -> Callable[..., list[httpx.Request]]:
+    """Setzt den HTTP-Handler (``httpx.MockTransport``); liefert die Liste der gesendeten
+    Anfragen."""
+
+    def _set(handler: Callable[[httpx.Request], httpx.Response]) -> list[httpx.Request]:
+        seen: list[httpx.Request] = []
+
+        def _record(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return handler(request)
+
+        transport = httpx.MockTransport(_record)
+        monkeypatch.setattr(
+            image_download,
+            "_download_client",
+            lambda: httpx.AsyncClient(transport=transport, follow_redirects=False),
+        )
+        return seen
+
+    return _set
 
 
 @pytest.fixture

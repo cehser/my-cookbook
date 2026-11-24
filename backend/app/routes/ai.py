@@ -6,11 +6,14 @@ wird per Structured Outputs gegen ``AIRecipe`` erzwungen und validiert.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import logging
 import re
+import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from pydantic import BaseModel, ValidationError
@@ -20,7 +23,9 @@ from app.auth.dependencies import require_editor
 from app.database import get_db
 from app.models.user import AppUser
 from app.schemas.ai import AIImportResponse, AIRecipe
+from app.services.image_download import FetchedPage, ImageDownloadError, fetch_page_html
 from app.services.openai_client import get_client, openai_errors, require_openai_key
+from app.services.page_image import choose_image
 from app.services.site_settings import get_site_settings
 
 router = APIRouter(prefix="/v1/ai", tags=["ai"])
@@ -109,6 +114,58 @@ class AITextRequest(BaseModel):
 _URL_PATTERN = re.compile(r"^\s*https?://\S+\s*$", re.IGNORECASE)
 
 
+async def _load_page(url: str) -> FetchedPage | None:
+    """Seite selbst abrufen (SSRF-geschützt); jeder Fehler nur im Log, dann ``None``."""
+    host = urlsplit(url).netloc
+    started = time.monotonic()
+    try:
+        page = await fetch_page_html(url)
+    except ImageDownloadError as e:
+        logger.warning(
+            "Seitenabruf %s gescheitert: %s (HTTP %s, %.1f s)",
+            host,
+            e.kind,
+            e.status or "-",
+            time.monotonic() - started,
+        )
+        return None
+    except Exception:
+        # Letzter Rückfall: Der Import scheitert nie am eigenen Seitenabruf
+        logger.exception("Seitenabruf %s gescheitert (unerwartet)", host)
+        return None
+    logger.info(
+        "Seitenabruf %s: %d kB, %.1f s",
+        host,
+        len(page.html) // 1024,
+        time.monotonic() - started,
+    )
+    return page
+
+
+async def _import_url(model: str, url: str) -> AIImportResponse:
+    """URL-Import: OpenAI (Websuche) und eigener Seitenabruf laufen parallel; das Bild
+    kommt nach der Rangfolge in ``page_image.choose_image``."""
+    page_task = asyncio.create_task(_load_page(url))
+    try:
+        result = await _extract_recipe(model, url, web_search=True)
+    except BaseException:
+        page_task.cancel()
+        raise
+    page = await page_task
+    recipe = result.recipe
+    image, source = choose_image(
+        recipe.imageurl, page.html if page else None, page.url if page else url
+    )
+    logger.info(
+        "Bildquelle %s: %s (KI-Link %s)",
+        urlsplit(url).netloc,
+        source or "keine",
+        "ja" if recipe.imageurl else "nein",
+    )
+    recipe.imageurl = image
+    return AIImportResponse(recipe=recipe, model=result.model, image_source=source)
+
+
 @router.post("/import", response_model=AIImportResponse)
 async def ai_import_text(
     body: AITextRequest,
@@ -122,7 +179,9 @@ async def ai_import_text(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Kein Text übergeben.")
 
     model = (await get_site_settings(db))["ai_model_text"]
-    return await _extract_recipe(model, text, web_search=bool(_URL_PATTERN.match(text)))
+    if _URL_PATTERN.match(text):
+        return await _import_url(model, text)
+    return await _extract_recipe(model, text)
 
 
 # ---------------------------------------------------------------------------

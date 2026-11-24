@@ -59,3 +59,6 @@ class AIRecipe(BaseModel):
 class AIImportResponse(BaseModel):
     recipe: AIRecipe
     model: str
+    # Herkunft von ``recipe.imageurl`` beim URL-Import (W.65): Seitenangaben (JSON-LD,
+    # og:image) oder KI; sonst null. Nur für den Hinweis im Editor, nicht gespeichert.
+    image_source: Literal["jsonld", "og", "ai"] | None = None
