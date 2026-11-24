@@ -27,6 +27,8 @@ import type { Recipe } from "@/types/recipe";
 export async function loadCompleteRecipe(
   recipe: Recipe,
 ): Promise<Recipe | null> {
+  // Ohne Revision genügt eine vollständige Zeile (Duplizieren, Export)
+  if (!recipe.listOnly && recipe.ingredients?.length) return recipe;
   return (await loadCompleteEntry(recipe))?.recipe ?? null;
 }
 
@@ -40,15 +42,23 @@ export interface CompleteEntry {
 /**
  * Wie `loadCompleteRecipe`, dazu die Revision der gelieferten Fassung (Basis
  * des Editors, 12.4): von der API aus der Antwort, aus dem Detail-Cache aus
- * der Hülle (Altformat: `null`). Ist schon `recipe` vollständig (vorgemerkt,
- * nach dem Speichern in der Liste), gilt `listRevision` (Revision der
- * Listenzeile), sonst `null`.
+ * der Hülle (Altformat: `null`). Direkt zurück kommt eine vollständige
+ * Zeile nur, wenn sie vorgemerkt ist (`pending`, keine Serverfassung) oder
+ * ihre Revision kennt (`listRevision`, nach dem Speichern in der Liste).
+ * Eine vollständige Zeile ohne Revision (aus dem Cache, nach einem 409 der
+ * Bildübernahme) lädt wie eine Listenzeile über API bzw. Detail-Cache;
+ * sonst hätte der Editor keine Basis und fragte ohne fremde Änderung
+ * (Nacharbeit 1).
  */
 export async function loadCompleteEntry(
   recipe: Recipe,
-  listRevision?: string,
+  {
+    listRevision,
+    pending = false,
+  }: { listRevision?: string; pending?: boolean } = {},
 ): Promise<CompleteEntry | null> {
-  if (!recipe.listOnly && recipe.ingredients?.length) {
+  const complete = !recipe.listOnly && !!recipe.ingredients?.length;
+  if (complete && (pending || listRevision)) {
     return { recipe, revision: listRevision ?? null };
   }
   if (navigator.onLine && (await isAuthenticated())) {

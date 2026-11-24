@@ -1681,6 +1681,32 @@ describe("12.4: bedingtes Speichern", () => {
     expect(recipeApi.update).not.toHaveBeenCalled();
   });
 
+  it("Nacharbeit 1: vollständige Zeile aus dem Cache → laden → speichern: Basis aus der API, kein Konflikt", async () => {
+    vi.mocked(readRecipes).mockResolvedValue([saved()]);
+    vi.mocked(recipeApi.get).mockResolvedValue({
+      ...detail("r1", "Apfelkuchen", "USER-A", {
+        ingredients: [{ name: "Mehl", amounts: [] }],
+      }),
+      tags: ["Kuchen"],
+      revision: "rev-api",
+    });
+    const store = useRecipeStore();
+    await store.showCachedData(); // offline gestartet: keine Listen-Revision
+    expect(store.listRevisions).toEqual({});
+
+    const entry = await store.loadCompleteEntry(store.recipes[0]);
+    const result = await store.setRecipe(
+      { ...entry!.recipe, recipe_name: "Apfelkuchen mit Zimt" },
+      { baseRevision: entry!.revision, revision: "rev-c1" },
+    );
+
+    expect(entry!.revision).toBe("rev-api");
+    expect(result.status).toBe("saved");
+    expect(body()).toMatchObject({ base_revision: "rev-api" });
+    // Kein zweiter GET für „Basis ohne Revision“ (O17)
+    expect(recipeApi.get).toHaveBeenCalledOnce();
+  });
+
   it("Tag-PUT mit Revision der Listenzeile aus der API-Liste", async () => {
     vi.mocked(recipeApi.listAll).mockResolvedValue([listItem("r1", "rev-l1")]);
     const store = useRecipeStore();
@@ -2061,13 +2087,47 @@ describe("W.38: Listenzeile nie als data speichern", () => {
     vi.mocked(readRecipeDetailEntry).mockResolvedValueOnce({ recipe: full() });
     expect((await store.loadCompleteEntry(row))?.revision).toBeNull();
 
-    // Vollständige Zeile (nach dem Speichern): Revision der Liste
+    // Vollständige Zeile mit Revision der Liste (nach dem Speichern): direkt
     const complete = full();
-    expect((await store.loadCompleteEntry(complete))?.revision).toBeNull();
     store.listRevisions[complete.recipe_uuid] = "rev-liste";
+    vi.mocked(recipeApi.get).mockClear();
     expect((await store.loadCompleteEntry(complete))?.revision).toBe(
       "rev-liste",
     );
+    expect(recipeApi.get).not.toHaveBeenCalled();
+  });
+
+  it("12.4 Nacharbeit 1: vollständige Zeile ohne Revision lädt wie eine Listenzeile, vorgemerkte direkt", async () => {
+    // Vorher (Abnahme 12.4) kam sie mit `null` direkt zurück: Der Editor
+    // hätte ohne Basis gespeichert und ohne fremde Änderung gefragt
+    session("valid");
+    const store = useRecipeStore();
+    const complete = full();
+
+    vi.mocked(recipeApi.get).mockResolvedValueOnce({
+      ...detail(complete.recipe_uuid, "Voll", "USER-A", {
+        ingredients: [{ name: "Mehl" }],
+      }),
+      revision: "rev-api",
+    });
+    expect((await store.loadCompleteEntry(complete))?.revision).toBe("rev-api");
+
+    // Ohne API: Revision aus dem Detail-Cache
+    vi.mocked(recipeApi.get).mockRejectedValueOnce(new ApiError(503, ""));
+    vi.mocked(readRecipeDetailEntry).mockResolvedValueOnce({
+      recipe: full(),
+      revision: "rev-cache",
+    });
+    expect((await store.loadCompleteEntry(complete))?.revision).toBe(
+      "rev-cache",
+    );
+
+    // Vorgemerkt: Der Server hat sie nicht, direkt ohne Abruf
+    vi.mocked(recipeApi.get).mockClear();
+    store.pendingIds = [complete.recipe_uuid];
+    const local = await store.loadCompleteEntry(complete);
+    expect(local).toEqual({ recipe: complete, revision: null });
+    expect(recipeApi.get).not.toHaveBeenCalled();
   });
 });
 

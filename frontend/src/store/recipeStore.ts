@@ -946,7 +946,10 @@ export const useRecipeStore = defineStore("recipe", {
 
     /** Vollständige Fassung samt Revision (Editor, 12.4), siehe `loadCompleteEntry`. */
     loadCompleteEntry(recipe: Recipe): Promise<CompleteEntry | null> {
-      return loadCompleteEntry(recipe, this.listRevisions[recipe.recipe_uuid]);
+      return loadCompleteEntry(recipe, {
+        listRevision: this.listRevisions[recipe.recipe_uuid],
+        pending: this.pendingIds.includes(recipe.recipe_uuid),
+      });
     },
 
     loadRecipeDetailFromApi(id: string): Promise<Recipe> {
