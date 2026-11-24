@@ -51,7 +51,7 @@ Rezepte auch ohne Netz anlegen und bearbeiten, Synchronisation beim Wiederverbin
 
 Erledigt (Archiv): 12.1, 12.2, 12.3, 12.4 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
-- [~] 12.5 Vormerkung und Übertragung von Änderungen (`pendingUpdates`, `navigator.locks`, `sentChangeIds`, Fehlerfälle), noch inaktiv · M · Opus · nach W.73 · 2026-11-24 · [Auftrag](docs/tasks/12.5-vormerkung-aenderungen.md)
+- [~] 12.5 Vormerkung und Übertragung von Änderungen (`pendingUpdates`, `navigator.locks`, `sentChangeIds`, Fehlerfälle), noch inaktiv · M · Opus · 2026-11-24 · [Auftrag](docs/tasks/12.5-vormerkung-aenderungen.md)
 - [ ] 12.6 Offline speichern aktivieren: Überlagerung, Kennzeichen, Uploads nach PUT, Texte und Glossar; Minimal-Sheet mit „Meine als Kopie behalten“ (Ersatz für 12.7, PO 2026-11-24) · M · Opus · nach 12.5
 - [ ] 12.8 Fotos und Speicher: vorgemerktes Foto anzeigen, `storage.persist`/`estimate` · S · Sonnet · nach 12.6
 - [ ] 12.9 Abmelde-Rückfrage mit offenen Vormerkungen, Tags an der Karte offline · S · Opus · nach 12.6
