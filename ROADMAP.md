@@ -20,8 +20,8 @@ Bewertung und Verbesserung der Bedienung in Rezeptansicht, Bearbeitung, Profil u
 Erledigt (Archiv): U.1, U.3, U.4, U.5, U.6, U.7, U.8, U.9, U.10, U.11, U.12, U.13, U.14, U.15, U.16, U.17, U.18, U.19, U.20, U.21 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
 - [ ] U.22 „Bild nur verlinkt“ mit „Bild übernehmen“ für Bearbeiter in Editor bzw. ⋮-Menü, Endpunkt je Rezept (E6, zweiter Teil; Befund U.9) · S · Opus
-- [ ] U.23 PDF-Export auch in geteilten Rezepten (`SharedRecipe.vue`, Befund 10.1) · XS–S · Opus
-- [ ] U.24 Ränder der Eingabefelder ≥ 3:1 (`--color-border-strong`, WCAG 1.4.11; Befund U.10) · XS–S · Opus
+- [~] U.23 PDF-Export auch in geteilten Rezepten · XS–S (mit U.24) · Opus · 2026-11-24 · [Auftrag](docs/tasks/U.23-pdf-geteilt-und-raender.md)
+- [~] U.24 Ränder der Eingabefelder ≥ 3:1 · XS–S · Opus · 2026-11-24 · [Auftrag](docs/tasks/U.23-pdf-geteilt-und-raender.md)
 
 
 ## 5 — Einkaufsliste-Export
