@@ -49,7 +49,10 @@ describe("LinkedImageHint", () => {
 
   it("Erfolg: Toast und `adopted` mit dem Rezept laut Server", async () => {
     const adopted = { recipe_uuid: "r1", first_image_id: "img-1" } as Recipe;
-    store.adoptLinkedImage.mockResolvedValue(adopted);
+    store.adoptLinkedImage.mockResolvedValue({
+      recipe: adopted,
+      hadPhoto: false,
+    });
     const w = render();
     await button(w).trigger("click");
     await flushPromises();
@@ -59,10 +62,28 @@ describe("LinkedImageHint", () => {
     expect(w.emitted("adopted")).toEqual([[adopted]]);
   });
 
+  it("schon ein Foto (409): Hinweis statt Fehler, `adopted` mit dem Foto", async () => {
+    const reloaded = { recipe_uuid: "r1", first_image_id: "img-0" } as Recipe;
+    store.adoptLinkedImage.mockResolvedValue({
+      recipe: reloaded,
+      hadPhoto: true,
+    });
+    const w = render();
+    await button(w).trigger("click");
+    await flushPromises();
+
+    expect(toast).toHaveBeenCalledExactlyOnceWith(
+      "Rezept hat schon ein Foto, Bild nicht übernommen.",
+      "info",
+    );
+    expect(w.emitted("adopted")).toEqual([[reloaded]]);
+  });
+
   it("während des Ladens gesperrt (kein zweiter Aufruf)", async () => {
-    let resolve!: (r: Recipe) => void;
+    type Result = { recipe: Recipe; hadPhoto: boolean };
+    let resolve!: (r: Result) => void;
     store.adoptLinkedImage.mockReturnValue(
-      new Promise<Recipe>((r) => (resolve = r)),
+      new Promise<Result>((r) => (resolve = r)),
     );
     const w = render();
     await button(w).trigger("click");
@@ -71,7 +92,7 @@ describe("LinkedImageHint", () => {
     await button(w).trigger("click");
     expect(store.adoptLinkedImage).toHaveBeenCalledOnce();
 
-    resolve({ recipe_uuid: "r1" } as Recipe);
+    resolve({ recipe: { recipe_uuid: "r1" } as Recipe, hadPhoto: false });
     await flushPromises();
     expect(button(w).attributes("disabled")).toBeUndefined();
   });

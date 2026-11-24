@@ -11,8 +11,11 @@ import type { Recipe } from "@/types/recipe";
  * liegt auf einer fremden Seite (`imageurl`), der Server lädt es herunter und
  * speichert es als Foto. Sichtbarkeit entscheidet der Aufrufer
  * (`showLinkedImageHint`). Erfolg: Toast und `adopted` mit dem Rezept laut
- * Server; Fehler: Toast mit dem Grund, `imageurl` bleibt. Offline gesperrt.
+ * Server; hatte das Rezept inzwischen schon ein Foto (409, U.25): Hinweis
+ * und ebenso `adopted` (das vorhandene Foto erscheint); Fehler: Toast mit dem
+ * Grund, `imageurl` bleibt. Offline gesperrt.
  */
+const HAD_PHOTO_TEXT = "Rezept hat schon ein Foto, Bild nicht übernommen.";
 const props = defineProps<{ recipeId: string }>();
 const emit = defineEmits<{ adopted: [recipe: Recipe] }>();
 
@@ -26,8 +29,9 @@ async function adopt() {
   if (busy.value || !online.value) return;
   busy.value = true;
   try {
-    const recipe = await store.adoptLinkedImage(props.recipeId);
-    toast("Bild übernommen.", "success");
+    const { recipe, hadPhoto } = await store.adoptLinkedImage(props.recipeId);
+    if (hadPhoto) toast(HAD_PHOTO_TEXT, "info");
+    else toast("Bild übernommen.", "success");
     emit("adopted", recipe);
   } catch (e) {
     toast(adoptImageFailedMessage(e), "danger");
