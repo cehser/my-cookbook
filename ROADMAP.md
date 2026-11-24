@@ -14,10 +14,9 @@ Erledigt (Archiv): W.1, W.2, W.3, W.4, W.5, W.6, W.7, W.8, W.9, W.10, W.11, W.12
 - [ ] W.55 `pendingCreates`/`pendingDeletes` tabsicher schreiben (lesen-ändern-schreiben in einer IDB-Transaktion per `update()`, Übertragungslauf unter `navigator.locks`; Wettlauf zweier Tabs verliert sonst Einträge; Muster O13 im [Plan 12](docs/plans/konzept-offline-bearbeitung.md)) · S · Opus
 
 ## U — UX-2
-Bewertung und Verbesserung der Bedienung in Rezeptansicht, Bearbeitung, Profil und Verwaltung. Grundlage: [Audit](docs/plans/ux-audit.md) (61 Befunde, IDs in Klammern), Editor nach [Konzept](docs/plans/konzept-editor.md) (D1–D15 entschieden 2026-11-23). Reihenfolge: U.25 in Arbeit. Touch-Ziele (X-03) je Ansicht im jeweiligen Punkt.
-Erledigt (Archiv): U.1, U.3, U.4, U.5, U.6, U.7, U.8, U.9, U.10, U.11, U.12, U.13, U.14, U.15, U.16, U.17, U.18, U.19, U.20, U.21, U.22, U.23, U.24, U.26 → [roadmap-archiv.md](docs/roadmap-archiv.md)
+Bewertung und Verbesserung der Bedienung in Rezeptansicht, Bearbeitung, Profil und Verwaltung. Grundlage: [Audit](docs/plans/ux-audit.md) (61 Befunde, IDs in Klammern), Editor nach [Konzept](docs/plans/konzept-editor.md) (D1–D15 entschieden 2026-11-23). Reihenfolge: keine offenen Punkte. Touch-Ziele (X-03) je Ansicht im jeweiligen Punkt.
+Erledigt (Archiv): U.1, U.3, U.4, U.5, U.6, U.7, U.8, U.9, U.10, U.11, U.12, U.13, U.14, U.15, U.16, U.17, U.18, U.19, U.20, U.21, U.22, U.23, U.24, U.25, U.26 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
-- [~] U.25 Nach U.22: „Entfernen“ im Editor löscht auch ein nur verlinktes Bild (E6 Teil 2); Backend übernimmt `imageurl` nur ohne vorhandenes Foto (kein Doppelfoto bei Rückgängig, zwei Tabs oder Doppelklick) · S · Opus · 2026-11-24 · [Auftrag](docs/tasks/U.25-verlinktes-bild-nachschliff.md)
 
 
 ## 5 — Einkaufsliste-Export
