@@ -1,13 +1,18 @@
-"""Zählung ``GET /v1/admin/external-images`` gegen die echte DB."""
+"""Verlinkte Bilder gegen die echte DB: Zählung ``GET /v1/admin/external-images``,
+Übernahme je Rezept ``POST /v1/recipes/{id}/image-from-url`` und Sammelmigration.
+
+Der Download (``fetch_image_bytes``) ist ersetzt; SSRF und Grenzen prüft
+``tests/test_image_download.py``.
+"""
 
 import io
+import uuid
 from pathlib import Path
 
 import httpx
 import pytest
 from PIL import Image
 
-from app.routes import recipes as recipe_routes
 from app.services import images as image_service
 
 pytestmark = pytest.mark.anyio
@@ -15,7 +20,13 @@ pytestmark = pytest.mark.anyio
 
 async def _no_download(*_args, **_kwargs):
     # Download scheitert: Die URL bleibt im Rezept (wie bei toten Links)
-    return None
+    raise image_service.ImageDownloadError("unreachable", "Bild nicht erreichbar")
+
+
+def _png() -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (40, 30), (200, 80, 40)).save(buf, "PNG")
+    return buf.getvalue()
 
 
 async def _create(client: httpx.AsyncClient, name: str, imageurl: str | None) -> str:
@@ -27,21 +38,33 @@ async def _create(client: httpx.AsyncClient, name: str, imageurl: str | None) ->
 
 
 async def _upload(client: httpx.AsyncClient, recipe_id: str, kind: str) -> None:
-    buf = io.BytesIO()
-    Image.new("RGB", (40, 30), (200, 80, 40)).save(buf, "PNG")
     r = await client.post(
         f"/api/v1/recipes/{recipe_id}/images",
-        files={"file": ("bild.png", buf.getvalue(), "image/png")},
+        files={"file": ("bild.png", _png(), "image/png")},
         data={"kind": kind},
     )
     assert r.status_code == 201, r.text
 
 
-async def test_count_external_images(
-    db_client: httpx.AsyncClient, as_db_user, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.fixture
+def uploads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(image_service, "UPLOAD_DIR", tmp_path)
-    monkeypatch.setattr(recipe_routes, "download_and_store_image", _no_download)
+    monkeypatch.setattr(image_service, "fetch_image_bytes", _no_download)
+    return tmp_path
+
+
+def _serve(monkeypatch: pytest.MonkeyPatch, content: bytes) -> list[str]:
+    urls: list[str] = []
+
+    async def _fetch(url: str) -> bytes:
+        urls.append(url)
+        return content
+
+    monkeypatch.setattr(image_service, "fetch_image_bytes", _fetch)
+    return urls
+
+
+async def test_count_external_images(db_client: httpx.AsyncClient, as_db_user, uploads) -> None:
     await as_db_user("admin")
 
     async def count() -> int:
@@ -62,3 +85,116 @@ async def test_count_external_images(
 
     # Zählen: nur http(s)-URLs ohne gespeichertes Foto; eine Vorlage zählt nicht als Bild
     assert await count() == before + 2
+
+
+async def test_adopt_linked_image(
+    db_client: httpx.AsyncClient, as_db_user, uploads: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await as_db_user("admin")
+    recipe_id = await _create(db_client, "Verlinkt", "https://example.org/a.jpg")
+    editor = await as_db_user("editor")
+    urls = _serve(monkeypatch, _png())
+
+    r = await db_client.post(f"/api/v1/recipes/{recipe_id}/image-from-url")
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert urls == ["https://example.org/a.jpg"]
+    assert body["data"]["imageurl"] is None
+    assert body["updated_by"] == str(editor.oidc_sub)
+    image_id = body["first_image_id"]
+    assert image_id, "neues Foto ist Titelbild"
+    images = (await db_client.get(f"/api/v1/recipes/{recipe_id}/images")).json()
+    assert [(i["id"], i["kind"]) for i in images] == [(image_id, "photo")]
+    assert list(uploads.rglob(f"{image_id}.webp"))
+    assert (await db_client.get(f"/api/v1/recipes/{recipe_id}")).json()["data"]["imageurl"] is None
+
+    # Danach kein verlinktes Bild mehr: 422
+    again = await db_client.post(f"/api/v1/recipes/{recipe_id}/image-from-url")
+    assert again.status_code == 422
+    assert again.json()["detail"] == "Rezept hat kein verlinktes Bild"
+
+
+@pytest.mark.parametrize("imageurl", [None, "", "bild.jpg"])
+async def test_adopt_without_link_422(
+    db_client: httpx.AsyncClient, as_db_user, uploads, imageurl: str | None
+) -> None:
+    await as_db_user("editor")
+    recipe_id = await _create(db_client, "Ohne Link", imageurl)
+    r = await db_client.post(f"/api/v1/recipes/{recipe_id}/image-from-url")
+    assert r.status_code == 422
+    assert r.json()["detail"] == "Rezept hat kein verlinktes Bild"
+
+
+async def test_adopt_unreachable_502_keeps_link(
+    db_client: httpx.AsyncClient, as_db_user, uploads: Path
+) -> None:
+    await as_db_user("editor")
+    recipe_id = await _create(db_client, "Toter Link", "https://example.org/weg.jpg")
+
+    r = await db_client.post(f"/api/v1/recipes/{recipe_id}/image-from-url")
+
+    assert r.status_code == 502
+    assert r.json()["detail"] == "Bild nicht erreichbar"
+    detail = (await db_client.get(f"/api/v1/recipes/{recipe_id}")).json()
+    assert detail["data"]["imageurl"] == "https://example.org/weg.jpg"
+    assert detail["first_image_id"] is None
+
+
+async def test_adopt_not_an_image_422_leaves_no_files(
+    db_client: httpx.AsyncClient, as_db_user, uploads: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await as_db_user("editor")
+    recipe_id = await _create(db_client, "HTML statt Bild", "https://example.org/seite")
+    _serve(monkeypatch, b"<!doctype html><title>Rezept</title>")
+
+    r = await db_client.post(f"/api/v1/recipes/{recipe_id}/image-from-url")
+
+    assert r.status_code == 422
+    assert r.json()["detail"] == "Unter dem Bild-Link liegt kein Bild"
+    assert not [p for p in uploads.rglob("*") if p.is_file()]
+    detail = (await db_client.get(f"/api/v1/recipes/{recipe_id}")).json()
+    assert detail["data"]["imageurl"] == "https://example.org/seite"
+
+
+async def test_adopt_readonly_403_unknown_404(
+    db_client: httpx.AsyncClient, as_db_user, uploads
+) -> None:
+    await as_db_user("editor")
+    recipe_id = await _create(db_client, "Verlinkt", "https://example.org/a.jpg")
+    await as_db_user("readonly")
+    assert (await db_client.post(f"/api/v1/recipes/{recipe_id}/image-from-url")).status_code == 403
+    await as_db_user("editor")
+    unknown = await db_client.post(f"/api/v1/recipes/{uuid.uuid4()}/image-from-url")
+    assert unknown.status_code == 404
+
+
+async def test_save_and_migration_use_shared_download(
+    db_client: httpx.AsyncClient, as_db_user, uploads: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await as_db_user("admin")
+    dead = await _create(db_client, "Tot", "https://example.org/tot.jpg")
+    alive = await _create(db_client, "Lebt", "https://example.org/lebt.jpg")
+
+    async def _fetch(url: str) -> bytes:
+        if "tot" in url:
+            raise image_service.ImageDownloadError("unreachable", "Bild nicht erreichbar")
+        return _png()
+
+    monkeypatch.setattr(image_service, "fetch_image_bytes", _fetch)
+    r = await db_client.post("/api/v1/admin/migrate-images")
+    assert r.status_code == 200, r.text
+    assert r.json()["failed"] >= 1 and r.json()["migrated"] >= 1
+
+    assert (await db_client.get(f"/api/v1/recipes/{alive}")).json()["data"]["imageurl"] is None
+    dead_detail = (await db_client.get(f"/api/v1/recipes/{dead}")).json()
+    assert dead_detail["data"]["imageurl"] == "https://example.org/tot.jpg"
+
+    # Speichern (POST) übernimmt einen erreichbaren Link sofort
+    created = await db_client.post(
+        "/api/v1/recipes",
+        json={"recipe_name": "Neu", "data": {"imageurl": "https://example.org/neu.jpg"}},
+    )
+    assert created.status_code == 201
+    assert created.json()["data"]["imageurl"] is None
+    assert created.json()["first_image_id"]

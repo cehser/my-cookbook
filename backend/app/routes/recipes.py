@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -26,8 +27,15 @@ from app.schemas.recipe import (
     normalize_recipe_data,
     would_empty_recipe,
 )
-from app.services.images import delete_recipe_files, download_and_store_image
+from app.services.images import (
+    ImageDownloadError,
+    adopt_linked_image,
+    delete_recipe_files,
+    linked_image_url,
+)
 from app.services.recipe_tags import sync_tags
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/v1", tags=["recipes"])
 
@@ -71,19 +79,18 @@ async def _get_first_image_id(recipe_id: uuid.UUID, db: AsyncSession) -> uuid.UU
 async def _auto_download_imageurl(
     recipe: Recipe, db: AsyncSession, uploaded_by: uuid.UUID | None = None
 ) -> None:
-    """If recipe.data contains an http(s) imageurl, download it and clear the field."""
-    data = recipe.data or {}
-    url = data.get("imageurl")
-    if not url or not isinstance(url, str) or not url.startswith("http"):
+    """Verlinktes Bild beim Speichern übernehmen; scheitert es, bleibt ``imageurl`` (geloggt)."""
+    if linked_image_url(recipe) is None:
         return
-
-    img = await download_and_store_image(url, recipe.id, db, uploaded_by=uploaded_by)
-    if img:
-        # Clear imageurl + cloud_images since the image is now stored
-        data = dict(data)
-        data["imageurl"] = None
-        data.pop("cloud_images", None)
-        recipe.data = data
+    try:
+        await adopt_linked_image(recipe, db, uploaded_by)
+    except ImageDownloadError as e:
+        log.warning("Bild-Link von Rezept %s nicht übernommen: %s", recipe.id, e)
+        return
+    # cloud_images (Altbestand) entfällt mit dem gespeicherten Bild
+    data = dict(recipe.data or {})
+    data.pop("cloud_images", None)
+    recipe.data = data
 
 
 def _recipe_to_list_item(
@@ -324,6 +331,50 @@ async def update_recipe(
     if body.tags is not None:
         await sync_tags(recipe_id, body.tags, db)
 
+    await db.commit()
+    await db.refresh(recipe)
+
+    tags = await _get_tags_for_recipe(recipe_id, db)
+    first_image_id = await _get_first_image_id(recipe_id, db)
+    return _recipe_to_response(recipe, tags, first_image_id)
+
+
+# ---------------------------------------------------------------------------
+# POST /recipes/:id/image-from-url — verlinktes Bild übernehmen
+# ---------------------------------------------------------------------------
+
+
+@router.post(
+    "/recipes/{recipe_id}/image-from-url",
+    response_model=RecipeResponse,
+    responses={
+        422: {
+            "description": (
+                "Kein verlinktes Bild (`imageurl` ohne http-Link), Ziel nicht erlaubt "
+                "(internes Netz), kein Bild oder zu groß; `detail` als Klartext. "
+                "`imageurl` bleibt."
+            )
+        },
+        502: {"description": "Bild nicht erreichbar; `detail` als Klartext, `imageurl` bleibt."},
+    },
+)
+async def adopt_recipe_image(
+    recipe_id: uuid.UUID,
+    user: AppUser = Depends(require_editor),
+    db: AsyncSession = Depends(get_db),
+):
+    """Lädt ``data.imageurl`` herunter, speichert es als Foto und leert ``imageurl``."""
+    recipe = await _get_recipe_or_404(recipe_id, db)
+    try:
+        await adopt_linked_image(recipe, db, user.oidc_sub)
+    except ImageDownloadError as e:
+        await db.rollback()
+        log.info("Bild-Link von Rezept %s nicht übernommen: %s", recipe_id, e)
+        status = 502 if e.kind == "unreachable" else 422
+        raise HTTPException(status_code=status, detail=str(e)) from e
+
+    recipe.updated_by = user.oidc_sub
+    recipe.updated_at = func.now()
     await db.commit()
     await db.refresh(recipe)
 

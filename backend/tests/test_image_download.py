@@ -1,0 +1,252 @@
+"""Download einer Bild-URL (``fetch_image_bytes``): SSRF-Schutz, Grenzen, Fehlertexte.
+
+Ohne Netz: Namensauflösung (``_resolve``) und HTTP (``_download_client`` mit
+``httpx.MockTransport``) sind ersetzt.
+"""
+
+import io
+import ipaddress
+from collections.abc import Callable
+
+import httpx
+import pytest
+from PIL import Image
+
+from app.services import images as image_service
+from app.services.images import ImageDownloadError, fetch_image_bytes
+
+pytestmark = pytest.mark.anyio
+
+PUBLIC_IP = "93.184.215.14"
+HOSTS = {"bilder.example": [PUBLIC_IP], "cdn.example": ["2606:2800:21f:cb07::1"]}
+
+
+def _jpeg() -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (30, 20), (200, 80, 40)).save(buf, "JPEG")
+    return buf.getvalue()
+
+
+@pytest.fixture
+def resolve(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[str]]:
+    """Feste Namensauflösung; IP-Literale lösen auf sich selbst auf (wie ``getaddrinfo``)."""
+    table = dict(HOSTS)
+
+    async def _fake(host: str, _port: int) -> list[str]:
+        try:
+            return [str(ipaddress.ip_address(host.strip("[]")))]
+        except ValueError:
+            pass
+        if host not in table:
+            raise OSError("Name or service not known")
+        return table[host]
+
+    monkeypatch.setattr(image_service, "_resolve", _fake)
+    return table
+
+
+@pytest.fixture
+def serve(monkeypatch: pytest.MonkeyPatch) -> Callable[..., list[httpx.Request]]:
+    """Setzt den HTTP-Handler; liefert die Liste der gesendeten Anfragen."""
+
+    def _set(handler: Callable[[httpx.Request], httpx.Response]) -> list[httpx.Request]:
+        seen: list[httpx.Request] = []
+
+        def _record(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return handler(request)
+
+        transport = httpx.MockTransport(_record)
+        monkeypatch.setattr(
+            image_service,
+            "_download_client",
+            lambda: httpx.AsyncClient(transport=transport, follow_redirects=False),
+        )
+        return seen
+
+    return _set
+
+
+async def test_downloads_from_pinned_ip_with_hostname(resolve, serve) -> None:
+    content = _jpeg()
+    # image/jpg ist kein gültiger MIME-Typ, kommt aber vor; geprüft wird erst der Inhalt
+    seen = serve(
+        lambda _r: httpx.Response(200, content=content, headers={"content-type": "image/jpg"})
+    )
+
+    assert await fetch_image_bytes("https://bilder.example/a/b.jpg?x=1") == content
+
+    (request,) = seen
+    assert request.url.host == PUBLIC_IP, "verbunden wird mit der geprüften IP"
+    assert request.url.path == "/a/b.jpg" and request.url.query == b"x=1"
+    assert request.headers["host"] == "bilder.example"
+    assert request.extensions["sni_hostname"] == "bilder.example"
+    assert "python-httpx" not in request.headers["user-agent"]
+
+
+async def test_ipv6_target_and_plain_http(resolve, serve) -> None:
+    seen = serve(lambda _r: httpx.Response(200, content=b"x"))
+    assert await fetch_image_bytes("http://cdn.example:8080/b.png") == b"x"
+    (request,) = seen
+    assert request.url.host == "2606:2800:21f:cb07::1"
+    assert request.url.port == 8080
+    assert request.headers["host"] == "cdn.example:8080"
+    assert "sni_hostname" not in request.extensions
+
+
+@pytest.mark.parametrize(
+    "url", ["ftp://bilder.example/a.jpg", "file:///etc/passwd", "bild.jpg", "https://", "http//x"]
+)
+async def test_only_http_urls(resolve, serve, url: str) -> None:
+    seen = serve(lambda _r: httpx.Response(200))
+    with pytest.raises(ImageDownloadError) as exc:
+        await fetch_image_bytes(url)
+    assert exc.value.kind == "not_allowed"
+    assert not seen
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "127.0.0.1",
+        "10.1.2.3",
+        "172.16.0.1",
+        "192.168.178.1",
+        "169.254.169.254",
+        "100.64.0.1",
+        "0.0.0.0",
+        "224.0.0.1",
+        "::1",
+        "fe80::1",
+        "fc00::1",
+        "::ffff:127.0.0.1",
+        "::ffff:192.168.0.1",
+    ],
+)
+async def test_private_targets_rejected(resolve, serve, address: str) -> None:
+    resolve["intern.example"] = [address]
+    seen = serve(lambda _r: httpx.Response(200))
+    with pytest.raises(ImageDownloadError) as exc:
+        await fetch_image_bytes("https://intern.example/a.jpg")
+    assert exc.value.kind == "not_allowed"
+    assert not seen, "keine Verbindung zu internen Zielen"
+
+
+async def test_private_ip_literal_rejected(resolve, serve) -> None:
+    seen = serve(lambda _r: httpx.Response(200))
+    for url in ("http://127.0.0.1:8000/api/health", "http://[::1]/x", "http://10.0.0.5/x"):
+        with pytest.raises(ImageDownloadError) as exc:
+            await fetch_image_bytes(url)
+        assert exc.value.kind == "not_allowed"
+    assert not seen
+
+
+async def test_any_private_address_rejects_host(resolve, serve) -> None:
+    # Ein öffentlicher und ein interner Eintrag: abgelehnt (sonst Glückssache je Verbindung)
+    resolve["gemischt.example"] = [PUBLIC_IP, "10.0.0.1"]
+    seen = serve(lambda _r: httpx.Response(200))
+    with pytest.raises(ImageDownloadError) as exc:
+        await fetch_image_bytes("https://gemischt.example/a.jpg")
+    assert exc.value.kind == "not_allowed"
+    assert not seen
+
+
+@pytest.mark.parametrize(
+    "location",
+    [
+        "http://169.254.169.254/latest/meta-data/",
+        "http://localhost.example/x",
+        "file:///etc/passwd",
+    ],
+)
+async def test_redirect_to_private_target_rejected(resolve, serve, location: str) -> None:
+    resolve["localhost.example"] = ["127.0.0.1"]
+    seen = serve(lambda _r: httpx.Response(302, headers={"location": location}))
+    with pytest.raises(ImageDownloadError) as exc:
+        await fetch_image_bytes("https://bilder.example/a.jpg")
+    assert exc.value.kind == "not_allowed"
+    assert len(seen) == 1, "dem internen Ziel wird nicht gefolgt"
+
+
+async def test_redirect_to_public_target_followed(resolve, serve) -> None:
+    content = _jpeg()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.headers["host"] == "bilder.example":
+            return httpx.Response(301, headers={"location": "https://cdn.example/neu.jpg"})
+        return httpx.Response(200, content=content)
+
+    seen = serve(handler)
+    assert await fetch_image_bytes("https://bilder.example/alt.jpg") == content
+    assert [r.headers["host"] for r in seen] == ["bilder.example", "cdn.example"]
+    assert seen[1].url.host == "2606:2800:21f:cb07::1"
+
+
+async def test_relative_redirect_keeps_host(resolve, serve) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/alt.jpg":
+            return httpx.Response(302, headers={"location": "/neu.jpg"})
+        return httpx.Response(200, content=b"ok")
+
+    seen = serve(handler)
+    assert await fetch_image_bytes("https://bilder.example/alt.jpg") == b"ok"
+    assert [(r.headers["host"], r.url.path) for r in seen] == [
+        ("bilder.example", "/alt.jpg"),
+        ("bilder.example", "/neu.jpg"),
+    ]
+
+
+async def test_too_many_redirects(resolve, serve) -> None:
+    serve(lambda _r: httpx.Response(302, headers={"location": "/wieder"}))
+    with pytest.raises(ImageDownloadError) as exc:
+        await fetch_image_bytes("https://bilder.example/a.jpg")
+    assert exc.value.kind == "unreachable"
+    assert "Weiterleitungen" in str(exc.value)
+
+
+async def test_http_error_status(resolve, serve) -> None:
+    serve(lambda _r: httpx.Response(404))
+    with pytest.raises(ImageDownloadError) as exc:
+        await fetch_image_bytes("https://bilder.example/a.jpg")
+    assert exc.value.kind == "unreachable"
+    assert str(exc.value) == "Bild nicht erreichbar (HTTP 404)"
+
+
+async def test_unknown_host(resolve, serve) -> None:
+    serve(lambda _r: httpx.Response(200))
+    with pytest.raises(ImageDownloadError) as exc:
+        await fetch_image_bytes("https://unbekannt.example/a.jpg")
+    assert exc.value.kind == "unreachable"
+
+
+async def test_connection_error(resolve, serve) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=request)
+
+    serve(handler)
+    with pytest.raises(ImageDownloadError) as exc:
+        await fetch_image_bytes("https://bilder.example/a.jpg")
+    assert exc.value.kind == "unreachable"
+    assert str(exc.value) == "Bild nicht erreichbar"
+
+
+async def test_too_large_by_content_length(resolve, serve, monkeypatch) -> None:
+    monkeypatch.setattr(image_service, "MAX_BYTES", 100)
+    serve(lambda _r: httpx.Response(200, content=b"x" * 101))
+    with pytest.raises(ImageDownloadError) as exc:
+        await fetch_image_bytes("https://bilder.example/a.jpg")
+    assert exc.value.kind == "too_large"
+
+
+async def test_too_large_while_streaming(resolve, serve, monkeypatch) -> None:
+    monkeypatch.setattr(image_service, "MAX_BYTES", 100)
+
+    async def chunks():
+        for _ in range(5):
+            yield b"x" * 40
+
+    # Ohne Content-Length: Grenze greift beim Lesen
+    serve(lambda _r: httpx.Response(200, content=chunks()))
+    with pytest.raises(ImageDownloadError) as exc:
+        await fetch_image_bytes("https://bilder.example/a.jpg")
+    assert exc.value.kind == "too_large"
