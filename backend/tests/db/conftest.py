@@ -21,7 +21,8 @@ from pathlib import Path
 import httpx
 import pytest
 from alembic import command
-from sqlalchemy import text
+from fastapi import Depends
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -111,7 +112,12 @@ async def db_client(db_engine, migrated_db) -> AsyncIterator[httpx.AsyncClient]:
 
 @pytest.fixture
 def as_db_user(db_session: AsyncSession) -> Callable[[str], Awaitable[AppUser]]:
-    """Legt einen User mit Rolle in der DB an und macht ihn zum angemeldeten User."""
+    """Legt einen User mit Rolle in der DB an und macht ihn zum angemeldeten User.
+
+    Der Override lädt den User wie ``get_current_user`` im Betrieb aus der Session des
+    Requests. Ein losgelöstes Objekt verdeckte, dass ein ``rollback()`` in der Route auch
+    den User verfallen lässt (W.72: ``MissingGreenlet`` beim späteren Attributzugriff).
+    """
 
     async def _set(role: str) -> AppUser:
         user = AppUser(
@@ -119,7 +125,12 @@ def as_db_user(db_session: AsyncSession) -> Callable[[str], Awaitable[AppUser]]:
         )
         db_session.add(user)
         await db_session.commit()
-        app.dependency_overrides[get_current_user] = lambda: user
+        sub = user.oidc_sub
+
+        async def _current(db: AsyncSession = Depends(get_db)) -> AppUser:
+            return (await db.execute(select(AppUser).where(AppUser.oidc_sub == sub))).scalar_one()
+
+        app.dependency_overrides[get_current_user] = _current
         return user
 
     return _set

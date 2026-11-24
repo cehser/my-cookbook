@@ -7,6 +7,8 @@ import pytest
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from app.auth.dependencies import get_current_user
+from app.main import app
 from app.models.user import AppUser
 from tests.db.helpers import waiting_on_locks
 
@@ -56,7 +58,9 @@ async def test_last_admin_cannot_be_demoted_by_other(
     other = await as_db_user("admin")
     # Der zweite Admin stuft sich selbst herab (nicht der letzte: 200) ...
     assert (await _set_role(db_client, other, "editor")).status_code == 200
-    # ... und versucht danach (Rolle im Override noch admin) den letzten herabzustufen
+    # ... und versucht danach den letzten herabzustufen. Der Override liefert bewusst den
+    # losgelösten Stand mit Rolle admin (wie eine Prüfung vor der Herabstufung), sonst 403
+    app.dependency_overrides[get_current_user] = lambda: other
     r = await _set_role(db_client, target, "readonly")
 
     assert r.status_code == 409
