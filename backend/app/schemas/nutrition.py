@@ -27,13 +27,16 @@ class NutritionItem(NutritionValues):
 class Nutrition(BaseModel):
     """Schätzung, wie sie im Rezept steht.
 
-    ``portions``: Portionen bei der Schätzung, ``None`` = Werte für das ganze Rezept.
+    ``portions``: Portionen bei der Schätzung, ``None`` = Werte für das ganze Rezept;
+    ``unit`` deren Einheit (Anzeige „je Stück“, unklare „je Portion“).
     ``basis``: Fingerabdruck aus Zutaten und Portionen (``services/nutrition.fingerprint``).
     ``stale`` setzt nur das Backend (bei jedem PUT neu berechnet), nie der Client.
     """
 
     per_portion: NutritionValues
     portions: float | None = None
+    # Einheit von ``yields[0]`` bei der Schätzung („Stück“); ``None``: ohne oder leer
+    unit: str | None = None
     items: list[NutritionItem] = Field(default_factory=list)
     basis: str
     model: str

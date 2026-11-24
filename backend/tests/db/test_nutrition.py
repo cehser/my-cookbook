@@ -266,3 +266,57 @@ async def test_put_during_estimate_title_only_still_saves(
     assert r.status_code == 200, r.text
     assert r.json()["recipe_name"] == "Umbenannt"
     assert r.json()["data"]["nutrition"]["stale"] is False
+
+
+async def test_put_cannot_forge_estimate(db_client: httpx.AsyncClient, as_db_user, openai) -> None:
+    # Nacharbeit 1: Werte aus dem Body (erfunden, alter Tab) kommen beim PUT nicht durch
+    await as_db_user("editor")
+    recipe = await _estimated(db_client, openai)
+    forged = {
+        **recipe["data"]["nutrition"],
+        "per_portion": {"kcal": 1, "protein_g": 1, "fat_g": 1, "carbs_g": 1},
+    }
+    r = await _put(db_client, recipe, data={**recipe["data"], "nutrition": forged})
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["nutrition"] == recipe["data"]["nutrition"]
+
+    # Ohne gespeicherte Schätzung schreibt ein PUT keine
+    plain = await _create(db_client)
+    r = await _put(db_client, plain, data={**plain["data"], "nutrition": forged})
+    assert "nutrition" not in r.json()["data"]
+
+    # `null` entfernt sie
+    r = await _put(db_client, recipe, data={**recipe["data"], "nutrition": None})
+    assert "nutrition" not in r.json()["data"]
+
+
+async def test_unit_is_stored_and_unit_change_is_stale(
+    db_client: httpx.AsyncClient, as_db_user, openai
+) -> None:
+    await as_db_user("editor")
+    recipe = await _create(db_client, {**DATA, "yields": [{"unit": "Stück", "value": 4}]})
+    openai["answers"] = [_answer()]
+    r = await _estimate(db_client, recipe["id"])
+    assert r.status_code == 200, r.text
+    recipe = r.json()
+    assert recipe["data"]["nutrition"]["unit"] == "Stück"
+
+    r = await _put(
+        db_client, recipe, data={**recipe["data"], "yields": [{"unit": "Bleche", "value": 4}]}
+    )
+    assert r.json()["data"]["nutrition"]["stale"] is True
+
+
+async def test_shared_link_shows_estimate_without_basis_and_model(
+    db_client: httpx.AsyncClient, as_db_user, openai
+) -> None:
+    # PO 2026-11-24: geteiltes Rezept zeigt die Nährwerte, ohne Fingerabdruck und Modell
+    await as_db_user("editor")
+    recipe = await _estimated(db_client, openai)
+    share = await db_client.post(f"/api/v1/recipes/{recipe['id']}/share", json={})
+    assert share.status_code == 201, share.text
+    shared = await db_client.get(f"/api/v1/shared/{share.json()['token']}")
+    nutrition = shared.json()["data"]["nutrition"]
+    assert nutrition["per_portion"] == recipe["data"]["nutrition"]["per_portion"]
+    assert "basis" not in nutrition
+    assert "model" not in nutrition

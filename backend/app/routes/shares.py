@@ -19,6 +19,7 @@ from app.models.recipe import Recipe
 from app.models.site_settings import SiteSettings
 from app.models.tag import RecipeShare, RecipeTag, Tag
 from app.models.user import AppUser
+from app.recipe_nutrition import public_recipe_data
 
 # --- Schemas ---
 
@@ -225,7 +226,7 @@ async def get_shared_recipe(
 
     return SharedRecipeResponse(
         recipe_name=recipe.recipe_name,
-        data=recipe.data or {},
+        data=public_recipe_data(recipe.data or {}),
         tags=tags,
         shared_by=shared_by,
         shared_at=share.created_at,

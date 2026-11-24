@@ -43,14 +43,34 @@ def _number_text(value: float) -> str:
     return f"{value:g}"
 
 
-def portions_of(data: dict[str, Any]) -> float | None:
-    """Portionen aus ``yields[0].value``; fehlend, 0 oder unlesbar → ``None`` (ganzes Rezept)."""
+def _first_yield(data: dict[str, Any]) -> dict[str, Any] | None:
     yields = data.get("yields") or []
     first = yields[0] if isinstance(yields, list) and yields else None
-    if not isinstance(first, dict):
-        return None
-    value = _to_number(first.get("value"))
+    return first if isinstance(first, dict) else None
+
+
+def portions_of(data: dict[str, Any]) -> float | None:
+    """Portionen aus ``yields[0].value``; fehlend, 0 oder unlesbar → ``None`` (ganzes Rezept)."""
+    first = _first_yield(data)
+    value = _to_number(first.get("value")) if first else None
     return float(value) if value and value > 0 else None
+
+
+def unit_of(data: dict[str, Any]) -> str | None:
+    """Einheit aus ``yields[0].unit`` (z. B. „Stück“); ohne Portionen oder leer ``None``.
+
+    Die Anzeige macht daraus „je Stück“ (``js/nutrition.ts``), unklare Einheiten „je Portion“.
+    """
+    first = _first_yield(data)
+    if portions_of(data) is None or first is None:
+        return None
+    return _clean(first.get("unit")) or None
+
+
+def _unit_key(unit: str | None) -> str:
+    """Einheit für den Fingerabdruck: leer und „Portion(en)“ sind dasselbe."""
+    key = (unit or "").casefold()
+    return "portion" if key in ("", "portion", "portionen") else key
 
 
 def ingredient_entries(data: dict[str, Any]) -> list[IngredientEntry]:
@@ -98,24 +118,21 @@ def ingredient_entries(data: dict[str, Any]) -> list[IngredientEntry]:
 
 
 def fingerprint(data: dict[str, Any]) -> str:
-    """Fingerabdruck aus Portionen und Zutaten; unabhängig von deren Reihenfolge."""
+    """Fingerabdruck aus Portionen, ihrer Einheit und den Zutaten (Reihenfolge egal)."""
     payload = {
         "portions": portions_of(data),
+        "unit": _unit_key(unit_of(data)),
         "ingredients": sorted(e.key for e in ingredient_entries(data)),
     }
     raw = json.dumps(payload, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
 
 
-def mark_nutrition_stale(data: dict[str, Any], stored: dict[str, Any] | None = None) -> None:
+def mark_nutrition_stale(data: dict[str, Any]) -> None:
     """``nutrition.stale`` vor dem Speichern neu berechnen (an Ort und Stelle).
 
-    ``stored``: gespeicherte Fassung bei einem PUT. Fehlt ``nutrition`` in ``data`` ganz
-    (Client ohne das Feld), bleibt die gespeicherte Schätzung; ``null`` entfernt sie.
-    Den Wert ``stale`` aus dem Body übernimmt das Backend nie.
+    Den Wert ``stale`` aus dem Body übernimmt das Backend nie; ohne Schätzung kein Feld.
     """
-    if "nutrition" not in data and stored and isinstance(stored.get("nutrition"), dict):
-        data["nutrition"] = copy.deepcopy(stored["nutrition"])
     nutrition = data.get("nutrition")
     if not isinstance(nutrition, dict):
         data.pop("nutrition", None)
@@ -123,14 +140,42 @@ def mark_nutrition_stale(data: dict[str, Any], stored: dict[str, Any] | None = N
     nutrition["stale"] = nutrition.get("basis") != fingerprint(data)
 
 
-def storable_data(data: RecipeData, stored: dict[str, Any] | None = None) -> dict[str, Any]:
+def public_recipe_data(data: dict[str, Any]) -> dict[str, Any]:
+    """``data`` für geteilte Links (13.2): Nährwerte ohne ``basis`` und ``model``.
+
+    Die Ansicht braucht nur Werte, Einheit, Annahmen und ``stale``; Fingerabdruck und
+    Modellname gehen Empfänger ohne Konto nichts an.
+    """
+    nutrition = data.get("nutrition")
+    if not isinstance(nutrition, dict):
+        return data
+    public = {k: v for k, v in nutrition.items() if k not in ("basis", "model")}
+    return {**data, "nutrition": public}
+
+
+def storable_data(
+    data: RecipeData, stored: dict[str, Any] | None = None, *, update: bool = False
+) -> dict[str, Any]:
     """``data`` für das JSONB: normalisiert, ``nutrition.stale`` neu berechnet.
 
     Einziger Weg für POST, PUT und Gesamtimport. ``nutrition`` zählt nur als gesendet,
     wenn der Body es enthält (``model_dump`` setzt sonst ``None`` ein).
+
+    - ``update`` (PUT): Eine Schätzung schreibt nur der Endpunkt. Vom Body zählt nur
+      ``nutrition: null`` (entfernen). Fehlt das Feld oder steht dort eine Schätzung, gilt
+      die gespeicherte aus ``stored`` (ohne: keine). So schreibt kein Client erfundene
+      oder ältere Werte mit passender ``basis``.
+    - sonst (POST, Gesamtimport): ``nutrition`` aus dem Body, etwa beim Duplikat.
     """
     raw = normalize_recipe_data(data.model_dump())
-    if "nutrition" not in data.model_fields_set:
+    sent = "nutrition" in data.model_fields_set
+    if update:
+        previous = (stored or {}).get("nutrition")
+        if (sent and raw.get("nutrition") is None) or not isinstance(previous, dict):
+            raw.pop("nutrition", None)
+        else:
+            raw["nutrition"] = copy.deepcopy(previous)
+    elif not sent:
         raw.pop("nutrition", None)
-    mark_nutrition_stale(raw, stored)
+    mark_nutrition_stale(raw)
     return raw

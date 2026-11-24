@@ -16,8 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import require_editor
 from app.database import get_db
 from app.models.user import AppUser
-from app.recipe_nutrition import fingerprint, ingredient_entries, portions_of
-from app.routes.recipes import _get_recipe_or_404, _lock_recipe_or_404, _recipe_response
+from app.recipe_nutrition import fingerprint, ingredient_entries, portions_of, unit_of
+from app.routes.recipes import get_recipe_or_404, lock_recipe_or_404, recipe_response
 from app.schemas.recipe import RecipeResponse
 from app.services.nutrition import estimate_nutrition
 from app.services.openai_client import require_openai_key
@@ -53,7 +53,7 @@ async def estimate_recipe_nutrition(
     """Schätzt die Nährwerte je Portion, speichert sie in ``data.nutrition`` und antwortet
     wie ``GET /recipes/{id}``. Eine neue Schätzung ersetzt die alte (``stale`` entfällt)."""
     require_openai_key()
-    recipe = await _get_recipe_or_404(recipe_id, db)
+    recipe = await get_recipe_or_404(recipe_id, db)
     data = recipe.data or {}
     entries = ingredient_entries(data)
     if not entries:
@@ -68,12 +68,17 @@ async def estimate_recipe_nutrition(
     await db.rollback()
 
     nutrition = await estimate_nutrition(
-        model=model, title=title, portions=portions, entries=entries, basis=basis
+        model=model,
+        title=title,
+        portions=portions,
+        entries=entries,
+        basis=basis,
+        unit=unit_of(data),
     )
 
     # Unter Sperre speichern, nur wenn Zutaten und Portionen noch dieselben sind: Ein PUT
     # während der Schätzung darf nicht überschrieben werden (Muster 12.2)
-    recipe = await _lock_recipe_or_404(recipe_id, db)
+    recipe = await lock_recipe_or_404(recipe_id, db)
     current = recipe.data or {}
     if fingerprint(current) != basis:
         await db.rollback()
@@ -84,4 +89,4 @@ async def estimate_recipe_nutrition(
     recipe.updated_at = func.now()
     await db.commit()
     await db.refresh(recipe)
-    return await _recipe_response(recipe, db)
+    return await recipe_response(recipe, db)

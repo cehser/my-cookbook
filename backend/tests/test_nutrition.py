@@ -16,7 +16,9 @@ from app.recipe_nutrition import (
     ingredient_entries,
     mark_nutrition_stale,
     portions_of,
+    public_recipe_data,
     storable_data,
+    unit_of,
 )
 from app.schemas.nutrition import AINutrition, AINutritionItem
 from app.schemas.recipe import RecipeData
@@ -58,7 +60,8 @@ def _data(**changes) -> dict:
 def test_format_changes_keep_fingerprint() -> None:
     base = fingerprint(DATA)
     reformatted = {
-        "yields": [{"unit": "Stück", "value": "4"}],
+        # leere Einheit und „Portionen“ gelten gleich
+        "yields": [{"unit": " ", "value": "4"}],
         "ingredients": [
             # andere Reihenfolge und Abschnitt, Leerzeichen, Groß/klein, Zahl als Text
             {
@@ -82,6 +85,8 @@ def test_format_changes_keep_fingerprint() -> None:
     "change",
     [
         {"yields": [{"unit": "Portionen", "value": 6}]},
+        # PO 2026-11-24: Einheitenwechsel macht die Anzeige „je Stück“ falsch
+        {"yields": [{"unit": "Stück", "value": 4}]},
         {"yields": None},
         {"ingredients": DATA["ingredients"][:2]},
         {
@@ -121,6 +126,24 @@ def test_content_changes_change_fingerprint(change: dict) -> None:
 )
 def test_portions_of(yields, expected) -> None:
     assert portions_of({"yields": yields}) == expected
+
+
+@pytest.mark.parametrize(
+    ("yields", "expected"),
+    [
+        ([{"unit": " Stück ", "value": 12}], "Stück"),
+        ([{"unit": "", "value": 4}], None),
+        ([{"unit": "Bleche", "value": 0}], None),  # ohne Portionen keine Einheit
+        (None, None),
+    ],
+)
+def test_unit_of(yields, expected) -> None:
+    assert unit_of({"yields": yields}) == expected
+
+
+def test_unit_goes_to_the_model() -> None:
+    text = build_input("Brownies", 12.0, ENTRIES, "Stück")
+    assert "Portionen: 12 (Stück)" in text
 
 
 def test_ingredient_lines_for_the_model() -> None:
@@ -171,22 +194,51 @@ def test_stale_is_recomputed_never_taken_from_body() -> None:
     assert same["nutrition"]["stale"] is False
 
 
-def test_storable_data_keeps_stored_estimate_when_body_lacks_it() -> None:
+def test_update_keeps_stored_estimate_when_body_lacks_it() -> None:
     stored = _data(nutrition=_nutrition(fingerprint(DATA)))
     sent = RecipeData.model_validate(_data(ingredients=DATA["ingredients"][:1]))
-    data = storable_data(sent, stored)
+    data = storable_data(sent, stored, update=True)
     assert data["nutrition"]["basis"] == fingerprint(DATA)
     assert data["nutrition"]["stale"] is True
-    assert "nutrition" in stored  # gespeicherte Fassung unverändert
-    assert stored["nutrition"]["stale"] is False
+    assert stored["nutrition"]["stale"] is False  # gespeicherte Fassung unverändert
 
 
-def test_storable_data_null_removes_estimate_and_none_is_not_stored() -> None:
+def test_update_ignores_estimate_from_body() -> None:
+    # Nacharbeit 1: erfundene Werte mit passender `basis` kommen nicht durch
     stored = _data(nutrition=_nutrition(fingerprint(DATA)))
-    assert "nutrition" not in storable_data(
-        RecipeData.model_validate(_data(nutrition=None)), stored
-    )
+    forged = _nutrition(fingerprint(DATA))
+    forged["per_portion"] = {"kcal": 1, "protein_g": 1, "fat_g": 1, "carbs_g": 1}
+    sent = RecipeData.model_validate(_data(nutrition=forged))
+    data = storable_data(sent, stored, update=True)
+    assert data["nutrition"]["per_portion"]["kcal"] == 400
+
+    # Ohne gespeicherte Schätzung bleibt es ohne
+    assert "nutrition" not in storable_data(sent, _data(), update=True)
+
+
+def test_update_null_removes_estimate() -> None:
+    stored = _data(nutrition=_nutrition(fingerprint(DATA)))
+    sent = RecipeData.model_validate(_data(nutrition=None))
+    assert "nutrition" not in storable_data(sent, stored, update=True)
+
+
+def test_create_takes_estimate_from_body_and_none_is_not_stored() -> None:
+    # POST (Duplikat) und Gesamtimport: aus dem Body, `stale` neu berechnet
+    sent = RecipeData.model_validate(_data(nutrition=_nutrition(fingerprint(DATA), stale=True)))
+    data = storable_data(sent)
+    assert data["nutrition"]["stale"] is False
     assert "nutrition" not in storable_data(RecipeData.model_validate(_data()))
+    assert "nutrition" not in storable_data(RecipeData.model_validate(_data(nutrition=None)))
+
+
+def test_public_recipe_data_hides_basis_and_model() -> None:
+    data = _data(nutrition=_nutrition("b"))
+    public = public_recipe_data(data)
+    assert "basis" not in public["nutrition"]
+    assert "model" not in public["nutrition"]
+    assert public["nutrition"]["per_portion"]["kcal"] == 400
+    assert data["nutrition"]["basis"] == "b"  # Original unverändert
+    assert public_recipe_data(_data()) == _data()
 
 
 def test_storable_data_validates_estimate() -> None:

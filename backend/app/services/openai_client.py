@@ -42,6 +42,14 @@ def get_client(timeout: float = OPENAI_TIMEOUT_S) -> AsyncOpenAI:
     return AsyncOpenAI(api_key=require_openai_key(), timeout=timeout, max_retries=0)
 
 
+def unusable_answer() -> HTTPException:
+    """502 für eine Antwort, die nicht zum Schema passt oder unvollständig ist."""
+    return HTTPException(
+        status_code=status.HTTP_502_BAD_GATEWAY,
+        detail="Die KI-Antwort war unvollständig oder ungültig. Bitte erneut versuchen.",
+    )
+
+
 def _error_code(exc: openai.APIStatusError) -> str | None:
     body = exc.body
     if isinstance(body, dict):

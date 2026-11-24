@@ -30,7 +30,12 @@ from app.schemas.nutrition import (
     NutritionItem,
     NutritionValues,
 )
-from app.services.openai_client import OPENAI_TIMEOUT_S, get_client, openai_errors
+from app.services.openai_client import (
+    OPENAI_TIMEOUT_S,
+    get_client,
+    openai_errors,
+    unusable_answer,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -60,9 +65,14 @@ class CheckedEstimate:
     deviation: float
 
 
-def build_input(title: str, portions: float | None, entries: list[IngredientEntry]) -> str:
+def build_input(
+    title: str,
+    portions: float | None,
+    entries: list[IngredientEntry],
+    unit: str | None = None,
+) -> str:
     if portions:
-        portion_line = f"Portionen: {portions:g}"
+        portion_line = f"Portionen: {portions:g}" + (f" ({unit})" if unit else "")
     else:
         portion_line = "Portionen: 1 (keine Angabe, Werte für das ganze Rezept)"
     lines = [f"{i}. {e.line}" for i, e in enumerate(entries, 1)]
@@ -122,13 +132,6 @@ def check_estimate(
     return CheckedEstimate(per_portion, items, dropped, deviation)
 
 
-def _unusable_answer() -> HTTPException:
-    return HTTPException(
-        status_code=status.HTTP_502_BAD_GATEWAY,
-        detail="Die KI-Antwort war unvollständig oder ungültig. Bitte erneut versuchen.",
-    )
-
-
 async def _ask(model: str, text: str, timeout: float) -> AINutrition:
     client = get_client(timeout=timeout)
     try:
@@ -142,7 +145,7 @@ async def _ask(model: str, text: str, timeout: float) -> AINutrition:
             )
     except ValidationError as exc:
         logger.warning("Antwort passt nicht zum Nährwertschema (Modell %s): %s", model, exc)
-        raise _unusable_answer() from exc
+        raise unusable_answer() from exc
     answer = response.output_parsed
     if response.status != "completed" or answer is None:
         logger.warning(
@@ -151,7 +154,7 @@ async def _ask(model: str, text: str, timeout: float) -> AINutrition:
             response.status,
             response.incomplete_details,
         )
-        raise _unusable_answer()
+        raise unusable_answer()
     return answer
 
 
@@ -162,9 +165,10 @@ async def estimate_nutrition(
     portions: float | None,
     entries: list[IngredientEntry],
     basis: str,
+    unit: str | None = None,
 ) -> Nutrition:
     """Schätzung mit höchstens einer Wiederholung bei unstimmiger Antwort."""
-    text = build_input(title, portions, entries)
+    text = build_input(title, portions, entries, unit)
     deadline = time.monotonic() + OPENAI_TIMEOUT_S
     for attempt in (1, 2):
         remaining = deadline - time.monotonic()
@@ -188,6 +192,7 @@ async def estimate_nutrition(
         return Nutrition(
             per_portion=checked.per_portion,
             portions=portions,
+            unit=unit,
             items=checked.items,
             basis=basis,
             model=model,
