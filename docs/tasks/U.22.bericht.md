@@ -1,6 +1,6 @@
 # Bericht U.22: „Bild übernehmen“ für Bearbeiter
 
-> Branch `U.22-bild-uebernehmen` · Basis `becd309` (HEAD-Start `c2dad67`, dazwischen nur `docs(roadmap)`) · Stand siehe letzter Commit · 2026-11-24 · Dauer: 08:08 – 09:02 (54 min, davon Warten an Checkpoints 0 min) · Status: fertig
+> Branch `U.22-bild-uebernehmen` · Basis `becd309` (HEAD-Start `c2dad67`, dazwischen nur `docs(roadmap)`) · Stand siehe letzter Commit · 2026-11-24 · Dauer: 08:08 – 09:02 (54 min), Nacharbeit 1: 09:06 – 09:24 (18 min); Warten an Checkpoints 0 min · Status: fertig
 
 ## Ergebnis
 Hat ein Rezept nur ein verlinktes Bild (`imageurl` mit `http…`, kein eigenes Foto), sehen Bearbeiter den Hinweis „Bild nur verlinkt“ mit „Bild übernehmen“. Er steht in der Rezeptansicht unter der Zubereitung und im Editor unter dem Bild. Der neue Endpunkt `POST /v1/recipes/{id}/image-from-url` lädt das Bild herunter, legt es als Foto ab (neue ID) und leert `imageurl`. Ansicht, Liste und Detail-Cache zeigen danach das Foto, dazu kommt ein Toast. Bei einem Fehler erscheint eine Meldung mit dem Grund vom Server, der Link bleibt. Leser und vorgemerkte Rezepte sehen nichts, offline ist der Knopf gesperrt. Der Download ist für alle drei Wege gemeinsam (Endpunkt, Speichern, Sammelmigration) und gegen SSRF geschützt.
@@ -16,7 +16,12 @@ Hat ein Rezept nur ein verlinktes Bild (`imageurl` mit `http…`, kein eigenes F
 - `a5d16e0` feat(frontend): Hinweis „Bild nur verlinkt“ mit „Bild übernehmen“
 - `8088759` test(frontend): Screenshot-Szenarien für verlinkte Bilder
 - `b6aecba` docs(images): Download-Regeln, SSRF-Schutz und E6 nachgetragen
-- (dieser Bericht)
+- `fe27550` docs(roadmap): Bericht U.22
+- `2c26177` refactor(images): Download-Block nach services/image_download.py (Nacharbeit 1)
+- `4d6dc22` fix(images): Download robuster gegen Fehler, NAT64 und IPv6-lose Netze (Nacharbeit 1)
+- `5375323` fix(images): Pixelgrenze 50 Mio. für alle Bilder (Nacharbeit 1)
+- `51aa3de` docs(images): Rule zu Download-Modul, NAT64, Adressfolge und Pixelgrenze (Nacharbeit 1)
+- (Bericht-Nachtrag, `docs:`)
 
 ## Verifikation
 - Frontend:
@@ -47,7 +52,7 @@ Hat ein Rezept nur ein verlinktes Bild (`imageurl` mit `http…`, kein eigenes F
 
 ## Struktur und Doku
 - Gewachsene Dateien:
-  - `backend/app/services/images.py` 240 → ~420 Zeilen. Der Download-Block ist abgegrenzt (Abschnittskommentar). Ein eigenes Modul `services/image_download.py` wäre sauberer, der Auftrag nannte aber `images.py` als Ablage.
+  - Download seit Nacharbeit 1 in `services/image_download.py` (neu, 210 Zeilen); `images.py` 240 → 164 Zeilen (nur Ablage, mit Pixelgrenze).
   - `views/Edit.vue` +30 Zeilen.
 - Neue Module: `components/recipe/ui/LinkedImageHint.vue`, `js/linkedImage.ts`.
 - Keine Duplikate: Speichern, Migration und Endpunkt nutzen `adopt_linked_image`; die Ablage nutzt `store_image_stream` aus dem Gesamtimport.
@@ -64,7 +69,43 @@ Hat ein Rezept nur ein verlinktes Bild (`imageurl` mit `http…`, kein eigenes F
 - keine
 
 ## Nacharbeit
-- keine
+- **Runde 1** (09:06 – 09:24 laut `date`), Befunde der Prüfung:
+  1. **Ausnahmen brachen Speichern und Sammelmigration ab** → `4d6dc22`
+     - a) Ungültige `Location` (`http://[::1`, `//[zz]/x`): Die `join` steht jetzt im Prüfpfad (`_checked_url(current, location)`, `InvalidURL` → `not_allowed`).
+       - Befund beim Nachstellen: httpx 0.28 baut das Ziel schon in `send()` und meldete `RemoteProtocolError` („Invalid URL in location header“). Das war ein `HTTPError` und ergab 502, keinen 500.
+       - Jetzt wird es `not_allowed`, der Endpunkt antwortet 422.
+     - b) Bildverarbeitung: Jede Ausnahme außer `MemoryError` wird `not_image`.
+       - Speichern (`_auto_download_imageurl`) und `migrate-images` fangen zuletzt `Exception` (Log, Link bleibt), wie vor U.22.
+     - Tests:
+       - Weiterleitung auf ungültige Location: Downloader (3 Fälle); Endpunkt 422 und Speichern 201 mit Link über den echten Downloadpfad mit `MockTransport`
+       - unerwartete Ausnahme: PUT 200 mit Link, Migration läuft weiter
+       - `EOFError`, `SyntaxError`, `struct.error` aus der Ablage → `not_image`
+       - abgeschnittenes GIF (echter Pillow-Fehler) ohne Restdateien
+  2. **SSRF über eingebettete IPv4** → `4d6dc22`: NAT64 `64:ff9b::/96`, IPv4-kompatibel `::/96` und 6to4 werden nach der eingebetteten IPv4 geprüft; `64:ff9b:1::/48` und `fec0::/10` sind gesperrt. NAT64 auf eine öffentliche IPv4 bleibt erlaubt (IPv6-only-Netze). Tests: 9 neue interne Adressen, 1 erlaubter NAT64-Fall.
+  3. **Nur die erste Adresse** → `4d6dc22`: Alle geprüften Adressen werden der Reihe nach versucht (`ConnectError`/`ConnectTimeout` → nächste), Host-Header und SNI bleiben. Tests: AAAA scheitert und IPv4 gelingt; alle scheitern → `unreachable`.
+  4. **Dekompression** → `4d6dc22`: `Accept-Encoding: identity`, im Test am Request geprüft.
+  5. **Pixelgrenze** → `5375323`
+     - `images.MAX_PIXELS` = 50 Mio., `PIL.Image.MAX_IMAGE_PIXELS` auf denselben Wert. `_check_pixels` prüft direkt nach dem Öffnen, vor dem Entpacken, in `process_image` (Upload, Import, Download) und in der Formatprobe von `store_image_stream`.
+     - Begründung: 48-MP-Handyfotos passen (8064 × 6048 ≈ 48,8 Mio.), entpackt als RGB ≈ 150 MB. Pillows Vorgabe ließ bis 178 Mio. (≈ 0,5 GB) durch; die Warnzone ab 89 Mio. ist jetzt abgelehnt.
+     - Tests: Grenze explizit; 8000 × 7000 (56 Mio., 1-Bit-PNG) abgelehnt über `process_image` und `store_image_stream`; Grenze ±1 mit kleiner `MAX_PIXELS`.
+  6. **Struktur** → `2c26177`: Der Download-Block liegt jetzt in `services/image_download.py`, `images.py` behält die Ablage. Imports und Tests sind nachgezogen, keine Verhaltensänderung.
+  - Doku: Rule `backend-db.md` (Modul, Rückfall, NAT64, Adressfolge, `identity`, Pixelgrenze) → `51aa3de`.
+  - Commits: Befunde 1–4 liegen in denselben Funktionen und gehen deshalb als ein Commit mit Aufzählung; Befund 5 und 6 einzeln.
+  - Verifikation wiederholt:
+    - Backend:
+      - `uv sync --frozen` ok, `uv audit` ohne Funde
+      - `ruff check` grün, `ruff format --check` → 76 Dateien formatiert
+      - `pytest` 304 bestanden, 56 übersprungen (4,89 s)
+      - `pytest -m db` gegen `postgres:16-alpine` 56 bestanden (24,23 s), Container danach entfernt
+    - Frontend (unverändert):
+      - `lint:check` grün (79,3 s), `typecheck` grün (10,8 s), `build` grün (49,6 s); die Laufzeiten lagen unter Last höher als in Runde 0
+      - `npm test` 82 Dateien, 1034 Tests grün (Seed 1795508451659)
+      - `npm audit --audit-level=high` Exit 0
+    - Live-Gegenprobe (nur lesend): dieselben 5 Bild-URLs ok, die Weiterleitung von chefkoch ok, `localhost` abgelehnt.
+  - Tests Runde 1:
+    - Backend +24 (`test_image_download.py` 33 → 51, `test_image_processing.py` +3, `db/test_admin_images.py` 9 → 12)
+    - Langsamste neue: `test_over_pixel_limit_rejected_before_decoding` 0,22 s, `test_truncated_gif_is_not_image` 0,15 s
+  - `main` nicht hereingeholt (laut Vorgabe).
 
 ## Abweichungen vom Auftrag
 - **Statuscodes:** 422 für „kein verlinktes Bild“, internes Ziel, kein Bild und „zu groß“; 502 für „nicht erreichbar“ (Gegenstelle). Der Auftrag nannte nur 422 für den fehlenden Link.
@@ -95,4 +136,4 @@ Hat ein Rezept nur ein verlinktes Bild (`imageurl` mit `http…`, kein eigenes F
 - `U.22` fertig
 
 ## Vorschlag Roadmap-Zeilen
-`- [x] U.22 „Bild übernehmen“ für Bearbeiter (Hinweis, Endpunkt mit SSRF-Schutz, Ursache User-Agent/Content-Type; E6) · 2026-11-24 · b6aecba`
+`- [x] U.22 „Bild übernehmen“ für Bearbeiter (Hinweis, Endpunkt mit SSRF-Schutz, Ursache User-Agent/Content-Type; E6) · 2026-11-24 · 51aa3de`
