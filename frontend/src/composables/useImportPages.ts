@@ -19,6 +19,7 @@ import {
 } from "@/api/ai";
 import { ImageResizeError, resizeImage } from "@/js/imageResize";
 import { initRecipe } from "@/js/recipes";
+import type { ImageOrigin } from "@/js/linkedImage";
 import type { Recipe } from "@/types/recipe";
 
 export interface ImportPage {
@@ -47,6 +48,8 @@ const recognizing = ref(false);
 const result = ref<Recipe | null>(null);
 const resultFrom = ref<ImportSource | null>(null);
 const rawJson = ref<string | null>(null);
+/** Herkunft des Bilds im Ergebnis (URL-Import, W.65); für den Hinweis im Editor. */
+const imageOrigin = ref<ImageOrigin | null>(null);
 const error = ref<string | null>(null);
 /** Laufende Erkennung; `null` nach Ende oder Abbruch. */
 let controller: AbortController | null = null;
@@ -89,6 +92,7 @@ export function useImportPages() {
     result.value = null;
     resultFrom.value = null;
     rawJson.value = null;
+    imageOrigin.value = null;
     notices.value = [];
   };
 
@@ -151,12 +155,22 @@ export function useImportPages() {
     result.value = null;
     resultFrom.value = null;
     rawJson.value = null;
+    imageOrigin.value = null;
     try {
       const data = await call(own.signal);
       if (controller !== own) return;
       rawJson.value = JSON.stringify(data.recipe, null, 2);
-      result.value = initRecipe(data.recipe);
+      const recipe = initRecipe(data.recipe);
+      result.value = recipe;
       resultFrom.value = from;
+      // Nur der URL-Import liefert eine Herkunft; die Seite ist der Text
+      if (data.image_source && recipe.imageurl) {
+        imageOrigin.value = {
+          url: recipe.imageurl,
+          source: data.image_source,
+          pageUrl: text.trim(),
+        };
+      }
     } catch (err: unknown) {
       if (controller !== own) return;
       error.value = aiErrorMessage(err);
@@ -201,6 +215,7 @@ export function useImportPages() {
     result,
     resultFrom,
     rawJson,
+    imageOrigin,
     error,
     addPage,
     removePage,

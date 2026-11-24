@@ -1,14 +1,13 @@
-"""Download einer Bild-URL (``fetch_image_bytes``): SSRF-Schutz, Grenzen, Fehlertexte.
+"""Download einer Bild-URL (``fetch_image_bytes``) und Abruf einer Rezeptseite
+(``fetch_page_html``, W.65): SSRF-Schutz, Grenzen, Fehlertexte.
 
 Ohne Netz: Namensauflösung (``_resolve``) und HTTP (``_download_client`` mit
-``httpx.MockTransport``) sind ersetzt.
+``httpx.MockTransport``) sind ersetzt (Fixtures ``resolve`` und ``serve`` in ``conftest``).
 """
 
 import io
-import ipaddress
 import struct
 import uuid
-from collections.abc import Callable
 
 import httpx
 import pytest
@@ -16,58 +15,18 @@ from PIL import Image
 
 from app.services import image_download
 from app.services import images as image_service
-from app.services.image_download import ImageDownloadError, fetch_image_bytes
+from app.services.image_download import ImageDownloadError, fetch_image_bytes, fetch_page_html
+from tests.conftest import PUBLIC_IP
 
 pytestmark = pytest.mark.anyio
 
-PUBLIC_IP = "93.184.215.14"
-HOSTS = {"bilder.example": [PUBLIC_IP], "cdn.example": ["2606:2800:21f:cb07::1"]}
+HTML = {"content-type": "text/html; charset=utf-8"}
 
 
 def _jpeg() -> bytes:
     buf = io.BytesIO()
     Image.new("RGB", (30, 20), (200, 80, 40)).save(buf, "JPEG")
     return buf.getvalue()
-
-
-@pytest.fixture
-def resolve(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[str]]:
-    """Feste Namensauflösung; IP-Literale lösen auf sich selbst auf (wie ``getaddrinfo``)."""
-    table = dict(HOSTS)
-
-    async def _fake(host: str, _port: int) -> list[str]:
-        try:
-            return [str(ipaddress.ip_address(host.strip("[]")))]
-        except ValueError:
-            pass
-        if host not in table:
-            raise OSError("Name or service not known")
-        return table[host]
-
-    monkeypatch.setattr(image_download, "_resolve", _fake)
-    return table
-
-
-@pytest.fixture
-def serve(monkeypatch: pytest.MonkeyPatch) -> Callable[..., list[httpx.Request]]:
-    """Setzt den HTTP-Handler; liefert die Liste der gesendeten Anfragen."""
-
-    def _set(handler: Callable[[httpx.Request], httpx.Response]) -> list[httpx.Request]:
-        seen: list[httpx.Request] = []
-
-        def _record(request: httpx.Request) -> httpx.Response:
-            seen.append(request)
-            return handler(request)
-
-        transport = httpx.MockTransport(_record)
-        monkeypatch.setattr(
-            image_download,
-            "_download_client",
-            lambda: httpx.AsyncClient(transport=transport, follow_redirects=False),
-        )
-        return seen
-
-    return _set
 
 
 async def test_downloads_from_pinned_ip_with_hostname(resolve, serve) -> None:
@@ -309,6 +268,72 @@ async def test_all_addresses_fail(resolve, serve) -> None:
         await fetch_image_bytes("https://dual.example/a.jpg")
     assert exc.value.kind == "unreachable"
     assert len(seen) == 2
+
+
+# --- Rezeptseite (fetch_page_html, W.65) ------------------------------------
+
+
+async def test_page_fetched_pinned_with_final_url(resolve, serve) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/r":
+            return httpx.Response(301, headers={"location": "https://cdn.example/rezept"})
+        body = "<html><head><title>Käse</title></head></html>".encode("latin-1")
+        return httpx.Response(
+            200, content=body, headers={"content-type": "text/html; charset=ISO-8859-1"}
+        )
+
+    seen = serve(handler)
+    page = await fetch_page_html("https://bilder.example/r")
+    assert page.html.startswith("<html><head><title>Käse")
+    assert page.url == "https://cdn.example/rezept", "Basis relativer Links nach Weiterleitung"
+    assert seen[0].url.host == PUBLIC_IP
+    assert seen[0].headers["accept"].startswith("text/html")
+    assert seen[0].headers["accept-encoding"] == "identity"
+    assert "python-httpx" not in seen[0].headers["user-agent"]
+
+
+@pytest.mark.parametrize("content_type", ["application/json", "image/jpeg", None])
+async def test_page_not_html(resolve, serve, content_type: str | None) -> None:
+    headers = {"content-type": content_type} if content_type else {}
+    serve(lambda _r: httpx.Response(200, content=b"<html></html>", headers=headers))
+    with pytest.raises(ImageDownloadError) as exc:
+        await fetch_page_html("https://bilder.example/r")
+    assert exc.value.kind == "not_html"
+
+
+async def test_page_too_large(resolve, serve, monkeypatch) -> None:
+    monkeypatch.setattr(image_download, "PAGE_MAX_BYTES", 100)
+
+    async def chunks():
+        for _ in range(5):
+            yield b"x" * 40
+
+    serve(lambda _r: httpx.Response(200, content=chunks(), headers=HTML))
+    with pytest.raises(ImageDownloadError) as exc:
+        await fetch_page_html("https://bilder.example/r")
+    assert exc.value.kind == "too_large"
+
+
+async def test_page_private_target_and_redirect_rejected(resolve, serve) -> None:
+    resolve["intern.example"] = ["10.0.0.7"]
+    seen = serve(
+        lambda _r: httpx.Response(302, headers={"location": "http://169.254.169.254/latest/"})
+    )
+    with pytest.raises(ImageDownloadError) as exc:
+        await fetch_page_html("http://intern.example/rezept")
+    assert exc.value.kind == "not_allowed"
+    assert not seen
+    with pytest.raises(ImageDownloadError) as exc:
+        await fetch_page_html("https://bilder.example/rezept")
+    assert exc.value.kind == "not_allowed"
+    assert len(seen) == 1, "der Weiterleitung auf das interne Ziel wird nicht gefolgt"
+
+
+async def test_page_http_error_carries_status(resolve, serve) -> None:
+    serve(lambda _r: httpx.Response(403, headers=HTML))
+    with pytest.raises(ImageDownloadError) as exc:
+        await fetch_page_html("https://bilder.example/r")
+    assert (exc.value.kind, exc.value.status) == ("unreachable", 403)
 
 
 @pytest.fixture

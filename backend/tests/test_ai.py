@@ -4,7 +4,9 @@ OpenAI wird nie aufgerufen: ohne Key bricht jede Route vorher mit 503 ab, der
 Happy Path läuft gegen einen Fake-Client.
 """
 
+import asyncio
 import base64
+from pathlib import Path
 
 import httpx
 import openai
@@ -15,6 +17,7 @@ from pydantic import ValidationError
 from app.config import settings
 from app.routes import ai as ai_routes
 from app.schemas.ai import AIRecipe
+from app.services.image_download import FetchedPage
 from app.services.openai_client import translate_openai_error
 from app.services.site_settings import SITE_DEFAULTS
 
@@ -48,6 +51,11 @@ REQUEST = httpx.Request("POST", "https://api.openai.com/v1/responses")
 
 def _status_error(cls: type[openai.APIStatusError], code: int, body=None):
     return cls("boom", response=httpx.Response(code, request=REQUEST), body=body)
+
+
+@pytest.fixture(autouse=True)
+def _no_network(resolve) -> None:
+    """URL-Import ruft die Seite selbst ab: nie ins Netz (unbekannte Hosts scheitern)."""
 
 
 @pytest.fixture
@@ -240,6 +248,218 @@ async def test_import_url_uses_web_search(
     _install_fake(monkeypatch, fake)
     await client.post("/api/v1/ai/import", json={"text": " https://example.com/r "})
     assert fake.calls[0]["tools"] == [{"type": "web_search"}]
+
+
+# --- URL-Import: eigenes Bild (W.65) -----------------------------------------
+
+FIXTURES = Path(__file__).parent / "fixtures"
+CHEFKOCH_PATH = "/rezepte/4338851730109694/Lemon-Tree-Zitronenpasta-mit-Haehnchen.html"
+CHEFKOCH_960 = (
+    "https://img.chefkoch-cdn.de/rezepte/4338851730109694/bilder/1573289/crop-960x540/"
+    "lemon-tree-zitronenpasta-mit-haehnchen.jpg"
+)
+CHEFKOCH_640 = CHEFKOCH_960.replace("crop-960x540", "crop-640x427")
+HTML_HEADERS = {"content-type": "text/html; charset=utf-8"}
+
+
+def _recipe(imageurl: str | None) -> AIRecipe:
+    return AIRecipe.model_validate({**RECIPE_JSON, "imageurl": imageurl})
+
+
+async def _import_url(client: httpx.AsyncClient, url: str) -> dict:
+    response = await client.post("/api/v1/ai/import", json={"text": url})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def test_url_import_prefers_jsonld_image(
+    client, as_role, with_key, monkeypatch, resolve, serve, caplog
+) -> None:
+    as_role("editor")
+    resolve["www.chefkoch.de"] = ["93.184.215.14"]
+    html = (FIXTURES / "chefkoch_lemon_tree.html").read_bytes()
+    seen = serve(lambda _r: httpx.Response(200, content=html, headers=HTML_HEADERS))
+    _install_fake(monkeypatch, _FakeResponses(_recipe(CHEFKOCH_640)))
+
+    with caplog.at_level("INFO", logger="app.routes.ai"):
+        body = await _import_url(client, f"https://www.chefkoch.de{CHEFKOCH_PATH}")
+
+    assert body["recipe"]["imageurl"] == CHEFKOCH_960
+    assert body["image_source"] == "jsonld"
+    assert seen[0].headers["host"] == "www.chefkoch.de"
+    assert "Bildquelle www.chefkoch.de: jsonld" in caplog.text
+    assert "Zitronen" not in caplog.text, "kein Seiteninhalt im Log"
+
+
+@pytest.mark.parametrize(("ai_link", "expected"), [(CHEFKOCH_640, "ai"), (None, None)])
+async def test_url_import_fetch_fails_keeps_ai_link(
+    client, as_role, with_key, monkeypatch, resolve, serve, caplog, ai_link, expected
+) -> None:
+    as_role("editor")
+    resolve["www.chefkoch.de"] = ["93.184.215.14"]
+    serve(lambda _r: httpx.Response(503, headers=HTML_HEADERS))
+    _install_fake(monkeypatch, _FakeResponses(_recipe(ai_link)))
+
+    with caplog.at_level("WARNING", logger="app.routes.ai"):
+        body = await _import_url(client, f"https://www.chefkoch.de{CHEFKOCH_PATH}")
+
+    assert body["recipe"]["imageurl"] == ai_link
+    assert body["image_source"] == expected
+    assert "Seitenabruf www.chefkoch.de gescheitert: unreachable (HTTP 503" in caplog.text
+
+
+async def test_url_import_ai_link_not_in_page_dropped(
+    client, as_role, with_key, monkeypatch, resolve, serve
+) -> None:
+    as_role("editor")
+    page = b"<html><head><title>Rezept</title></head><body><p>Kein Bild</p></body></html>"
+    serve(lambda _r: httpx.Response(200, content=page, headers=HTML_HEADERS))
+    _install_fake(monkeypatch, _FakeResponses(_recipe("https://bilder.example/geraten.jpg")))
+
+    body = await _import_url(client, "https://bilder.example/rezept")
+
+    assert body["recipe"]["imageurl"] is None
+    assert body["image_source"] is None
+
+
+@pytest.mark.parametrize("redirect", [False, True], ids=["private-url", "redirect-private"])
+async def test_url_import_private_target_not_fetched(
+    client, as_role, with_key, monkeypatch, resolve, serve, redirect: bool
+) -> None:
+    as_role("editor")
+    resolve["intern.example"] = ["192.168.178.1"]
+    seen = serve(lambda _r: httpx.Response(302, headers={"location": "http://intern.example/x"}))
+    _install_fake(monkeypatch, _FakeResponses(_recipe("https://bilder.example/r.jpg")))
+
+    url = "https://bilder.example/umleitung" if redirect else "http://intern.example/rezept"
+    body = await _import_url(client, url)
+
+    # Import läuft trotzdem; ohne HTML gilt der KI-Link
+    assert body["recipe"]["recipe_name"] == "Pfannkuchen"
+    assert body["image_source"] == "ai"
+    assert [r.headers["host"] for r in seen] == (["bilder.example"] if redirect else [])
+
+
+async def test_url_import_fetch_runs_parallel_to_openai(
+    client, as_role, with_key, monkeypatch
+) -> None:
+    as_role("editor")
+    page_started = asyncio.Event()
+
+    async def _fetch(url: str) -> FetchedPage:
+        page_started.set()
+        return FetchedPage(html="<html></html>", url=url)
+
+    class _WaitsForPage(_FakeResponses):
+        async def parse(self, **kwargs):
+            # Liefe der Abruf erst nach OpenAI, wartete das hier vergeblich
+            await asyncio.wait_for(page_started.wait(), timeout=5)
+            return await super().parse(**kwargs)
+
+    monkeypatch.setattr(ai_routes, "fetch_page_html", _fetch)
+    _install_fake(monkeypatch, _WaitsForPage(_recipe(None)))
+    body = await _import_url(client, "https://bilder.example/rezept")
+    assert body["image_source"] is None
+
+
+async def test_url_import_openai_error_cancels_fetch(
+    client, as_role, with_key, monkeypatch
+) -> None:
+    as_role("editor")
+    started = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def _fetch(_url: str) -> FetchedPage:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+        raise AssertionError("unerreichbar")
+
+    class _FailsAfterStart(_FakeResponses):
+        async def parse(self, **kwargs):
+            await asyncio.wait_for(started.wait(), timeout=5)
+            return await super().parse(**kwargs)
+
+    monkeypatch.setattr(ai_routes, "fetch_page_html", _fetch)
+    _install_fake(monkeypatch, _FailsAfterStart(None, _status_error(openai.RateLimitError, 429)))
+    response = await client.post("/api/v1/ai/import", json={"text": "https://bilder.example/r"})
+    assert response.status_code == 429
+    await asyncio.wait_for(cancelled.wait(), timeout=5)
+
+
+async def test_url_import_hostile_jsonld_still_200(
+    client, as_role, with_key, monkeypatch, resolve, serve
+) -> None:
+    # Nacharbeit 1: tief verschachteltes JSON-LD (RecursionError) bricht nichts ab,
+    # und der KI-Link gilt nur, wenn er in der Seite steht (hier nicht)
+    as_role("editor")
+    page = f'<html><head><script type="application/ld+json">{"[" * 100_000}</script></head>'
+    serve(lambda _r: httpx.Response(200, content=page.encode(), headers=HTML_HEADERS))
+    _install_fake(monkeypatch, _FakeResponses(_recipe("https://bilder.example/geraten.jpg")))
+
+    body = await _import_url(client, "https://bilder.example/rezept")
+
+    assert body["recipe"]["recipe_name"] == "Pfannkuchen"
+    assert (body["recipe"]["imageurl"], body["image_source"]) == (None, None)
+
+
+async def test_url_import_image_choice_in_thread_and_guarded(
+    client, as_role, with_key, monkeypatch, caplog
+) -> None:
+    # Parsen bis 3 MB im Thread (Event-Loop frei); scheitert es dort, kein Bild, 200
+    as_role("editor")
+    calls: list[bool] = []
+
+    async def _fetch(url: str) -> FetchedPage:
+        return FetchedPage(html="<html></html>", url=url)
+
+    def _choose(*_args):
+        try:
+            asyncio.get_running_loop()
+            calls.append(True)  # im Event-Loop: falsch
+        except RuntimeError:
+            calls.append(False)  # im Worker-Thread ohne Loop
+        raise RuntimeError("unerwartet")
+
+    monkeypatch.setattr(ai_routes, "fetch_page_html", _fetch)
+    monkeypatch.setattr(ai_routes, "choose_image", _choose)
+    _install_fake(monkeypatch, _FakeResponses(_recipe("https://bilder.example/r.jpg")))
+
+    with caplog.at_level("ERROR", logger="app.routes.ai"):
+        body = await _import_url(client, "https://bilder.example/rezept")
+
+    assert calls == [False], "choose_image läuft im Thread, nicht im Event-Loop"
+    assert (body["recipe"]["imageurl"], body["image_source"]) == (None, None)
+    assert "Bildwahl bilder.example gescheitert" in caplog.text
+
+
+async def test_url_import_log_without_credentials(
+    client, as_role, with_key, monkeypatch, resolve, serve, caplog
+) -> None:
+    as_role("editor")
+    serve(lambda _r: httpx.Response(404, headers=HTML_HEADERS))
+    _install_fake(monkeypatch, _FakeResponses(_recipe(None)))
+    with caplog.at_level("INFO", logger="app.routes.ai"):
+        await _import_url(client, "https://nutzer:geheim@bilder.example:8443/rezept")
+    assert "Seitenabruf bilder.example gescheitert" in caplog.text
+    assert "geheim" not in caplog.text and "nutzer" not in caplog.text
+
+
+async def test_text_import_keeps_ai_image_without_source(
+    client, as_role, with_key, monkeypatch, serve
+) -> None:
+    # Text- bzw. HTML-Import: kein eigener Abruf, Bild wie bisher von der KI
+    as_role("editor")
+    seen = serve(lambda _r: httpx.Response(200))
+    _install_fake(monkeypatch, _FakeResponses(_recipe("https://bilder.example/r.jpg")))
+    response = await client.post("/api/v1/ai/import", json={"text": "<html>Rezept</html>"})
+    body = response.json()
+    assert body["recipe"]["imageurl"] == "https://bilder.example/r.jpg"
+    assert body["image_source"] is None
+    assert not seen
 
 
 async def test_import_image_uses_image_model(

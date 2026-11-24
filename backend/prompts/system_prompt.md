@@ -76,7 +76,10 @@ Wenn KEIN sicheres Rezeptbild erkennbar ist: imageurl null.
 
 Sonderfall:
 Wenn NUR eine URL übergeben wird (ohne HTML-Inhalt):
-Dann KEIN Bild extrahieren, imageurl null.
+imageurl NUR setzen, wenn du die Bild-URL auf der geöffneten Seite wörtlich
+gesehen hast (og:image, twitter:image, JSON-LD "image" oder <img src="..."> im
+zentralen Rezeptbereich). Nie raten, nie aus Mustern anderer Rezepte bilden.
+Sonst imageurl null.
 
 ############################################
 ### MEHRERE BILDER
