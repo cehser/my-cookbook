@@ -97,6 +97,12 @@ class Step(BaseModel):
     section: str = ""
 
 
+# Neben dem Rezept geführt (Spalte bzw. berechnet), nie im JSONB: ``revision`` (12.2),
+# ``first_image_id`` (aus ``recipe_images``), ``created_by`` (Spalte), ``lastUpdated``
+# (Frontend-Name für ``updated_at``)
+DERIVED_FIELDS = frozenset({"revision", "first_image_id", "created_by", "lastUpdated"})
+
+
 class RecipeData(BaseModel):
     """The full recipe body stored in the JSONB ``data`` column."""
 
@@ -127,11 +133,12 @@ class RecipeData(BaseModel):
     def drop_derived_fields(cls, data: Any) -> Any:
         """Felder neben dem Rezept nie ins JSONB (``extra: "allow"`` nähme sie sonst an).
 
-        ``revision`` ist eine eigene Spalte (12.2); Clients, die alle übrigen Felder in
-        ``data`` packen, dürfen sie nicht mitspeichern.
+        Spalten bzw. Antwortfelder (``DERIVED_FIELDS``): Alte PWA-Stände und Importe
+        packen sie mit in ``data``; verworfen statt 422, Altbestand verliert sie beim
+        nächsten Speichern (W.56).
         """
-        if isinstance(data, dict) and "revision" in data:
-            data = {k: v for k, v in data.items() if k != "revision"}
+        if isinstance(data, dict) and not DERIVED_FIELDS.isdisjoint(data):
+            data = {k: v for k, v in data.items() if k not in DERIVED_FIELDS}
         return data
 
     @model_validator(mode="before")

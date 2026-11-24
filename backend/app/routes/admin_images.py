@@ -64,31 +64,45 @@ async def migrate_image_urls(
     """Download all imageurl references and store them as recipe_images.
 
     Skips recipes that already have at least one stored photo (Vorlagen zählen nicht).
+
+    Je Rezept eine Transaktion (W.58): Übernahme, ``commit``; bei Fehler ``rollback`` und
+    weiter. Fortschritt bleibt erhalten, gesperrt ist nur das Rezept in Arbeit. Nach
+    ``rollback`` sind alle ORM-Objekte verfallen (W.72): Kandidaten als IDs, Rezept je
+    Runde frisch laden, ``user.oidc_sub`` vorher übernehmen.
     """
-    result = await db.execute(_external_image_filter(select(Recipe)))
-    recipes = result.scalars().all()
+    user_sub = user.oidc_sub
+    candidate_ids = list(
+        (await db.scalars(_external_image_filter(select(Recipe.id)).order_by(Recipe.id))).all()
+    )
+    # Lese-Transaktion beenden, bevor das erste Rezept lädt
+    await db.rollback()
 
     migrated = 0
     failed = 0
-    for recipe in recipes:
-        if image_download.linked_image_url(recipe) is None:
-            continue
+    for recipe_id in candidate_ids:
         try:
-            await image_download.adopt_linked_image(recipe, db, user.oidc_sub)
+            recipe = await db.get(Recipe, recipe_id, populate_existing=True)
+            if recipe is None or image_download.linked_image_url(recipe) is None:
+                # Inzwischen gelöscht oder Link entfernt: kein Kandidat mehr
+                await db.rollback()
+                continue
+            await image_download.adopt_linked_image(recipe, db, user_sub)
+            await db.commit()
         except image_download.ImageDownloadError as e:
-            log.warning("Bild-Link von Rezept %s nicht übernommen: %s", recipe.id, e)
+            await db.rollback()
+            log.warning("Bild-Link von Rezept %s nicht übernommen: %s", recipe_id, e)
             failed += 1
         except Exception:
-            # Letzter Rückfall: ein einzelnes Rezept bricht den Sammellauf nie ab
-            log.exception("Bild-Link von Rezept %s nicht übernommen (unerwartet)", recipe.id)
+            # Letzter Rückfall: ein einzelnes Rezept bricht den Sammellauf nie ab, auch
+            # kein DB-Fehler (der Rollback macht die Session wieder nutzbar)
+            await db.rollback()
+            log.exception("Bild-Link von Rezept %s nicht übernommen (unerwartet)", recipe_id)
             failed += 1
         else:
             migrated += 1
 
-    await db.commit()
-
     return {
-        "total_candidates": len(recipes),
+        "total_candidates": len(candidate_ids),
         "migrated": migrated,
         "failed": failed,
     }

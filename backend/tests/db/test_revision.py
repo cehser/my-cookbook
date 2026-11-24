@@ -6,6 +6,7 @@ Der Download (``fetch_image_bytes``) ist ersetzt wie in ``test_admin_images.py``
 """
 
 import asyncio
+import json
 import logging
 import uuid
 from pathlib import Path
@@ -103,6 +104,80 @@ async def test_revision_never_stored_in_data(db_client: httpx.AsyncClient, as_db
     r = await _put(db_client, created["id"], data={**CONTENT, "revision": _new()})
     assert r.status_code == 200, r.text
     assert "revision" not in (await _detail(db_client, created["id"]))["data"]
+
+
+# Abgeleitete Felder, die alte PWA-Stände und Importe mit in ``data`` packen (W.56)
+DERIVED = {
+    "first_image_id": str(uuid.uuid4()),
+    "created_by": str(uuid.uuid4()),
+    "lastUpdated": "2020-01-01T00:00:00Z",
+}
+
+
+def _assert_without_derived(body: dict, creator: str) -> None:
+    assert not set(DERIVED) & set(body["data"]), body["data"]
+    assert body["created_by"] == creator
+    assert body["first_image_id"] is None
+    assert not body["updated_at"].startswith("2020")
+
+
+async def test_derived_fields_never_stored_in_data(
+    db_client: httpx.AsyncClient, as_db_user
+) -> None:
+    editor = await as_db_user("editor")
+    creator = str(editor.oidc_sub)
+    created = await _create(db_client, **DERIVED)
+    _assert_without_derived(created, creator)
+    _assert_without_derived(await _detail(db_client, created["id"]), creator)
+
+    r = await _put(db_client, created["id"], data={**CONTENT, **DERIVED})
+    assert r.status_code == 200, r.text
+    _assert_without_derived(r.json(), creator)
+    _assert_without_derived(await _detail(db_client, created["id"]), creator)
+
+
+async def test_derived_fields_from_zip_dropped(db_client: httpx.AsyncClient, as_db_user) -> None:
+    await as_db_user("admin")
+    doc = _doc("Mit Altfeldern")
+    doc["data"] = {**doc["data"], **DERIVED, "revision": _new()}
+
+    result = await _import(db_client, _zip([doc]))
+
+    assert (result["created"], result["failed"]) == (1, 0), result
+    stored = await _detail(db_client, doc["id"])
+    assert not (set(DERIVED) | {"revision"}) & set(stored["data"]), stored["data"]
+    assert stored["data"]["ingredients"][0]["name"] == "Mehl"
+
+
+async def _store_legacy(db_session, recipe_id: str, data: dict) -> None:
+    """``data`` an der API vorbei speichern (Altbestand); Core-Update mit Revision."""
+    await db_session.execute(
+        text(
+            "UPDATE recipes SET data = CAST(:data AS jsonb), revision = gen_random_uuid() "
+            "WHERE id = :id"
+        ),
+        {"data": json.dumps(data), "id": recipe_id},
+    )
+    await db_session.commit()
+
+
+async def test_legacy_derived_fields_readable_until_next_put(
+    db_client: httpx.AsyncClient, as_db_user, db_session
+) -> None:
+    # Altbestand (vor W.56 gespeichert): bleibt lesbar, verliert die Felder beim nächsten PUT
+    editor = await as_db_user("editor")
+    created = await _create(db_client)
+    await _store_legacy(db_session, created["id"], {**created["data"], **DERIVED})
+
+    read = await _detail(db_client, created["id"])
+    assert read["data"]["lastUpdated"] == DERIVED["lastUpdated"]
+    assert read["created_by"] == str(editor.oidc_sub)
+    items = (await db_client.get("/api/v1/recipes", params={"page_size": 200})).json()["items"]
+    assert any(i["id"] == created["id"] for i in items)
+
+    r = await _put(db_client, created["id"], data=read["data"])
+    assert r.status_code == 200, r.text
+    _assert_without_derived(await _detail(db_client, created["id"]), str(editor.oidc_sub))
 
 
 # ---------------------------------------------------------------------------
@@ -444,6 +519,7 @@ async def test_every_writer_renews_revision(
     as_db_user,
     uploads: Path,
     monkeypatch: pytest.MonkeyPatch,
+    db_session,
 ) -> None:
     await as_db_user("admin")
     link = {"imageurl": "https://example.org/bild.jpg"}
@@ -488,8 +564,10 @@ async def test_every_writer_renews_revision(
     assert (await _detail(db_client, rid))["data"]["imageurl"] is None
     await renewed("migrate-images")
 
-    # POST /admin/strip-image-ids
-    rid = (await _create(db_client, "Altlast", first_image_id=_new()))["id"]
+    # POST /admin/strip-image-ids (Altbestand: die API speichert das Feld nicht mehr, W.56)
+    altlast = await _create(db_client, "Altlast")
+    rid = altlast["id"]
+    await _store_legacy(db_session, rid, {**altlast["data"], "first_image_id": _new()})
     seen = {await _revision(db_client, rid)}
     assert (await db_client.post("/api/v1/admin/strip-image-ids")).status_code == 200
     assert "first_image_id" not in (await _detail(db_client, rid))["data"]
