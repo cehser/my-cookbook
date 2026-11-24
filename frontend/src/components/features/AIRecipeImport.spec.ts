@@ -32,6 +32,7 @@ import { imageApi } from "@/api/images";
 import { ImageResizeError, resizeImage } from "@/js/imageResize";
 import { aiApi, type AIImportResponse } from "@/api/ai";
 import { useImportPages } from "@/composables/useImportPages";
+import { consumeStaged } from "@/composables/useNewRecipe";
 import AIRecipeImport from "./AIRecipeImport.vue";
 
 const aiRecipe = { recipe: { recipe_name: "Apfelkuchen" }, model: "m" };
@@ -335,6 +336,38 @@ describe("AIRecipeImport: Erkennen → Editor (7.1, A-02)", () => {
     expect(push.mock.calls[0][0]).toMatch(NEW_EDITOR);
     w.unmount();
   });
+
+  it.each([
+    ["jsonld", "https://bilder.example/a.jpg", true],
+    [null, "https://bilder.example/a.jpg", false],
+    ["og", null, false],
+  ] as const)(
+    "URL-Import: Herkunft des Bilds (%s, Bild %s) geht in den Editor (W.65)",
+    async (source, imageurl, expected) => {
+      vi.mocked(aiApi.importText).mockResolvedValue({
+        recipe: { recipe_name: "Apfelkuchen", imageurl },
+        model: "m",
+        image_source: source,
+      });
+      const w = mount(AIRecipeImport);
+      await w.find("textarea").setValue(" https://rezepte.example/apfel ");
+      await button(pane(w, 1), "Erkennen").trigger("click");
+      await flushPromises();
+
+      const id = String(push.mock.calls[0][0]).split("/")[2];
+      const origin = consumeStaged(id)?.imageOrigin;
+      expect(origin).toEqual(
+        expected
+          ? {
+              url: imageurl,
+              source,
+              pageUrl: "https://rezepte.example/apfel",
+            }
+          : null,
+      );
+      w.unmount();
+    },
+  );
 
   it("setzt die Hinweise der Seitenauswahl danach zurück", async () => {
     vi.mocked(aiApi.importImages).mockResolvedValue(aiRecipe);

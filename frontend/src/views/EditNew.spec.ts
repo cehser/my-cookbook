@@ -637,6 +637,79 @@ describe("Edit: verlinktes Bild entfernen (E6, U.25)", () => {
     expect(recipeOf(w).imageurl).toBeNull();
   });
 
+  describe("Herkunft des Bilds beim KI-Import per URL (W.65)", () => {
+    const origin = (source: "jsonld" | "og" | "ai") => ({
+      url: LINK,
+      source,
+      pageUrl: "https://www.chefkoch.de/rezepte/1/x.html",
+    });
+    const note = (w: VueWrapper) => w.find(".edit-image-origin");
+
+    async function openImported(source: "jsonld" | "og" | "ai" | null) {
+      stageNewRecipe({ ...LINKED, recipe_uuid: "k4" } as Recipe, {
+        changed: true,
+        imageOrigin: source ? origin(source) : null,
+      });
+      return open("k4");
+    }
+
+    it.each([
+      ["jsonld", "Bild aus den Seitenangaben von chefkoch.de"],
+      ["og", "Bild aus den Seitenangaben von chefkoch.de"],
+      ["ai", "Bild von der KI gefunden"],
+    ] as const)("Hinweis an der Vorschau (%s)", async (source, text) => {
+      const w = await openImported(source);
+      expect(editImage(w).find("img").exists()).toBe(true);
+      expect(note(w).text()).toBe(text);
+    });
+
+    it("ohne Herkunft kein Hinweis", async () => {
+      const w = await openImported(null);
+      expect(editImage(w).find("img").exists()).toBe(true);
+      expect(note(w).exists()).toBe(false);
+    });
+
+    it("Entfernen blendet ihn aus, auch nach „Behalten“", async () => {
+      const w = await openImported("jsonld");
+      await removeButton(w)!.trigger("click");
+      await flushPromises();
+      expect(note(w).exists()).toBe(false);
+      await w
+        .findAll(".edit-image-note button")
+        .find((b) => b.text() === "Behalten")!
+        .trigger("click");
+      await flushPromises();
+      expect(editImage(w).find("img").exists()).toBe(true);
+      expect(note(w).exists()).toBe(false);
+    });
+
+    it("Ersetzen blendet ihn aus, auch nach „Auswahl aufheben“", async () => {
+      const w = await openImported("ai");
+      await chooseImage(w);
+      expect(note(w).exists()).toBe(false);
+      await w
+        .findAll(".edit-image button")
+        .find((b) => b.text() === "Auswahl aufheben")!
+        .trigger("click");
+      await flushPromises();
+      expect(note(w).exists()).toBe(false);
+    });
+
+    it("nach dem Speichern weg, nicht im Rezept", async () => {
+      const sent: Recipe[] = [];
+      store.appendRecipe.mockImplementation(async (r: Recipe) => {
+        sent.push(JSON.parse(JSON.stringify(r)) as Recipe);
+        return { status: "created", detail: { id: "k4" } };
+      });
+      const w = await openImported("og");
+      await save(w);
+      expect(sent).toHaveLength(1);
+      expect(JSON.stringify(sent[0])).not.toContain("jsonld");
+      expect(sent[0].imageurl).toBe(LINK);
+      expect(note(w).exists()).toBe(false);
+    });
+  });
+
   it("Foto ersetzt den Link: Speichern sendet `imageurl` leer (kein Download)", async () => {
     store.setRecipe.mockResolvedValue({ status: "saved" });
     const w = await open("r1", { flagged: false, existing: LINKED });

@@ -22,6 +22,7 @@ export function useRecipeImport({ onOpened }: RecipeImportOptions = {}) {
     result,
     resultFrom,
     rawJson,
+    imageOrigin,
     textInput,
     clearPages,
     resetFeedback,
@@ -38,7 +39,11 @@ export function useRecipeImport({ onOpened }: RecipeImportOptions = {}) {
     // Blobs vor clearPages() übernehmen; nur der Foto-Weg hat eine Vorlage
     const sources = from === "images" ? pages.value.map((p) => p.blob) : [];
     // Erkanntes Rezept ist schon eine Änderung: Verlassen fragt
-    const url = stageNewRecipe(recipe, { sources, changed: true });
+    const url = stageNewRecipe(recipe, {
+      sources,
+      changed: true,
+      imageOrigin: imageOrigin.value,
+    });
     // Rohantwort bleibt für Admins zur Fehlersuche stehen (Dialog wieder öffnen)
     const raw = rawJson.value;
     resetFeedback();

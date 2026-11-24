@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, nextTick } from "vue";
+import { ref, computed, nextTick, watch } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import { onKeyStroke } from "@vueuse/core";
 import SectionList from "@/components/edit/SectionList.vue";
@@ -24,7 +24,11 @@ import { useRecipeStore } from "@/store/recipeStore";
 import { editStatus } from "@/js/editStatus";
 import { findInvalidQuantity } from "@/js/invalidQuantity";
 import { normalizeForEditor } from "@/js/recipeSections";
-import { applyAdoptedImage, showLinkedImageHint } from "@/js/linkedImage";
+import {
+  applyAdoptedImage,
+  imageOriginText,
+  showLinkedImageHint,
+} from "@/js/linkedImage";
 import {
   TITLE_MISSING_TEXT,
   dropEmptyRows,
@@ -261,6 +265,22 @@ const linkedRecipeId = computed(() => {
   return show ? recipe.recipe_uuid : undefined;
 });
 
+// Herkunft des Bilds eines KI-Imports per URL (W.65): Hinweis an der Vorschau,
+// bis gespeichert, entfernt oder ersetzt wird; danach nicht wieder
+const imageOrigin = ref(newMode.initialImageOrigin);
+watch(
+  [isNew, file, delete_image, () => current_recipe.value?.imageurl],
+  ([fresh, chosen, removed, url]) => {
+    const origin = imageOrigin.value;
+    if (origin && (!fresh || chosen || removed || url !== origin.url)) {
+      imageOrigin.value = null;
+    }
+  },
+);
+const imageOriginNote = computed(() =>
+  imageOrigin.value ? imageOriginText(imageOrigin.value) : "",
+);
+
 /**
  * Bild auf dem Server übernommen: Bildfelder im Editor und im gespeicherten
  * Stand angleichen. Sonst gälte der Editor als geändert, und ein späteres
@@ -424,6 +444,7 @@ function close() {
             :picture-src="pictureSrc"
             :recipe-name="current_recipe.recipe_name"
             :linked-recipe-id="linkedRecipeId"
+            :origin-note="imageOriginNote"
             @adopted="onImageAdopted"
           />
           <!-- Vorlage des Foto-Imports zum Abgleich (nur sichtbar, wenn vorhanden) -->
