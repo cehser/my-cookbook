@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
@@ -305,6 +306,33 @@ async def create_recipe(
 # ---------------------------------------------------------------------------
 
 
+def _log_revision(event: str, recipe: Recipe, body: RecipeUpdate, user: AppUser) -> None:
+    """Eine Logzeile je 409 bzw. Wiederholung des bedingten PUT (W.74, Messung O5).
+
+    Nur IDs, Revisionen, Zeitabstand und ``sub[:8]``; keine Inhalte, kein Name, keine E-Mail.
+    ``last_writer`` vergleicht ``updated_by`` mit dem anfragenden Nutzer, ausgegeben wird
+    nur das Ergebnis. Muss vor ``rollback()`` laufen (Attribute verfallen danach).
+    """
+    if recipe.updated_by is None:
+        writer = "unbekannt"
+    elif recipe.updated_by == user.oidc_sub:
+        writer = "eigenes_geraet"
+    else:
+        writer = "anderer_nutzer"
+    age_s = round((datetime.now(UTC) - recipe.updated_at).total_seconds())
+    log.info(
+        "%s recipe=%s base=%s revision=%s server=%s last_writer=%s age_s=%d user=%s",
+        event,
+        recipe.id,
+        body.base_revision,
+        body.revision,
+        recipe.revision,
+        writer,
+        age_s,
+        str(user.oidc_sub)[:8],
+    )
+
+
 @router.put(
     "/recipes/{recipe_id}",
     response_model=RecipeResponse,
@@ -341,10 +369,12 @@ async def update_recipe(
         if recipe.revision == body.revision:
             # Wiederholung (Antwort ging verloren): aktueller Stand, keine zweite Änderung
             response = await recipe_response(recipe, db)
+            _log_revision("revision_replay", recipe, body, user)  # vor rollback() (W.72)
             await db.rollback()
             return response
         if recipe.revision != body.base_revision:
             current = await recipe_response(recipe, db)
+            _log_revision("revision_conflict", recipe, body, user)
             await db.rollback()
             raise HTTPException(
                 status_code=409,

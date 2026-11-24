@@ -6,6 +6,7 @@ Der Download (``fetch_image_bytes``) ist ersetzt wie in ``test_admin_images.py``
 """
 
 import asyncio
+import logging
 import uuid
 from pathlib import Path
 
@@ -198,6 +199,76 @@ async def test_base_without_or_equal_revision_422(
 
     assert r.status_code == 422, r.text
     assert await _detail(db_client, created["id"]) == before
+
+
+def _revision_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.getMessage().startswith(("revision_conflict", "revision_replay"))
+    ]
+
+
+@pytest.mark.parametrize(
+    ("same_user", "writer"), [(True, "eigenes_geraet"), (False, "anderer_nutzer")]
+)
+async def test_conflict_logged_without_content(
+    db_client: httpx.AsyncClient,
+    as_db_user,
+    caplog: pytest.LogCaptureFixture,
+    same_user: bool,
+    writer: str,
+) -> None:
+    # W.74: je 409 genau eine Zeile, ohne Inhalt und ohne vollen `sub`
+    me = await as_db_user("editor")
+    created = await _create(db_client, notes="Geheimnotiz")
+    if not same_user:
+        await as_db_user("editor")
+    other = await _put(db_client, created["id"], recipe_name="Dazwischen")
+    if not same_user:
+        me = await as_db_user("editor")
+    base, change = created["revision"], _new()
+
+    with caplog.at_level(logging.INFO, logger="app.routes.recipes"):
+        r = await _put(
+            db_client, created["id"], recipe_name="Meins", base_revision=base, revision=change
+        )
+
+    assert r.status_code == 409, r.text
+    [line] = _revision_lines(caplog)
+    assert line.startswith(f"revision_conflict recipe={created['id']} ")
+    for field in (
+        f"base={base}",
+        f"revision={change}",
+        f"server={other.json()['revision']}",
+        f"last_writer={writer}",
+        f"user={str(me.oidc_sub)[:8]}",
+    ):
+        assert field in line.split(), field
+    assert any(f.startswith("age_s=") and f[6:].isdigit() for f in line.split())
+    assert str(me.oidc_sub) not in line
+    assert not any(s in line for s in ("Geheimnotiz", "Meins", "Dazwischen", "ci-editor"))
+
+
+async def test_replay_logged_and_unconditional_put_not(
+    db_client: httpx.AsyncClient, as_db_user, caplog: pytest.LogCaptureFixture
+) -> None:
+    me = await as_db_user("editor")
+    created = await _create(db_client)
+    body = {"recipe_name": "Einmal", "base_revision": created["revision"], "revision": _new()}
+
+    with caplog.at_level(logging.INFO, logger="app.routes.recipes"):
+        assert (await _put(db_client, created["id"], **body)).status_code == 200
+        assert _revision_lines(caplog) == [], "erfolgreicher bedingter PUT loggt nicht"
+        assert (await _put(db_client, created["id"], **body)).status_code == 200
+        [line] = _revision_lines(caplog)
+        assert (await _put(db_client, created["id"], recipe_name="Ohne Basis")).status_code == 200
+
+    assert _revision_lines(caplog) == [line], "PUT ohne Basis loggt nicht"
+    assert line.startswith(f"revision_replay recipe={created['id']} ")
+    assert f"server={body['revision']}" in line.split()
+    assert "last_writer=eigenes_geraet" in line.split()
+    assert str(me.oidc_sub) not in line
 
 
 async def test_put_with_base_unknown_recipe_404(db_client: httpx.AsyncClient, as_db_user) -> None:
