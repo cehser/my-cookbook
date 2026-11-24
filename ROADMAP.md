@@ -67,7 +67,7 @@ Nährwerte je Portion aus den Zutaten ermitteln, in Ansicht und PDF, mit dem Por
 
 Erledigt (Archiv): 13.1 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
-- [ ] 13.2 Nährwerte schätzen per KI (Ergebnis samt Annahmen je Zutat gespeichert, neu nur bei geänderten Zutaten, gekennzeichnet als Schätzung, gerundet, je Portion mit Portionsrechner, Ansicht und PDF); Datenbank-Zuordnung nur, falls 13.1 zu große Streuung zeigt · S–M · Opus · Versuch 13.1: Streuung je Portion 0–8 %, Werte plausibel; Zutatenliste der KI in 4 von 5 Rezepten doppelt so hoch wie ihr Portionswert (Ursache offen) → Summe nicht ungeprüft übernehmen
+- [~] 13.2 Nährwerte schätzen per KI (Ergebnis samt Annahmen je Zutat gespeichert, neu nur bei geänderten Zutaten, gekennzeichnet als Schätzung, gerundet, je Portion mit Portionsrechner, Ansicht und PDF); Datenbank-Zuordnung nur, falls 13.1 zu große Streuung zeigt · M · Opus · Knopf im ⋮-Menü, Zeile unter der Infozeile aufklappbar (PO 2026-11-24) · nach W.67 · Versuch 13.1: Streuung je Portion 0–8 %, Werte plausibel; Zutatenliste der KI in 4 von 5 Rezepten doppelt so hoch wie ihr Portionswert (Ursache offen) → Summe nicht ungeprüft übernehmen · 2026-11-24 · [Auftrag](docs/tasks/13.2-naehrwerte-schaetzen.md)
 
 ## Später
 - [ ] S.1 Rezept-Tracking serverseitig: „Zuletzt geöffnet“ je User, „Beliebt“ über alle → [IDEAS.md](docs/IDEAS.md#1-rezept-tracking-beliebt--zuletzt-geöffnet)
