@@ -41,6 +41,7 @@ import {
   type TransferReport,
 } from "@/store/pendingCreates";
 import { heldDeletions } from "@/store/pendingDeletes";
+import { scheduleIdbCleanup } from "@/store/idbCleanup";
 import { forgetRecipeImages } from "@/js/draftImages";
 import {
   uploadQueuedImages,
@@ -288,6 +289,15 @@ export const useRecipeStore = defineStore("recipe", {
           ? "cache"
           : "none";
       if (useApi && sources[1] === "api") await this.transferPending();
+      // Verwaiste Fotos und Upload-Vormerkungen (W.53): erst jetzt, mit
+      // bekanntem `sub` und nach der Übertragung; im Leerlauf, ohne Warten
+      if (this.userSub) {
+        void scheduleIdbCleanup({
+          sub: this.userSub,
+          listFromApi: sources[1] === "api",
+          recipeIds: () => this.recipes.map((r) => r.recipe_uuid),
+        });
+      }
     },
 
     /** Zeigt vorhandene Cache-Daten als vorläufigen Stand. */

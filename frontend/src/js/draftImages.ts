@@ -40,6 +40,8 @@ interface StoredBlob {
 interface StoredEntry {
   sub: string;
   uuid: string;
+  /** Zeitpunkt des Schreibens (ms, nur Entwurfsfotos, seit W.53) */
+  savedAt?: number;
   photo?: StoredBlob | null;
   sources?: StoredBlob[];
 }
@@ -161,7 +163,9 @@ export async function writeDraftImages(
   }
   const bytes = imagesSize(images);
   if (bytes > MAX_DRAFT_IMAGE_BYTES) throw new DraftImagesTooLargeError(bytes);
-  await set(draftKey(sub, uuid), await toEntry(sub, uuid, images));
+  const entry = await toEntry(sub, uuid, images);
+  entry.savedAt = Date.now();
+  await set(draftKey(sub, uuid), entry);
 }
 
 /** Fotos des Entwurfs löschen (Verwerfen, nach dem Speichern). */
@@ -248,4 +252,37 @@ export async function forgetRecipeImages(
     remove(draftKey(sub, uuid)),
     remove(uploadKey(sub, uuid)),
   ]);
+}
+
+// --- Aufräumen (W.53) ---
+
+/** Eintrag ohne Bilddaten: Rezept-ID und, bei Entwurfsfotos, Schreibzeitpunkt. */
+export interface StoredImagesInfo {
+  uuid: string;
+  savedAt?: number;
+}
+
+/**
+ * Entwurfsfotos bzw. Upload-Vormerkungen eines Nutzers, ohne die Bilder zu
+ * dekodieren. Wirft bei Fehlern der IndexedDB (der Aufrufer räumt dann
+ * nichts auf).
+ */
+export async function listStoredImages(
+  kind: "draft" | "upload",
+  sub: string,
+): Promise<StoredImagesInfo[]> {
+  const prefix = kind === "draft" ? DRAFT_PREFIX : UPLOAD_PREFIX;
+  const result: StoredImagesInfo[] = [];
+  for (const key of await keys()) {
+    if (typeof key !== "string" || !key.startsWith(prefix)) continue;
+    const entry = (await get(key)) as StoredEntry | undefined;
+    if (!entry || !sameUser(entry.sub, sub)) continue;
+    result.push({ uuid: entry.uuid, savedAt: entry.savedAt });
+  }
+  return result;
+}
+
+/** Upload-Vormerkung eines Rezepts verwerfen (Fehler nur protokolliert). */
+export function deleteQueuedUpload(sub: string, uuid: string): Promise<void> {
+  return remove(uploadKey(sub, uuid));
 }

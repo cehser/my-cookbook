@@ -38,6 +38,9 @@ vi.mock("@/api/favorites", () => ({
 vi.mock("@/api/images", () => ({
   imageApi: { list: vi.fn(), upload: vi.fn(), delete: vi.fn() },
 }));
+vi.mock("@/store/idbCleanup", () => ({
+  scheduleIdbCleanup: vi.fn(() => null),
+}));
 vi.mock("@/auth/session", () => ({
   ensureAuth: vi.fn(),
   isAuthenticated: vi.fn(),
@@ -73,6 +76,7 @@ import {
 } from "@/auth/session";
 import type { PendingCreate } from "@/js/offlineCache";
 import { useRecipeStore } from "@/store/recipeStore";
+import { scheduleIdbCleanup } from "@/store/idbCleanup";
 import { appendFailedMessage } from "@/js/appendFeedback";
 import type { Settings } from "@/types/settings";
 import type { Recipe } from "@/types/recipe";
@@ -1328,6 +1332,18 @@ describe("recipeStore.loadAll: dataSource", () => {
     expect(store.dataSource).toBe("cache");
     expect(store.recipeListSource).toBe("cache");
     expect(ids(store)).toEqual(["lokal-1"]);
+    // Aufräumen (W.53) nach dem Laden mit bekanntem sub, ohne Upload-Teil
+    expect(scheduleIdbCleanup).toHaveBeenCalledTimes(1);
+    const ctx = vi.mocked(scheduleIdbCleanup).mock.calls[0][0];
+    expect(ctx).toMatchObject({ sub: "user-a", listFromApi: false });
+    expect([...ctx.recipeIds()]).toEqual(["lokal-1"]);
+  });
+
+  it("Login folgt: kein Aufräumen (sub und Daten nicht verbindlich)", async () => {
+    vi.mocked(ensureAuth).mockResolvedValue("rejected");
+    vi.mocked(loginFollows).mockReturnValueOnce(true);
+    await useRecipeStore().loadAll();
+    expect(scheduleIdbCleanup).not.toHaveBeenCalled();
   });
 });
 
