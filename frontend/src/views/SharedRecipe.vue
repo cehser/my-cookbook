@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, onMounted } from "vue";
 import RecipeDisplay from "@/components/recipe/display/RecipeDisplay.vue";
+import RecipePdfSheet from "@/components/recipe/ui/RecipePdfSheet.vue";
 import type { Recipe } from "@/types/recipe";
 import { formatDate } from "@/js/formatDate";
 import { normalizeRecipeTimes } from "@/js/recipeTime";
@@ -15,12 +16,21 @@ const sharedBy = ref("");
 const sharedAt = ref("");
 const imageSrc = ref<string | null>(null);
 
+// PDF (U.23): dasselbe Sheet wie die Rezeptansicht, ohne Store und Sitzung.
+// Portionen aus der Ansicht (`usePortions` in `RecipeDisplay`), das Bild
+// über die öffentliche Bild-URL (gleiche Origin, ohne Anmeldung).
+const showPdf = ref(false);
+const display = ref<InstanceType<typeof RecipeDisplay> | null>(null);
+const pdfScaling = computed(
+  () => display.value?.scaling ?? { portions: null, unit: null, factor: 1 },
+);
+
 // Geteilte Rezepte: Bildschirm immer an, ohne Schalter (U.16, C1).
 // Ohne API passiert nichts, ohne Hinweis (kein Menü).
-const keepAwake = computed(
+const loaded = computed(
   () => !loading.value && !error.value && current_recipe.value !== null,
 );
-useWakeLock(keepAwake);
+useWakeLock(loaded);
 
 onMounted(async () => {
   try {
@@ -82,9 +92,24 @@ onMounted(async () => {
     <nav class="shared-navbar sticky-top">
       <div class="container-fluid">
         <span class="navbar-brand">Kochbuch</span>
-        <span class="badge info-badge"
-          ><i class="bi bi-share"></i> Geteiltes Rezept</span
-        >
+        <div class="shared-navbar-end">
+          <span class="badge info-badge"
+            ><i class="bi bi-share"></i> Geteiltes Rezept</span
+          >
+          <!-- Kopfzeile statt Fußzeile: ohne Scrollen erreichbar, an der
+               Stelle des ⋮ der Rezeptansicht -->
+          <button
+            v-if="loaded"
+            type="button"
+            class="shared-pdf-btn"
+            aria-label="Als PDF teilen"
+            title="Als PDF teilen"
+            @click="showPdf = true"
+          >
+            <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>
+            <span>PDF</span>
+          </button>
+        </div>
       </div>
     </nav>
 
@@ -106,7 +131,18 @@ onMounted(async () => {
     </div>
 
     <template v-else-if="current_recipe">
-      <RecipeDisplay :recipe="current_recipe" :image-src="imageSrc || ''" />
+      <RecipeDisplay
+        ref="display"
+        :recipe="current_recipe"
+        :image-src="imageSrc || ''"
+      />
+      <RecipePdfSheet
+        :show="showPdf"
+        :recipe="current_recipe"
+        :scaling="pdfScaling"
+        :image-src="imageSrc || ''"
+        @close="showPdf = false"
+      />
     </template>
 
     <!-- Footer -->
@@ -133,6 +169,33 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+.shared-navbar-end {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.shared-pdf-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: var(--action-btn-size);
+  min-height: var(--action-btn-size);
+  padding: 0 var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-chrome-text);
+  font-size: var(--font-size-md);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+
+.shared-pdf-btn:hover {
+  background: var(--color-chrome-hover);
 }
 
 .shared-navbar .navbar-brand {

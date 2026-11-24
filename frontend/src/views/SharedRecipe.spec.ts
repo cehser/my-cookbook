@@ -1,6 +1,33 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import {
+  DOMWrapper,
+  flushPromises,
+  mount,
+  type VueWrapper,
+} from "@vue/test-utils";
+
+// PDF (U.23): Renderer, Download, Toast und Verkleinern ersetzt; Sheet und
+// `useRecipePdf` echt. Keine Pinia, keine Sitzung: Griffe die Seite darauf
+// zu, scheiterte der Mount („getActivePinia“) bzw. riefe sie mehr als die
+// beiden erwarteten URLs ab.
+const { renderPdf, saveBlob, toast, shrinkImage } = vi.hoisted(() => ({
+  renderPdf: vi.fn<(definition: object) => Promise<Blob>>(
+    async () => new Blob(["%PDF-1.7"], { type: "application/pdf" }),
+  ),
+  saveBlob: vi.fn(),
+  toast: vi.fn(),
+  shrinkImage: vi.fn(
+    async () => new Blob([new Uint8Array([255, 216])], { type: "image/jpeg" }),
+  ),
+}));
+
+vi.mock("@/js/pdfRenderer", () => ({ renderPdf }));
+vi.mock("@/js/download", () => ({ saveBlob }));
+vi.mock("@/composables/useToast", () => ({ useToast: () => ({ toast }) }));
+vi.mock("@/js/imageResize", () => ({ shrinkImage }));
+
 import SharedRecipe from "./SharedRecipe.vue";
+import { PDF_NO_IMAGE_TEXT } from "@/composables/useRecipePdf";
 
 /** Nachgebauter WakeLockSentinel (Muster aus `useWakeLock.spec.ts`). */
 class FakeSentinel extends EventTarget {
@@ -39,6 +66,7 @@ async function mountShared() {
   const wrapper = mount(SharedRecipe, {
     props: { token: "abc" },
     global: { stubs: { RecipeDisplay: true } },
+    attachTo: document.body,
   });
   hosts.push(wrapper);
   await flushPromises();
@@ -138,5 +166,135 @@ describe("SharedRecipe: Seitenstruktur (X-09)", () => {
     respond(200, sharedBody);
     const loaded = await mountShared();
     expect(loaded.findAll("h1")).toHaveLength(0);
+  });
+});
+
+describe("SharedRecipe: Als PDF teilen (U.23)", () => {
+  const body = () => new DOMWrapper(document.body);
+  const btn = (text: string) =>
+    body()
+      .findAll("button")
+      .find((b) => b.text().includes(text));
+  const pdfBtn = (w: VueWrapper) =>
+    w.find('button[aria-label="Als PDF teilen"]');
+
+  /** Antworten je URL: geteiltes Rezept und Bild; alles andere ist ein Fehler */
+  function routes(image: () => Promise<Response>) {
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
+      if (url === "/api/v1/shared/abc") {
+        return new Response(
+          JSON.stringify({ ...sharedBody, first_image_id: "img-1" }),
+          { status: 200 },
+        );
+      }
+      if (url === "/api/v1/images/img-1") return image();
+      throw new Error(`unerwarteter Abruf: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  const jpeg = async () =>
+    new Response(new Blob([new Uint8Array([255, 216, 255])]), {
+      status: 200,
+      headers: { "Content-Type": "image/jpeg" },
+    });
+
+  function stubShare() {
+    Object.defineProperty(navigator, "share", {
+      value: vi.fn(async () => {}),
+      configurable: true,
+    });
+    Object.defineProperty(navigator, "canShare", {
+      value: vi.fn(() => true),
+      configurable: true,
+    });
+  }
+
+  const definitionText = () =>
+    JSON.stringify(
+      (renderPdf.mock.calls[0]![0] as { content: unknown }).content,
+    );
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  afterEach(() => {
+    delete (navigator as { share?: unknown }).share;
+    delete (navigator as { canShare?: unknown }).canShare;
+  });
+
+  it("Knopf erst mit geladenem Rezept, nicht bei Fehler", async () => {
+    respond(404);
+    const failed = await mountShared();
+    expect(pdfBtn(failed).exists()).toBe(false);
+
+    routes(jpeg);
+    const loaded = await mountShared();
+    expect(pdfBtn(loaded).exists()).toBe(true);
+    expect(pdfBtn(loaded).text()).toContain("PDF");
+  });
+
+  /** PDF-Knopf tippen und warten, bis das Sheet fertig ist (Nachladen) */
+  async function createPdf(w: VueWrapper, done: () => void) {
+    await pdfBtn(w).trigger("click");
+    await vi.waitFor(done);
+    await flushPromises();
+  }
+
+  const sheetOpen = (w: VueWrapper) =>
+    w.findComponent({ name: "RecipePdfSheet" }).props("show") as boolean;
+
+  it("erzeugt ohne Store und Sitzung, mit öffentlichem Bild, und lädt herunter", async () => {
+    const fetchMock = routes(jpeg);
+    const w = await mountShared();
+    await createPdf(w, () => expect(saveBlob).toHaveBeenCalled());
+
+    // nur Rezept und Bild, ohne Anmeldung (kein Authorization-Header)
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
+      "/api/v1/shared/abc",
+      "/api/v1/images/img-1",
+    ]);
+    const imageInit = fetchMock.mock.calls[1]![1];
+    expect(new Headers(imageInit?.headers).has("Authorization")).toBe(false);
+    expect(shrinkImage).toHaveBeenCalledTimes(1);
+    expect(renderPdf).toHaveBeenCalledTimes(1);
+    expect(definitionText()).toContain("Linsensuppe");
+    expect(definitionText()).toContain('"image":"data:image/jpeg;base64,');
+    expect(saveBlob).toHaveBeenCalledWith(expect.any(File), "linsensuppe.pdf");
+    expect(toast).toHaveBeenCalledWith("PDF heruntergeladen.", "success");
+    expect(sheetOpen(w)).toBe(false);
+  });
+
+  it("Bild nicht ladbar: PDF ohne Bild mit Hinweis", async () => {
+    routes(async () => new Response("", { status: 404 }));
+    const w = await mountShared();
+    await createPdf(w, () => expect(saveBlob).toHaveBeenCalled());
+
+    expect(renderPdf).toHaveBeenCalledTimes(1);
+    expect(definitionText()).not.toContain('"image"');
+    expect(saveBlob).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledWith(
+      `PDF heruntergeladen. ${PDF_NO_IMAGE_TEXT}`,
+      "warning",
+    );
+  });
+
+  it("mit Teilen-Unterstützung: „Teilen“ als eigener Tipp", async () => {
+    stubShare();
+    routes(jpeg);
+    const w = await mountShared();
+    await createPdf(w, () => expect(btn("Teilen")).toBeDefined());
+
+    expect(saveBlob).not.toHaveBeenCalled();
+    expect(navigator.share).not.toHaveBeenCalled();
+    await btn("Teilen")!.trigger("click");
+    await flushPromises();
+    expect(navigator.share).toHaveBeenCalledWith({
+      files: [expect.any(File)],
+      title: "Linsensuppe",
+    });
+    expect(sheetOpen(w)).toBe(false);
   });
 });

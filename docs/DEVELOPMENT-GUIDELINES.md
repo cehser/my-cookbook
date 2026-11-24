@@ -234,6 +234,8 @@ Sheets und Dialoge nur über `components/common/AppSheet.vue`, Menüs über `App
   | Hinweis (`warning-text` / `warning-bg`) | 7,28 | 8,22 |
   | Text auf neutralem Knopf | 11,89 | 9,46 |
   | Rand Umrissknopf (Grau) / erhöhte Fläche | 6,18 | 5,58 |
+  | Rand Eingabefeld (`border-strong`) / Fläche, erhöhte Fläche, `surface-dim`, `primary-subtle` (U.24) | 3,68 / 4,04 / 3,26 / 3,46 | 4,19 / 3,67 / 3,67 / 3,14 |
+  | Fehlerrand (Bootstrap `form-invalid`, #dc3545 / #ea868f) / Fläche, erhöhte Fläche | 4,02 / 4,42 | 6,78 / 5,94 |
   | Platzhalter-Symbol / Platzhalter-Fläche | 5,00 | 5,58 |
   | Stern und ⋮ auf Karte ohne Bild (Text / Platzhalter) | 11,89 | 12,12 |
   | Hinweis-Schrift (`text-warning`, „Läuft ab“) / erhöhte Fläche | 7,80 | 9,32 |
@@ -242,6 +244,8 @@ Sheets und Dialoge nur über `components/common/AppSheet.vue`, Menüs über `App
   | Favorit hell (`favorite-bright`) / Chrome | 7,41 | 11,35 |
   | Fokusring (Primär, Alpha 0,8) / Fläche, erhöhte Fläche | 3,45 / 3,68 | 4,62 / 4,17 |
   | deaktiviert (Grau mit Deckkraft 0,65) / erhöhte Fläche | 2,88 | 3,23 |
+
+  Eingabefelder (`.form-control`, `.form-select`, `.form-check-input`) bekommen ihren Rand zentral aus `--color-border-strong` (`bootstrap-theme.css`, über `--bs-border-color` am Feld); Komponenten setzen keine eigene Randfarbe für Felder, nur ggf. die Breite. `--color-border` bleibt für Trennlinien und Karten (Schmuck, nicht 1.4.11). Fokus: Rand in Primär plus Ring (Zeile „Fokusring“), Fehler: roter Rand mit Symbol und Text; beide unterscheiden sich vom grauen Ruhezustand durch Farbton und Ring bzw. Symbol, nicht durch Helligkeit (Grau zu Primär 1,40 / 1,54, zu Rot 1,09 / 1,62).
 
   Deaktivierte Elemente sind von 1.4.3 ausgenommen; sie sollen sich sichtbar von aktiven unterscheiden (blasser Rand, graue Schrift), nicht 4,5:1 erreichen. Neue Token-Paare nachrechnen und hier eintragen.
 

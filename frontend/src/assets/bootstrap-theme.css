@@ -191,7 +191,18 @@ html[data-bs-theme="dark"] {
   --bs-nav-pills-link-active-bg: var(--color-primary);
 }
 
-/* --- Formulare: Fokus und Auswahl -------- */
+/* --- Formulare: Ränder, Fokus und Auswahl -------- */
+/* Ruhezustand ≥ 3:1 gegen die Fläche (WCAG 1.4.11, U.24). Nur lokal
+   über --bs-border-color: Fokus (unten) und Fehler (.is-invalid,
+   --bs-form-invalid-border-color) setzen border-color mit höherer
+   Spezifität und bleiben unverändert. Komponenten setzen keine eigene
+   Randfarbe für Felder. */
+.form-control,
+.form-select,
+.form-check-input {
+  --bs-border-color: var(--color-border-strong);
+}
+
 .form-control:focus,
 .form-select:focus,
 .form-check-input:focus,
