@@ -1,6 +1,6 @@
 # Bericht W.66: KI-Import bei geschlossenem Dialog als Entwurf mit Toast
 
-> Branch `W.66-ki-import-entwurf` · Basis `c3e05c4` (`main@b796d6a` + `docs(roadmap)`) · Stand siehe letzter Commit · 2026-11-24 · Dauer: 14:33 – 14:56 (23 min, davon Warten an Checkpoints 0 min) · Status: fertig
+> Branch `W.66-ki-import-entwurf` · Basis `c3e05c4` (`main@b796d6a` + `docs(roadmap)`) · Stand siehe letzter Commit · 2026-11-24 · Dauer: 14:33 – 14:56 (23 min) + Nacharbeit 1 15:00 – 15:06 (6 min), davon Warten an Checkpoints 0 min · Status: fertig
 
 ## Ergebnis
 Endet die Erkennung, während der KI-Import-Dialog zu ist oder die Startseite verlassen wurde, liegt das Rezept sofort als neuer Entwurf unter „Entwürfe“. Beim Foto-Weg liegen die Seiten als Vorlage daneben. Ein Toast meldet „Rezept erkannt: <Titel>“ mit „Öffnen“ (Editor im Modus „neu“, Verlassen fragt), ein Fehler kommt als Toast mit „Erneut versuchen“, ein Abbruch meldet nichts. Das Ergebnis übersteht Neuladen. Bei offenem Dialog bleibt alles wie bisher: direkt in den Editor. Geht kein Entwurf (kein `sub`, Speicher voll), bleibt das Ergebnis im Dialog. Der Toast lautet dann „Rezept erkannt, im KI-Import öffnen.“, und „Öffnen“ führt zum Dialog.
@@ -67,7 +67,25 @@ Abdeckung der Testliste des Auftrags:
 - keine
 
 ## Nacharbeit
-- keine
+Runde 1 (15:00 – 15:06, 6 min):
+1. **`dialogOpen` nach gescheiterter Navigation** → `1e0371d`.
+   - „Öffnen“ im Fallback-Toast setzt `dialogOpen` nur, wenn `router.push("/")` nicht mit `aborted`/`cancelled` endet (`isNavigationFailure`).
+   - `duplicated`, also schon auf Home, öffnet weiterhin. Ein pauschales `isNavigationFailure(failure)` hätte genau diesen Fall gebrochen.
+   - Tests mit echtem Router hinter dem `push`-Mock: Leave-Guard lehnt ab → Dialog bleibt zu, die nächste Erkennung wird Entwurf mit Toast; aus dem Editor auf Home → offen; schon auf Home → offen.
+2. **Rollback verschluckt den Toast** → `1e0371d`.
+   - Befund nur teilweise zutreffend: `deleteDraftImages` lief schon über `remove()` in `js/draftImages.ts`, das IDB-Fehler fängt; ein Wurf dort war also nicht möglich.
+   - Trotzdem abgesichert: im Rollback per `.catch` und im Watcher von `ImportNotice` um `saveAsDraft`. Ein unerwarteter Fehler führt jetzt zum Toast „im KI-Import öffnen“.
+   - Tests: Speicher voll mit zusätzlich scheiterndem IDB-`del` sowie `saveAsDraft` wirft (Store-Zugriff wirft) → in beiden Fällen Toast, Ergebnis bleibt.
+3. **Fehler-Toast 15 s** statt 5 s (`durationMs`) → `1e0371d`, Test prüft die Dauer.
+4. **Konzept:** `docs/plans/konzept-editor.md` (A-02-Zeile) um W.66 ergänzt → `078d49a`. In `ai-import.md` stehen die Punkte 1–3.
+5. **W.65:** noch nicht auf `main` (nur `docs(roadmap)`-Einträge), nichts getan.
+6. **Optional, Duplikat:** `pendingResult` in `useImportPages` liefert Rezept und Seiten, genutzt von `handOff` und `saveAsDraft` → `3c4747e`.
+
+Verifikation nach Runde 1:
+- `npm run lint:check` → grün (14 s), `npm run typecheck` → grün (9 s), `npm run build` → grün (6 s)
+- `npm test` → 89 Dateien, 1189 Tests grün (+5), 16,7 s, Seed 1795529082289
+- Langsamste: `useToast … blendet sie nach 5 s aus` 0,42 s, `Edit: Zeilen … Rückgängig-Toast schließt` 0,41 s, `EditLeave … zweite Navigation bei offenem Sheet` 0,39 s
+- `main` enthält inzwischen W.63 (`8f4f3d1`). Hereingeholt habe ich es nicht (nicht beauftragt). `git merge-tree --write-tree HEAD main` läuft ohne Konflikt, auch in `run.ts`, `types.ts`, `screenshots.md`, `frontend.md` und `konzept-editor.md`.
 
 ## Abweichungen vom Auftrag
 - **Screenshot-Harness erweitert:** neuer Schritt `{ press: "Escape" }` in `run.ts` und `types.ts`.
