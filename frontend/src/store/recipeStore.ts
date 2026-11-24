@@ -670,25 +670,27 @@ export const useRecipeStore = defineStore("recipe", {
     /**
      * Verlinktes Bild übernehmen (`POST /recipes/{id}/image-from-url`). Nach
      * Erfolg tragen Liste und Detail-Cache das neue Foto (`first_image_id`,
-     * neue ID, nichts überschrieben) und kein `imageurl` mehr. Hat das Rezept
-     * schon ein Foto (409, U.25, etwa aus einem anderen Tab), gilt das als
-     * Erfolg ohne neues Foto: Das Rezept wird neu geladen, damit das Foto
-     * erscheint (`hadPhoto`). Andere Fehler werden geworfen (`ApiError` mit
-     * Klartext, `OfflineError`, Timeout); dann bleibt alles unverändert.
-     * Liefert das Rezept laut Server.
+     * neue ID, nichts überschrieben) und kein `imageurl` mehr. 409 (U.25:
+     * Rezept hat schon ein Foto oder der Link wurde inzwischen geändert, etwa
+     * aus einem anderen Tab) gilt als Erfolg ohne neues Foto (`conflict`): Das
+     * Rezept wird neu geladen, damit der Stand des Servers erscheint;
+     * scheitert das Neuladen, bleibt es still bei `recipe: null`. Andere
+     * Fehler werden geworfen (`ApiError` mit Klartext, `OfflineError`,
+     * Timeout); dann bleibt alles unverändert.
      */
     async adoptLinkedImage(
       uuid: string,
-    ): Promise<{ recipe: Recipe; hadPhoto: boolean }> {
-      let recipe: Recipe;
-      let hadPhoto = false;
+    ): Promise<{ recipe: Recipe | null; conflict: ApiError | null }> {
+      let recipe: Recipe | null;
+      let conflict: ApiError | null = null;
       try {
         recipe = detailToRecipe(await recipeApi.adoptImage(uuid));
         void writeRecipeDetail(recipe);
       } catch (e) {
         if (!(e instanceof ApiError && e.status === 409)) throw e;
-        recipe = await this.loadRecipeDetailFromApi(uuid);
-        hadPhoto = true;
+        conflict = e;
+        recipe = await this.loadRecipeDetailFromApi(uuid).catch(() => null);
+        if (!recipe) return { recipe, conflict };
       }
       // Listenzeile bleibt Listenzeile: nur Bildfelder und Zeitstempel
       this.applySaved(
@@ -701,7 +703,7 @@ export const useRecipeStore = defineStore("recipe", {
         }),
         { status: "saved" },
       );
-      return { recipe, hadPhoto };
+      return { recipe, conflict };
     },
 
     /** Gespeicherte Änderung in die Liste übernehmen (nicht gelöschte). */
