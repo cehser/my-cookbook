@@ -64,6 +64,9 @@ async def estimate_recipe_nutrition(
     portions = portions_of(data)
     title = recipe.recipe_name
     model = (await get_site_settings(db))["ai_model_text"]
+    # Vor dem Rollback übernehmen: Er lässt alle ORM-Objekte der Session verfallen, auch
+    # `user`; ein späterer Attributzugriff lüde synchron nach (MissingGreenlet, W.72)
+    user_sub = user.oidc_sub
     # Keine offene Transaktion während des KI-Aufrufs (bis 120 s)
     await db.rollback()
 
@@ -85,7 +88,7 @@ async def estimate_recipe_nutrition(
         logger.info("Nährwerte von Rezept %s verworfen: inzwischen geändert", recipe_id)
         raise HTTPException(status.HTTP_409_CONFLICT, CHANGED_DETAIL)
     recipe.data = {**current, "nutrition": nutrition.model_dump()}
-    recipe.updated_by = user.oidc_sub
+    recipe.updated_by = user_sub
     recipe.updated_at = func.now()
     await db.commit()
     await db.refresh(recipe)
