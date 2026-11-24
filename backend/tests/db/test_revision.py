@@ -6,30 +6,23 @@ Der Download (``fetch_image_bytes``) ist ersetzt wie in ``test_admin_images.py``
 """
 
 import asyncio
-import io
 import uuid
 from pathlib import Path
 
 import httpx
 import pytest
-from PIL import Image
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.models.recipe import Recipe
 from app.services import image_download
 from app.services import images as image_service
+from tests.db.helpers import png, waiting_on_locks
 from tests.db.test_import import _doc, _import, _zip
 
 pytestmark = pytest.mark.anyio
 
 CONTENT = {"ingredients": [{"name": "Mehl"}], "steps": [{"step": "Rühren"}]}
-
-
-def _png() -> bytes:
-    buf = io.BytesIO()
-    Image.new("RGB", (40, 30), (200, 80, 40)).save(buf, "PNG")
-    return buf.getvalue()
 
 
 async def _no_download(*_args, **_kwargs):
@@ -48,7 +41,7 @@ def _serve_png(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
     async def _fetch(url: str) -> bytes:
         urls.append(url)
-        return _png()
+        return png()
 
     monkeypatch.setattr(image_download, "fetch_image_bytes", _fetch)
     return urls
@@ -283,17 +276,6 @@ async def test_put_with_base_without_content_change_sets_revision(
     assert again.status_code == 200 and again.json() == r.json()
 
 
-async def _waiting_on_locks(engine: AsyncEngine) -> int:
-    async with engine.connect() as conn:
-        result = await conn.execute(
-            text(
-                "SELECT count(*) FROM pg_stat_activity "
-                "WHERE datname = current_database() AND wait_event_type = 'Lock'"
-            )
-        )
-        return result.scalar_one()
-
-
 async def test_concurrent_puts_with_same_base(
     db_client: httpx.AsyncClient, as_db_user, db_engine: AsyncEngine
 ) -> None:
@@ -323,7 +305,7 @@ async def test_concurrent_puts_with_same_base(
         )
         try:
             async with asyncio.timeout(10):
-                while await _waiting_on_locks(db_engine) < 2:
+                while await waiting_on_locks(db_engine) < 2:
                     await asyncio.sleep(0.05)
         finally:
             await tx.rollback()
@@ -352,7 +334,7 @@ async def test_lock_during_download_lets_favorites_through(
     async def _slow_fetch(_url: str) -> bytes:
         downloading.set()
         await release.wait()
-        return _png()
+        return png()
 
     monkeypatch.setattr(image_download, "fetch_image_bytes", _slow_fetch)
     put = asyncio.create_task(
@@ -460,7 +442,7 @@ async def test_photo_upload_keeps_revision(
 
     r = await db_client.post(
         f"/api/v1/recipes/{created['id']}/images",
-        files={"file": ("bild.png", _png(), "image/png")},
+        files={"file": ("bild.png", png(), "image/png")},
         data={"kind": "photo"},
     )
 
