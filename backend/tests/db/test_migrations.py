@@ -164,6 +164,48 @@ def test_008_times_as_minutes_up_down_up() -> None:
     command.upgrade(cfg, "head")
 
 
+def test_009_recipe_revision_up_down_up() -> None:
+    cfg = alembic_config()
+    reset_schema()
+    command.upgrade(cfg, "008_times_as_minutes")
+    ids = [uuid.uuid4() for _ in range(3)]
+    _execute(
+        *(
+            f"INSERT INTO recipes (id, recipe_name, data) VALUES ('{rid}', 'Alt', '{{}}')"
+            for rid in ids
+        )
+    )
+
+    command.upgrade(cfg, "009_recipe_revision")
+    revisions = dict(_execute("SELECT id, revision FROM recipes"))
+    # Bestand ohne Backfill: der Default gibt jeder Zeile eine eigene Revision
+    assert revisions.keys() == set(ids)
+    assert len(set(revisions.values())) == len(ids)
+
+    command.downgrade(cfg, "008_times_as_minutes")
+    assert "revision" not in _columns("recipes")
+    assert {r[0] for r in _execute("SELECT id FROM recipes")} == set(ids)
+
+    command.upgrade(cfg, "009_recipe_revision")
+    assert _execute("SELECT count(*) FROM recipes WHERE revision IS NULL") == [(0,)]
+
+    reset_schema()
+    command.upgrade(cfg, "head")
+
+
+def _columns(table: str) -> set[str]:
+    async def _run() -> set[str]:
+        engine = create_async_engine(settings.database_url, poolclass=NullPool)
+        async with engine.connect() as conn:
+            names = await conn.run_sync(
+                lambda c: {col["name"] for col in inspect(c).get_columns(table)}
+            )
+        await engine.dispose()
+        return names
+
+    return asyncio.run(_run())
+
+
 def _check_constraints(table: str) -> set[str]:
     async def _run() -> set[str]:
         engine = create_async_engine(settings.database_url, poolclass=NullPool)
