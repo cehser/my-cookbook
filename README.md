@@ -105,6 +105,16 @@ docker compose pull && docker compose up -d
 
 Die Variable gilt nur in dieser Shell; ein späteres `up` ohne sie kehrt zu `main` zurück. Dauerhaft: `IMAGE_TAG=abc1234` in die `.env` schreiben, zurück zu `main` durch Entfernen der Zeile und erneutes `pull`/`up`. Ein Rollback über eine Migration hinweg setzt die Datenbank nicht zurück; das ältere Backend findet die neuere Revision nicht und startet nicht. Dann das Backup von vor dem Update einspielen.
 
+Ausnahme **Migration 009** (Revision je Rezept, entfernt beim Downgrade nur die Spalte, kein Datenverlust): Rückweg ohne Backup, **vor** dem Wechsel des Images im laufenden neuen Backend:
+
+```bash
+docker compose exec backend alembic downgrade 008_times_as_minutes
+export IMAGE_TAG=abc1234   # Stand vor 009
+docker compose pull && docker compose up -d
+```
+
+Ohne `uv run`, Arbeitsverzeichnis ist `/app` (geprüft 2026-11-24, ebenso Start des alten Backends danach). Zwischen Downgrade und Imagewechsel scheitern Rezeptabrufe des neuen Backends (es fragt die fehlende Spalte ab), also beides direkt nacheinander; ein Neustart des neuen Backends spielt 009 wieder ein. Vor dem Deploy von 009 trotzdem ein Backup ziehen (`./scripts/backup.sh`).
+
 **Lokal bauen** (statt ziehen, z. B. für einen ungemergten Stand):
 
 ```bash
