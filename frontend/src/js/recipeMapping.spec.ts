@@ -144,9 +144,29 @@ describe("detailToRecipe", () => {
     expect(r.sections).toEqual([]);
   });
 
-  it("data überschreibt die Standardwerte, auch tags", () => {
-    const r = detailToRecipe({ ...detail, data: { tags: ["aus-data"] } });
-    expect(r.tags).toEqual(["aus-data"]);
+  it("data überschreibt die Standardwerte der Listen", () => {
+    const r = detailToRecipe({
+      ...detail,
+      data: { sections: [{ section: "Teig" }] },
+    });
+    expect(r.sections).toEqual([{ section: "Teig" }]);
+  });
+
+  it("Felder der API gewinnen gegen Altfelder in data (W.75)", () => {
+    const r = detailToRecipe({
+      ...detail,
+      data: {
+        ...detail.data,
+        lastUpdated: "2020-01-01T00:00:00Z",
+        recipe_name: "Alter Name",
+        recipe_uuid: "alt-id",
+        tags: ["aus-data"],
+      },
+    });
+    expect(r.lastUpdated).toBe("2026-02-01T00:00:00Z");
+    expect(r.recipe_name).toBe("Pfannkuchen");
+    expect(r.recipe_uuid).toBe("r1");
+    expect(r.tags).toEqual(["süß"]);
   });
 
   it("verträgt data = null", () => {
