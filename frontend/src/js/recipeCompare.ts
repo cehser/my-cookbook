@@ -6,7 +6,7 @@
  * Verglichen wird die Nutzlast (`recipeToPayload`: Titel, `data`, Tags) nach
  * derselben Normalisierung wie beim Laden in den Editor (Zeiten, Abschnitte).
  * Leere Werte (`null`, `""`, `[]`, `{}`, fehlend) gelten als gleich, ebenso
- * die Reihenfolge der Schlüssel. `nutrition` zählt nicht: Der PUT übernimmt
+ * die Reihenfolge der Schlüssel und der Tags (Menge). `nutrition` zählt nicht: Der PUT übernimmt
  * sie nie aus dem Body (13.2), sie steht allein beim Server. Bis 12.7 genügt
  * diese grobe Gleichheit, eine Abweichung führt zur Rückfrage.
  */
@@ -41,7 +41,9 @@ function comparable(recipe: Recipe): unknown {
   normalizeForEditor(copy);
   const payload = recipeToPayload(copy);
   const { nutrition: _n, ...data } = payload.data;
-  return withoutEmpty({ ...payload, data });
+  // Tags als Menge: Der Server liefert sie nach Namen sortiert
+  const tags = [...new Set(payload.tags ?? [])].sort();
+  return withoutEmpty({ ...payload, tags, data });
 }
 
 /** Gleicher Inhalt im Sinne des Speicherns (siehe Modulkommentar). */

@@ -1654,6 +1654,26 @@ describe("12.4: bedingtes Speichern", () => {
     });
   });
 
+  it("Nacharbeit 1: Basis ohne Revision, nur Tags anders sortiert → kein Konflikt", async () => {
+    vi.mocked(recipeApi.get).mockResolvedValue({
+      ...detail("r1", "Apfelkuchen", "USER-A", {
+        ingredients: [{ name: "Mehl", amounts: [] }],
+      }),
+      tags: ["Herbst", "Kuchen"], // Server sortiert nach Namen
+      revision: "rev-server",
+    });
+    const store = useRecipeStore();
+    store.recipes = [saved()];
+
+    const result = await store.setRecipe(
+      saved({ tags: ["Kuchen", "Herbst"] }),
+      { baseRevision: null, revision: "rev-c1" },
+    );
+
+    expect(result.status).toBe("saved");
+    expect(body()).toMatchObject({ base_revision: "rev-server" });
+  });
+
   it("Basis ohne Revision (O17): abweichend → Konflikt ohne PUT", async () => {
     const server = {
       ...detail("r1", "Apfelkuchen (fremd geändert)", "USER-A", {
