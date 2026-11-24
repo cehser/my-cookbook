@@ -23,7 +23,7 @@
 - Bestehende Specs unverändert (kein Diff an vorhandenen `*.spec.ts`); Mock-Pfade mussten nicht wandern, die Specs mocken die tieferen Module (`offlineCache`, `api/*`, `auth/session`), die auch die neuen Module importieren.
 - Sichtprüfung: keine (reiner Refactor ohne Oberfläche)
 - Prüfzeit: ~1,5 min (Lint+Typecheck 25 s, Tests 14 s, Build 33 s); größter Posten: Build
-- Tests: +6 / −0 (`store/transferRun.spec.ts`); Suite vorher nicht gemessen, nachher 12,4 s; langsamste Tests nicht erhoben (Vitest-Ausgabe ohne Einzelzeiten)
+- Tests: +6 / −0 (`store/transferRun.spec.ts`; nach Nacharbeit 1 insgesamt +16: `transferRun.spec.ts` 7, `favorites.spec.ts` 9); Suite vorher nicht gemessen, nachher 12,4 s; langsamste Tests nicht erhoben (Vitest-Ausgabe ohne Einzelzeiten)
 - Prüfskripte: nur Scratchpad (Gegenproben per Textersetzung, danach zurückgesetzt)
 
 ## Struktur und Doku
@@ -44,7 +44,20 @@
 - keine
 
 ## Nacharbeit
-- keine
+Runde 1 (14:16 – 14:23, 7 min):
+- Merge-Konflikt mit `main` (W.60, Lock-Fake jetzt `src/test/fakeLocks.ts`) in `.claude/rules/frontend.md` → `5452d9b`: `main` gemergt, „Übertragung über Tabs“ trägt beide Änderungen (`runTransfer`/`TransferHost` aus W.62, Fake-Absatz aus W.60); übrige Stellen automatisch zusammengeführt.
+- `store/favorites.ts` ohne Spec → `dac8fa5` `store/favorites.spec.ts` (9 Tests über `FavoriteHost`): 4xx → `[]`; Überlagerung mit Vormerkungen im API- und im Cache-Pfad; ohne Cache `none`; Vormerkung nicht lesbar bzw. ohne `sub`; Stern: Cache aus dem Store, vormerken, senden; `isPending` bzw. ohne Sitzung kein Senden; ohne `sub` nicht vormerken; Fehler still.
+- Lücke `transferred > 0` ohne Ablehnung in `transferRun.spec.ts` → `3ff090d` (Bericht gesetzt, kein `notePending`, kein `listPending`).
+- Gegenproben Runde 1 (je bewusster Fehler im Modul, nur die neue Spec gelaufen), alle rot:
+  - `favorites.ts`: 4xx-Zweig ohne `setFavorites([])` → 1 rot; API-Pfad ohne Überlagerung → 1 rot; Cache-Pfad ohne Überlagerung → 2 rot; ohne `isPending` → 1 rot; ohne `isAuthenticated` → 1 rot
+  - `transferRun.ts`: Bericht nur bei Ablehnung → 1 rot
+- Verifikation nach dem Merge: `lint:check`, `typecheck`, `npm test` (88 Dateien, 1172 Tests, 12,9 s, Seed 1795526514636), `build` grün; Prüfzeit ~1 min (Lint+Typecheck 23 s, Tests 14 s, Build 18 s).
+- Richtwert < 750 Zeilen: laut Master Ermessen, geht an den PO; nicht weiter bearbeitet.
+
+### Gegenproben je Modul (gesamt)
+- `transferRun.ts`: `notePending` unterdrückt → 2 rot (bestehende Specs); `pendingIds` aus der Warteliste → 3 rot; `imageUploadReport`-Bedingung → 1 rot; Bericht nur bei Ablehnung → 1 rot
+- `recipeDetails.ts`: `listOnly → null` entfernt → 1 rot; `isComplete` entfernt → grün (Lücke vor W.62, Folgepunkt; 12.3 ersetzt die Prüfung)
+- `favorites.ts`: siehe Runde 1, alle rot (der vorher grüne 4xx-Zweig ist jetzt abgedeckt)
 
 ## Abweichungen vom Auftrag
 - **Favoriten zusätzlich ausgelagert** (`store/favorites.ts`, eigener Commit `c734677`): Nach den drei beauftragten Schritten stand der Store bei 867 Zeilen. Der Favoriten-Ablauf liegt fachlich neben Vormerkung und Übertragung und lässt sich nach demselben Host-Muster ohne Verhaltensänderung lösen. Lässt sich bei Bedarf einzeln zurücknehmen.
@@ -58,7 +71,7 @@
 
 ## Offen und Folgepunkte
 - **Ladepfad auslagern** (`loadSettings`, Cache-/localStorage-/Beispiel-Rückfall aus `loadRecipes`, evtl. `showCachedData`) in z. B. `store/loadSources.ts`, damit der Store unter 750 Zeilen kommt · S
-- **Testlücken schließen** (bestanden schon vor W.62, eine Gegenprobe blieb grün): `prefetchRecipeDetails` überspringt nur mit Zutatmengen (`isComplete`), wird aber mit 12.3 ohnehin ersetzt; `loadFavorites` bei 4xx leert die Favoriten · XS
+- **Testlücke** (bestand schon vor W.62): `prefetchRecipeDetails` überspringt nur mit Zutatmengen (`isComplete`); mit 12.3 ersetzt, dort mittesten · XS (der 4xx-Zweig von `loadFavorites` ist seit Nacharbeit 1 abgedeckt)
 - `recipeStore.spec.ts` (2240 Z.) aufteilen, wie im Auftrag ausgeschlossen · S
 
 ## Status je Roadmap-Punkt
