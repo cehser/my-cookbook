@@ -36,7 +36,7 @@ Drei kleine Darstellungsfehler aus den Berichten W.63, W.65 und W.66 werden beho
    - Mit Bottom Nav (`route.meta.mode === "browsing"`) liegen Toasts oberhalb der Bottom Nav, samt `safe-area-inset-bottom`.
    - Mit FAB liegen sie oberhalb des FAB oder seitlich so versetzt, dass sie ihn nicht verdecken. Ohne beides bleibt es wie heute.
    - Lösung über CSS-Variable bzw. Klasse am Toast-Container. Die Toasts selbst ändern sich nicht.
-5. **Breiten:** 375 px, 390 px, Desktop. Auf dem Desktop (keine Bottom Nav) bleibt es unten rechts.
+5. **Breiten:** 375 px, 390 px, Desktop. Auf dem Desktop bleibt es unten rechts. (Korrektur Master nach Bericht: Die Bottom Nav gibt es im Modus „browsing“ bei jeder Breite, die Regel gilt also auch am Desktop.)
 
 ### W.69 KI-Bildhinweis bei Text und HTML
 6. **Backend:**
