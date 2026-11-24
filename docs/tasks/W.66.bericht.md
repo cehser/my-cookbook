@@ -1,6 +1,6 @@
 # Bericht W.66: KI-Import bei geschlossenem Dialog als Entwurf mit Toast
 
-> Branch `W.66-ki-import-entwurf` · Basis `c3e05c4` (`main@b796d6a` + `docs(roadmap)`) · Stand siehe letzter Commit · 2026-11-24 · Dauer: 14:33 – 14:56 (23 min) + Nacharbeit 1 15:00 – 15:06 (6 min), davon Warten an Checkpoints 0 min · Status: fertig
+> Branch `W.66-ki-import-entwurf` · Basis `c3e05c4` (`main@b796d6a` + `docs(roadmap)`) · Stand siehe letzter Commit · 2026-11-24 · Dauer: 14:33 – 14:56 (23 min) + Nacharbeit 1 15:00 – 15:06 (6 min) + Nacharbeit 2 15:07 – 15:21 (14 min), davon Warten an Checkpoints 0 min · Status: fertig
 
 ## Ergebnis
 Endet die Erkennung, während der KI-Import-Dialog zu ist oder die Startseite verlassen wurde, liegt das Rezept sofort als neuer Entwurf unter „Entwürfe“. Beim Foto-Weg liegen die Seiten als Vorlage daneben. Ein Toast meldet „Rezept erkannt: <Titel>“ mit „Öffnen“ (Editor im Modus „neu“, Verlassen fragt), ein Fehler kommt als Toast mit „Erneut versuchen“, ein Abbruch meldet nichts. Das Ergebnis übersteht Neuladen. Bei offenem Dialog bleibt alles wie bisher: direkt in den Editor. Geht kein Entwurf (kein `sub`, Speicher voll), bleibt das Ergebnis im Dialog. Der Toast lautet dann „Rezept erkannt, im KI-Import öffnen.“, und „Öffnen“ führt zum Dialog.
@@ -87,6 +87,33 @@ Verifikation nach Runde 1:
 - Langsamste: `useToast … blendet sie nach 5 s aus` 0,42 s, `Edit: Zeilen … Rückgängig-Toast schließt` 0,41 s, `EditLeave … zweite Navigation bei offenem Sheet` 0,39 s
 - `main` enthält inzwischen W.63 (`8f4f3d1`). Hereingeholt habe ich es nicht (nicht beauftragt). `git merge-tree --write-tree HEAD main` läuft ohne Konflikt, auch in `run.ts`, `types.ts`, `screenshots.md`, `frontend.md` und `konzept-editor.md`.
 
+Runde 2 (15:07 – 15:21, 14 min):
+1. **`main` hereingeholt** (W.63 und W.65, bis `34e2f9b`) → Merge `646a15c`. Gelöste Konflikte:
+   - `useImportPages.ts`: Nach dem Erkennen wird zuerst `imageOrigin` gesetzt, danach `background`. `pendingResult` und `handOff` reichen `imageOrigin` weiter (`HandedOff.imageOrigin`): `handOff` leert es über `resetFeedback`, deshalb wird es vorher übernommen.
+   - `useRecipeImport.ts`: `openInEditor` nutzt `handOff` und übergibt `imageOrigin: handed.imageOrigin` an `stageNewRecipe`.
+   - `useNewRecipe.ts`: Importe beider Seiten.
+   - `ki-import.ts`: beide Szenarien.
+   - `screenshots.md`: beide Schritte, `{ fill, text }` (W.65) und `{ press }` (W.66).
+   - Automatisch gemergt, ohne Nacharbeit: `ai-import.md`, `types.ts`, `run.ts`, Specs.
+2. **Herkunftshinweis über den Entwurf: umgesetzt (XS)** → `c0a4456`.
+   - Wie: `saveAsDraft` legt bei `imageOrigin` zusätzlich per `stageNewRecipe` eine Vorlage unter der UUID des Entwurfs bereit. Öffnet „Öffnen“ oder der Home-Link den Entwurf, verbraucht der Editor diese Vorlage. Das Rezept kommt aus dem Entwurf (`restoreDraft` geht vor), der Hinweis aus der Vorlage (`initialImageOrigin`); die Vorlage aus der IDB lädt `images.restore` wie bisher.
+   - Warum so: kein Feld am `Recipe`, keine Änderung an Entwurfsformat und Editor, der vorhandene Weg von W.65.
+   - Grenze: Der Hinweis gilt nur im selben Tab. Nach dem Neuladen öffnet der Entwurf ohne Hinweis; das Bild selbst (`imageurl`) bleibt.
+   - Dauerhaft neben dem Entwurf wäre größer. Ein Eintrag in `draftImages` geht verloren, weil `useDraftImages` ihn aus den Feldern neu schreibt. Ein Feld im `DraftEntry` hieße, `parseDraft` und `storeDraft` zu ändern und das Lesen vor bekanntem `sub` umzubauen. → Folgepunkt.
+   - Tests:
+     - `ImportNotice.spec`: Vorlage mit Herkunft bereit und nicht im Entwurf; ohne Herkunft keine Vorlage.
+     - `EditNew.spec`: Entwurf plus Vorlage → Rezept aus dem Entwurf, Hinweis „Bild aus den Seitenangaben von chefkoch.de“, ein Entwurfsschlüssel.
+   - Rule `ai-import.md` nachgetragen.
+3. **Shots** → `2d36ba4`. `ki-import-entwurf` und `ki-import-url-bild` laufen beide und sind neu aufgenommen:
+   - `docs/plans/W.66/{iphone,desktop}-{hell,dunkel}-ki-import-entwurf.png`
+   - `docs/plans/W.66/iphone-{hell,dunkel}-ki-import-url-bild.png`: Editor mit Bild und Hinweis
+
+Verifikation nach Runde 2 (nach `npm ci`, wegen neuer Abhängigkeiten aus `main`):
+- `npm run lint:check` → grün (25 s), `npm run typecheck` → grün (29 s), `npm run build` → grün (70 s)
+- `npm test` → 90 Dateien, 1224 Tests grün, 39,1 s, Seed 1795529828090
+  - Die Laufzeit stieg wegen gleichzeitiger Last (direkt nach `npm ci`), nicht wegen W.66.
+  - Langsamste: `router … Verwaltung nur für admin` 1,78 s, `useToast … Hover hält den Countdown an` 0,91 s, `useToast … nach 5 s aus` 0,72 s.
+
 ## Abweichungen vom Auftrag
 - **Screenshot-Harness erweitert:** neuer Schritt `{ press: "Escape" }` in `run.ts` und `types.ts`.
   - Grund: Das Sheet hat keinen Schließen-Knopf, und Playwright kann den Backdrop nicht anklicken, weil das Panel seine Mitte verdeckt.
@@ -100,7 +127,7 @@ Verifikation nach Runde 1:
 - keine
 
 ## Offen und Folgepunkte
-- **W.65, Herkunftshinweis des Bilds:** Bei Auftragsbeginn hatte W.65 nur das Backend geändert, die Frontend-Seite war nicht sichtbar. Der Entwurf übernimmt das `Recipe` aus `initRecipe`, also alles, was W.65 dort ablegt. Ein Hinweis außerhalb des `Recipe` (z. B. im Importzustand) geht nicht in den Entwurf. Nach dem Merge von W.65 prüfen; ein neues Feld am `Recipe` dafür habe ich nicht angelegt.
+- **Herkunftshinweis des Bilds über Neuladen hinweg** (Nacharbeit 2): Heute geht er beim Entwurfsweg nur im selben Tab mit. Dauerhaft hieße: optionales Feld `imageOrigin` im `DraftEntry` (nicht am `Recipe`), gelesen in `parseDraft`, beim ersten Speichern verworfen · S, Frontend
 - **Toast verdeckt auf dem iPhone Bottom Nav und FAB teilweise** (siehe Screenshot). Das gilt für alle Toasts (`position: bottom-end`) und ist nicht neu. Vorschlag: Toasts über der Bottom Nav platzieren · XS–S, Frontend
 - **Erkennung ohne offene App:** bleibt wie im Auftrag ausgeschlossen. Schließt jemand die App während der Erkennung, geht das Ergebnis weiter verloren; der neue Hinweistext verspricht nur „Dialog schließen“.
 
