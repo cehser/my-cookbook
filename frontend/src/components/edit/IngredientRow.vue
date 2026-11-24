@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId } from "vue";
 import { useTextareaAutosize } from "@vueuse/core";
+import RowExtra from "@/components/edit/RowExtra.vue";
 import RowMenu from "@/components/edit/RowMenu.vue";
 import { useQuantityInput } from "@/composables/useQuantityInput";
 import { textList } from "@/js/textList";
@@ -10,8 +11,9 @@ import type { Ingredient } from "@/types/recipe";
  * Zutatzeile `[Menge][Einheit][Name][⋯]` (Konzept Editor 4.2, D5 A, 5.2).
  * „Weiter“ (Enter) springt Menge → Einheit → Name → `next` (nächste Zeile
  * bzw. neue Zeile, das entscheidet die Liste). Notiz und Verarbeitung als
- * Zusatzzeilen, nur wenn vorhanden; hinzufügen über das ⋯-Menü, das Feld
- * bekommt sofort den Fokus (E-15). Die Zeile zeigt `amounts[0]`, weitere
+ * beschriftete Zusatzzeilen (`RowExtra`, W.63) ab der Mengenspalte, nur
+ * wenn vorhanden; hinzufügen über das ⋯-Menü, das Feld bekommt sofort den
+ * Fokus (E-15). Die Zeile zeigt `amounts[0]`, weitere
  * Mengen bleiben erhalten.
  */
 const props = defineProps<{
@@ -33,8 +35,8 @@ const emit = defineEmits<{
 const id = useId();
 const amountRef = ref<HTMLInputElement | null>(null);
 const unitRef = ref<HTMLInputElement | null>(null);
-const notesRef = ref<HTMLTextAreaElement | null>(null);
-const processingRef = ref<HTMLInputElement | null>(null);
+const notesRef = ref<InstanceType<typeof RowExtra> | null>(null);
+const processingRef = ref<InstanceType<typeof RowExtra> | null>(null);
 
 // Feld vorhanden = Eintrag im Array, auch leer: Das Feld bleibt beim Leeren
 // stehen, erst ✕ oder das Menü entfernt es; leere Einträge fallen beim
@@ -107,16 +109,6 @@ async function toggleProcessing() {
     await nextTick();
     processingRef.value?.focus();
   }
-}
-
-function onNotesInput(ev: Event) {
-  const text = (ev.target as HTMLTextAreaElement).value;
-  patch((u) => (u.notes = text.split("\n")));
-}
-
-function onProcessingInput(ev: Event) {
-  const text = (ev.target as HTMLInputElement).value;
-  patch((u) => (u.processing = [text]));
 }
 
 function focus(field: "amount" | "name" = "amount") {
@@ -211,56 +203,32 @@ defineExpose({ focus });
       {{ amount.error.value }}
     </div>
 
-    <div v-if="hasProcessing" class="ingredient-extra row-extra">
-      <span class="row-extra-mark" aria-hidden="true">↳</span>
-      <label :for="`${id}-processing`" class="visually-hidden"
-        >Verarbeitung</label
-      >
-      <input
-        :id="`${id}-processing`"
-        ref="processingRef"
-        type="text"
-        autocomplete="off"
-        class="form-control"
-        placeholder="Verarbeitung, z. B. fein gewürfelt"
-        data-field="processing"
-        :value="processingText"
-        @input="onProcessingInput"
-      />
-      <button
-        type="button"
-        class="row-extra-remove"
-        title="Verarbeitung entfernen"
-        aria-label="Verarbeitung entfernen"
-        @click="toggleProcessing"
-      >
-        <i class="bi bi-x-lg" aria-hidden="true"></i>
-      </button>
-    </div>
+    <RowExtra
+      v-if="hasProcessing"
+      ref="processingRef"
+      label="Verarbeitung"
+      icon="bi-scissors"
+      field="processing"
+      placeholder="z. B. fein gewürfelt"
+      remove-label="Verarbeitung entfernen"
+      :value="processingText"
+      @input="patch((u) => (u.processing = [$event]))"
+      @remove="toggleProcessing"
+    />
 
-    <div v-if="hasNotes" class="ingredient-extra row-extra">
-      <span class="row-extra-mark" aria-hidden="true">↳</span>
-      <label :for="`${id}-notes`" class="visually-hidden">Notiz</label>
-      <textarea
-        :id="`${id}-notes`"
-        ref="notesRef"
-        rows="1"
-        class="form-control"
-        placeholder="Notiz"
-        data-field="notes"
-        :value="notesText"
-        @input="onNotesInput"
-      ></textarea>
-      <button
-        type="button"
-        class="row-extra-remove"
-        title="Notiz entfernen"
-        aria-label="Notiz entfernen"
-        @click="toggleNotes"
-      >
-        <i class="bi bi-x-lg" aria-hidden="true"></i>
-      </button>
-    </div>
+    <RowExtra
+      v-if="hasNotes"
+      ref="notesRef"
+      label="Notiz"
+      icon="bi-chat-left-text"
+      multiline
+      field="notes"
+      placeholder="z. B. Ersatz oder Tipp"
+      remove-label="Notiz entfernen"
+      :value="notesText"
+      @input="patch((u) => (u.notes = $event.split('\n')))"
+      @remove="toggleNotes"
+    />
   </div>
 </template>
 
