@@ -144,6 +144,39 @@ describe("cleanupIdb: Upload-Vormerkung", () => {
     ).toEqual(["gone", "on-server", "outage"]);
   });
 
+  it("Rennen: währenddessen lokal angelegtes Rezept behält seine Fotos", async () => {
+    // Ein anderer Tab legt offline an, direkt nachdem das Aufräumen die
+    // Vormerkung gelesen hat: erst addPending, dann queueImageUploads
+    const pendingNow: PendingCreate[] = [];
+    vi.mocked(readPendingCreates).mockImplementation(async () => {
+      const snapshot = [...pendingNow];
+      pendingNow.push(pending("new-offline") as PendingCreate);
+      putUpload("user-a", "new-offline");
+      return snapshot;
+    });
+    vi.mocked(serverCreator).mockResolvedValue("missing"); // noch nicht übertragen
+
+    const report = await cleanupIdb(ctx(), { now: NOW });
+
+    expect(report.uploads).toBe(0);
+    expect(stored()).toEqual(["imageUploads:user-a:new-offline"]);
+  });
+
+  it("löscht den gefundenen Schlüssel, auch wenn der sub anders geschrieben ist", async () => {
+    const sub = "AAAA-bbbb";
+    idb.set(`imageUploads:${sub}:gone`, { sub, uuid: "gone", photo });
+    idb.set(`draftImages:${sub}:orphan`, { sub, uuid: "orphan", photo });
+    vi.mocked(serverCreator).mockResolvedValue("missing");
+
+    const report = await cleanupIdb(
+      { sub: "aaaabbbb", listFromApi: true, recipeIds: () => [] },
+      { now: NOW },
+    );
+
+    expect(report).toEqual({ draftImages: 1, uploads: 1 });
+    expect(stored()).toEqual([]);
+  });
+
   it("ohne Liste aus der API bleibt die Upload-Vormerkung unberührt", async () => {
     putUpload("user-a", "gone");
     vi.mocked(serverCreator).mockResolvedValue("missing");

@@ -16,20 +16,18 @@
  *   Entfallen: Vormerkung als gelöscht oder fremd markiert (wird nie
  *   hochgeladen), sonst nur, wenn der Server das Rezept nicht kennt (404).
  *   Die Rückfrage beim Server schließt die Lücke zu einer Übertragung in
- *   einem anderen Tab, die die Liste dieses Tabs nicht kennt: Die Vormerkung
- *   wird vor der Liste gelesen, ein inzwischen übertragenes Rezept hat der
- *   Server dann schon.
+ *   einem anderen Tab, die die Liste dieses Tabs nicht kennt. Gelesen wird
+ *   in der Reihenfolge Upload-Vormerkungen → Vormerkung → Liste (siehe
+ *   `cleanupUploads`): Ein währenddessen lokal angelegtes Rezept samt Fotos
+ *   bleibt so unberührt, ein inzwischen übertragenes hat der Server schon.
+ *   Gelöscht wird der tatsächlich gefundene Schlüssel.
  *
  * Einträge anderer Nutzer bleiben unberührt. Jeder Fehler (IndexedDB, Netz)
  * bleibt still: Was nicht sicher verwaist ist, bleibt liegen.
  */
 
 import { del } from "idb-keyval";
-import {
-  deleteDraftImages,
-  deleteQueuedUpload,
-  listStoredImages,
-} from "@/js/draftImages";
+import { deleteStoredImages, listStoredImages } from "@/js/draftImages";
 import { readPendingCreates } from "@/js/offlineCache";
 import { sameUser } from "@/auth/userId";
 import { DRAFT_PREFIX } from "@/composables/useDraft";
@@ -76,26 +74,33 @@ async function cleanupDraftImages(sub: string, now: number): Promise<number> {
   const stored = await listStoredImages("draft", sub);
   const drafts = draftUuids(sub);
   let removed = 0;
-  for (const { uuid, savedAt } of stored) {
-    if (drafts.has(uuid)) continue;
+  for (const info of stored) {
+    if (drafts.has(info.uuid)) continue;
+    const { savedAt } = info;
     if (savedAt !== undefined && now - savedAt < DRAFT_IMAGE_MIN_AGE_MS) {
       continue;
     }
-    await deleteDraftImages(sub, uuid);
+    await deleteStoredImages(info);
     removed++;
   }
   return removed;
 }
 
 async function cleanupUploads(ctx: CleanupContext): Promise<number> {
-  // Vormerkung vor der Liste lesen (siehe Modulkommentar); wirft bei
-  // Lesefehler, dann bleibt alles liegen
+  // Reihenfolge: Upload-Vormerkungen, dann Vormerkung der Rezepte, dann
+  // Liste. Ein lokal angelegtes Rezept steht vor seinen Fotos in der
+  // Vormerkung (`addPending` vor `queueImageUploads`); jede hier gelesene
+  // Upload-Vormerkung findet ihr Rezept also in der danach gelesenen
+  // Vormerkung, sonst ist es übertragen (Liste bzw. Server). Später
+  // geschriebene Upload-Vormerkungen sieht dieser Lauf nicht.
+  const queued = await listStoredImages("upload", ctx.sub);
+  // wirft bei Lesefehler, dann bleibt alles liegen
   const pending = await readPendingCreates();
   const held = await heldDeletions();
   const listed = new Set(ctx.recipeIds());
-  const queued = await listStoredImages("upload", ctx.sub);
   let removed = 0;
-  for (const { uuid } of queued) {
+  for (const info of queued) {
+    const { uuid } = info;
     if (listed.has(uuid) || held.has(uuid)) continue;
     const entries = pending.filter((e) => e.recipe?.recipe_uuid === uuid);
     if (entries.length > 0) {
@@ -109,7 +114,7 @@ async function cleanupUploads(ctx: CleanupContext): Promise<number> {
         continue; // Ausfall: nicht entscheidbar
       }
     }
-    await deleteQueuedUpload(ctx.sub, uuid);
+    await deleteStoredImages(info);
     removed++;
   }
   return removed;

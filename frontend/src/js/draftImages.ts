@@ -256,8 +256,13 @@ export async function forgetRecipeImages(
 
 // --- Aufräumen (W.53) ---
 
-/** Eintrag ohne Bilddaten: Rezept-ID und, bei Entwurfsfotos, Schreibzeitpunkt. */
+/**
+ * Eintrag ohne Bilddaten: tatsächlicher Schlüssel (der `sub` darin kann
+ * anders geschrieben sein als der gesuchte, gefunden wird per `sameUser`),
+ * Rezept-ID und, bei Entwurfsfotos, Schreibzeitpunkt.
+ */
 export interface StoredImagesInfo {
+  key: string;
   uuid: string;
   savedAt?: number;
 }
@@ -277,12 +282,12 @@ export async function listStoredImages(
     if (typeof key !== "string" || !key.startsWith(prefix)) continue;
     const entry = (await get(key)) as StoredEntry | undefined;
     if (!entry || !sameUser(entry.sub, sub)) continue;
-    result.push({ uuid: entry.uuid, savedAt: entry.savedAt });
+    result.push({ key, uuid: entry.uuid, savedAt: entry.savedAt });
   }
   return result;
 }
 
-/** Upload-Vormerkung eines Rezepts verwerfen (Fehler nur protokolliert). */
-export function deleteQueuedUpload(sub: string, uuid: string): Promise<void> {
-  return remove(uploadKey(sub, uuid));
+/** Von `listStoredImages` gefundenen Eintrag löschen (Fehler nur protokolliert). */
+export function deleteStoredImages(info: StoredImagesInfo): Promise<void> {
+  return remove(info.key);
 }
