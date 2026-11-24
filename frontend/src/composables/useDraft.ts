@@ -148,6 +148,26 @@ export function findDraft(
   return null;
 }
 
+/**
+ * Entwurf ablegen, wie ihn der Editor schreibt: unter dem Schlüssel des
+ * Nutzers (ohne `sub` der Altschlüssel), `{ savedAt, recipe, sub?, isNew? }`.
+ * Ein Altschlüssel ohne Nutzer geht im Schlüssel des Nutzers auf. Wirft, wenn
+ * `localStorage.setItem` scheitert (voll, privater Modus).
+ */
+export function storeDraft(
+  uuid: string,
+  sub: string | null | undefined,
+  { savedAt, recipe, isNew }: Omit<DraftEntry, "sub">,
+): void {
+  const stored: DraftEntry = { savedAt, recipe };
+  if (sub) stored.sub = sub;
+  if (isNew) stored.isNew = true;
+  const target = draftKey(uuid, sub);
+  localStorage.setItem(target, JSON.stringify(stored));
+  const legacy = draftKey(uuid);
+  if (target !== legacy) removeItem(legacy);
+}
+
 export function useDraft(
   recipeUuid: Ref<string> | ComputedRef<string>,
   recipe: Ref<Recipe | null>,
@@ -155,7 +175,6 @@ export function useDraft(
   options: DraftOptions = {},
 ): UseDraftReturn {
   const sub = () => options.sub?.value ?? null;
-  const key = () => draftKey(recipeUuid.value, sub());
   const found = () => findDraft(recipeUuid.value, sub());
 
   const hasDraft = ref(found() !== null);
@@ -172,20 +191,17 @@ export function useDraft(
   /** Schreiben; scheitert es (Speicher voll, privater Modus), bleibt `pending`. */
   function write(entry: DraftEntry): boolean {
     const json = JSON.stringify(entry.recipe);
-    const stored: DraftEntry = { savedAt: entry.savedAt, recipe: entry.recipe };
-    if (sub()) stored.sub = sub();
-    if (options.isNew?.value) stored.isNew = true;
-    const target = key();
     try {
-      localStorage.setItem(target, JSON.stringify(stored));
+      storeDraft(recipeUuid.value, sub(), {
+        savedAt: entry.savedAt,
+        recipe: entry.recipe,
+        isNew: options.isNew?.value,
+      });
     } catch (e) {
       console.warn("Entwurf konnte nicht gesichert werden", e);
       draftState.value = "pending";
       return false;
     }
-    // Altschlüssel ohne Nutzer geht im Schlüssel des Nutzers auf
-    const legacy = draftKey(recipeUuid.value);
-    if (target !== legacy) removeItem(legacy);
     storedJson = json;
     hasDraft.value = true;
     draftState.value = "saved";
