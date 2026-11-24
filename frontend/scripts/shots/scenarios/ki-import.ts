@@ -26,6 +26,18 @@ const aiResult = {
 
 export const scenarios: Scenario[] = [
   {
+    name: "ki-import-text",
+    description:
+      "KI-Import (U.24): Reiter „Text oder Link“, Textfeld mit Rand ≥ 3:1",
+    route: "/",
+    seed: { user, serverRecipes: [apfelkuchen] },
+    waitForText: "Alle Rezepte",
+    clicks: [
+      ...openImport,
+      "[role=dialog] [role=tab]:has-text('Text oder Link')",
+    ],
+  },
+  {
     name: "ki-import-seiten",
     description:
       "Startseite als editor (U.7): KI-Import mit drei Seiten, ◀▶ und Entfernen je Seite",

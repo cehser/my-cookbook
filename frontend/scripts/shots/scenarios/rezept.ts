@@ -112,6 +112,28 @@ const kekse = {
 };
 
 export const scenarios: Scenario[] = [
+  // U.23: geteiltes Rezept ohne Anmeldung, Knopf „PDF“ in der Kopfzeile
+  {
+    name: "geteilt-pdf",
+    description:
+      "Geteiltes Rezept ohne Anmeldung (U.23): Knopf „PDF“ in der Kopfzeile",
+    route: "/s/shots-token",
+    seed: { user: null },
+    responses: {
+      "GET /shared/:token": {
+        status: 200,
+        body: {
+          recipe_name: linsen.recipe_name,
+          data: linsen.data,
+          tags: linsen.tags,
+          shared_by: "Anna",
+          shared_at: "2026-11-20T10:00:00Z",
+          first_image_id: null,
+        },
+      },
+    },
+    waitForText: "Linsen zugeben",
+  },
   // U.11: Rückfrage, Zutaten-Sheet und Teilen auf AppSheet
   {
     name: "rezept-loeschen-rueckfrage",

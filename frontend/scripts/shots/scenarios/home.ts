@@ -74,6 +74,24 @@ const draftsSeed = {
 
 export const scenarios: Scenario[] = [
   {
+    name: "suche",
+    description:
+      "Suche (U.24): Suchfeld und Auswahlfelder mit Rand ≥ 3:1, ohne Fokus (die Suche fokussiert beim Öffnen, Klick daneben)",
+    route: "/search",
+    seed: { user, serverRecipes: recipes },
+    waitForText: "Suche nach Rezepten",
+    clicks: ["text=Suche nach Rezepten"],
+  },
+  {
+    name: "suche-fokus",
+    description:
+      "Suche (U.24): Suchfeld fokussiert, Rand in Primär mit Fokusring",
+    route: "/search",
+    seed: { user, serverRecipes: recipes },
+    waitForText: "Suche nach Rezepten",
+    clicks: [".search-input"],
+  },
+  {
     name: "home-entwuerfe",
     description:
       "Home (7.1): „Entwürfe“ mit neuem Rezept (Titel bzw. „Neues Rezept“) und bearbeitetem Rezept",
