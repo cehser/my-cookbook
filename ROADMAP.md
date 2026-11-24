@@ -62,9 +62,10 @@ Erledigt (Archiv): 12.1, 12.2, 12.3 → [roadmap-archiv.md](docs/roadmap-archiv.
 - [ ] 12.10 Gerätetest iPhone (Offline-Bearbeitung, Konflikt, verlorene Antwort, Login nach Ablauf, `persist`) · S · nach Deploy 12.6–12.9
 
 ## 13 — Nährwerte
-Nährwerte je Portion aus den Zutaten ermitteln, in Ansicht und PDF, mit dem Portionsrechner skaliert. Idee: [IDEAS.md](docs/IDEAS.md#6-nährwerte-aus-den-zutaten).
+Nährwerte je Portion aus den Zutaten ermitteln, in Ansicht und PDF, mit dem Portionsrechner skaliert. Idee: [IDEAS.md](docs/IDEAS.md#6-nährwerte-aus-den-zutaten). Weg: KI-Schätzung statt Nährwert-Datenbank (PO 2026-11-24).
 
-- [ ] 13.1 Konzept Nährwerte: Datenquelle (BLS, USDA FoodData Central, Open Food Facts; Lizenz, Bezug, Pflege), Zuordnung Zutat → Eintrag (KI ordnet zu, Server rechnet), Mengen in Gramm (Dose, EL, Stück), Zutaten ohne Menge, Garverlust, Speicherung (berechnet vs. gespeichert, Revision), Korrektur im Editor, Anzeige als Schätzung, Kosten je Berechnung; PoC mit 5 Rezepten aus dem Bestand gegen eine Quelle; Umsetzungspunkte 13.2 ff. mit Entscheidungen · M · Opus
+- [ ] 13.1 Versuch KI-Schätzung: 5 Rezepte je 3 Läufe, Streuung und Plausibilität je Portion, Annahmen je Zutat (Master, Skript im Scratchpad) · XS · Opus
+- [ ] 13.2 Nährwerte schätzen per KI (Ergebnis samt Annahmen je Zutat gespeichert, neu nur bei geänderten Zutaten, gekennzeichnet als Schätzung, gerundet, je Portion mit Portionsrechner, Ansicht und PDF); Datenbank-Zuordnung nur, falls 13.1 zu große Streuung zeigt · S–M · Opus · nach 13.1
 
 ## Später
 - [ ] S.1 Rezept-Tracking serverseitig: „Zuletzt geöffnet“ je User, „Beliebt“ über alle → [IDEAS.md](docs/IDEAS.md#1-rezept-tracking-beliebt--zuletzt-geöffnet)
