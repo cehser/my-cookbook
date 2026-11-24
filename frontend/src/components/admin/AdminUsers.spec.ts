@@ -28,6 +28,7 @@ vi.mock("@/auth/role", async (orig) => ({
 vi.mock("@/js/offlineCache", () => ({ writeSettings }));
 
 import { adminApi, type AdminUser } from "@/api/admin";
+import { ApiError } from "@/api/client";
 import AdminUsers from "./AdminUsers.vue";
 
 function user(sub: string, role: string, given: string | null): AdminUser {
@@ -225,6 +226,27 @@ describe("AdminUsers", () => {
     const select = roleSelect(w, "Max");
     expect((select.element as HTMLSelectElement).value).toBe("editor");
     expect(select.attributes("disabled")).toBeUndefined();
+    w.unmount();
+  });
+
+  it("letzter Admin (409): Meldung des Servers, Rolle bleibt admin", async () => {
+    confirm.mockResolvedValue(true);
+    const detail = "Mindestens ein Nutzer muss die Rolle „Verwalten“ behalten.";
+    vi.mocked(adminApi.updateRole).mockRejectedValue(
+      new ApiError(409, JSON.stringify({ detail })),
+    );
+    const w = await mountUsers();
+    await roleSelect(w, "Chris").setValue("editor");
+    await flushPromises();
+    expect(toast).toHaveBeenCalledWith(
+      `Rolle nicht geändert: ${detail}`,
+      "danger",
+    );
+    expect((roleSelect(w, "Chris").element as HTMLSelectElement).value).toBe(
+      "admin",
+    );
+    expect(store.settings.role).toBe("admin");
+    expect(storeRole).not.toHaveBeenCalled();
     w.unmount();
   });
 

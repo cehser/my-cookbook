@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from "vue";
 import { adminApi, type AdminUser } from "@/api/admin";
+import { apiDetail } from "@/components/admin/apiDetail";
 import { roleLabel, sameUser, storeRole } from "@/auth/role";
 import { writeSettings } from "@/js/offlineCache";
 import { useConfirm } from "@/composables/useConfirm";
@@ -100,8 +101,9 @@ async function changeRole(user: UserEntry, newRole: string, ev?: Event) {
   } catch (e) {
     user.role = oldRole;
     resetSelect();
+    // Klartext des Servers, etwa 409 beim letzten Admin
     toast(
-      "Rolle nicht geändert: " + ((e as Error).message || "Fehler"),
+      "Rolle nicht geändert: " + apiDetail(e, (e as Error).message || "Fehler"),
       "danger",
     );
     return;

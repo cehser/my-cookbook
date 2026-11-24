@@ -16,7 +16,6 @@ const { store, toast, choose, confirm, router, current, leave } = vi.hoisted(
       settings: { role: "editor" } as Settings,
       recipes: [] as Recipe[],
       setRecipe: vi.fn(),
-      setRecipePicture: vi.fn(),
       localStatus: (() => null) as (id: string) => "pending" | null,
     },
     toast: vi.fn(),

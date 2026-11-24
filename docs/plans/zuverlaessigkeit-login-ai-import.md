@@ -114,12 +114,12 @@ Auf iPhone und iPad als installierte PWA: Foto aufnehmen und aus der Mediathek w
 Anlass: Das Foto des Imports wird nicht gespeichert; das KI-Ergebnis lässt sich später nicht mit der Vorlage vergleichen. Der URL-Import speichert seine Quelle schon in `source_url`.
 
 ### Ausgangslage
-- `recipe_images` hält mehrere Bilder je Rezept (`sort_order`), die Oberfläche kennt aber nur ein Rezeptbild: `setRecipePicture` (`recipeStore.ts`) löscht vor dem Hochladen alle Bilder, Kachel und Detail zeigen `first_image_id`.
+- `recipe_images` hält mehrere Bilder je Rezept (`sort_order`), die Oberfläche kennt aber nur ein Rezeptbild: `setRecipePicture` (`recipeStore.ts`) löscht vor dem Hochladen alle Bilder, Kachel und Detail zeigen `first_image_id`. *(Stand 2026-11-24: `setRecipePicture` ist mit W.52 entfernt; Fotos lädt seit 7.1 `uploadImages` in `store/imageUploads.ts` hoch, es ersetzt nur `photo`.)*
 - Als normales Bild gespeichert, würde die Vorlage das Gerichtfoto ersetzen oder zum Titelbild werden.
 
 ### Entschieden (2026-11-15)
 - **Eigene Bildart:** `recipe_images.kind` (`photo` | `source`), Default `photo`, Check-Constraint; Migration.
-- `photo`-Logik berücksichtigt nur `photo`: `_get_first_image_id`, Listenabfrage (`distinct`/`distinct_on`, daher nach W.26), `setRecipePicture` (löscht nur `photo`), Admin-Aufräumfunktion.
+- `photo`-Logik berücksichtigt nur `photo`: `_get_first_image_id`, Listenabfrage (`distinct`/`distinct_on`, daher nach W.26), `setRecipePicture` (löscht nur `photo`; seit W.52 entfernt, heute `uploadImages` in `store/imageUploads.ts`), Admin-Aufräumfunktion.
 - Nach dem Import lädt das Frontend die verkleinerten Seiten mit `kind=source` und `sort_order` = Seitenreihenfolge zum neuen Rezept hoch. Dazu muss `emit("imported")` in `AIRecipeImport.vue` die Blobs mitgeben (die Seitenliste wird direkt danach geleert) oder der Upload in der Komponente vor dem Leeren laufen.
 - **Anzeige:** aufklappbarer Abschnitt „Vorlage“ mit Vorschaubildern, antippen öffnet das Bild groß; in Detailansicht und Bearbeitung.
 - **Nach dem Import** öffnet die App direkt die Bearbeitung des neuen Rezepts (statt nur Toast), damit man das Ergebnis gleich mit der Vorlage prüft.

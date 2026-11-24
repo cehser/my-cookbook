@@ -165,7 +165,7 @@ export async function addPending(
 }
 
 /** Die ID gehört einem anderen Nutzer (fremdes 409; Altbestand ohne Feld). */
-function isForeign(entry: PendingCreate): boolean {
+export function isForeign(entry: PendingCreate): boolean {
   return entry.foreign === true || entry.rejected === 409;
 }
 

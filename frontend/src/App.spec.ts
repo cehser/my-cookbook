@@ -6,7 +6,6 @@ const replace = vi.fn();
 const store = {
   dataSource: "api",
   loadAll: vi.fn(),
-  loadRecipePictures: vi.fn(),
   reloadIfStale: vi.fn(),
 };
 
@@ -84,11 +83,10 @@ describe("App.vue", () => {
     expect(w.find("main router-view-stub").exists()).toBe(true);
   });
 
-  it("lädt beim Start Daten und Bilder", async () => {
+  it("lädt beim Start die Daten", async () => {
     mountApp();
     await flushPromises();
     expect(store.loadAll).toHaveBeenCalledTimes(1);
-    expect(store.loadRecipePictures).toHaveBeenCalledTimes(1);
   });
 
   it("springt beim Kaltstart auf / zur gespeicherten Route", async () => {

@@ -61,11 +61,3 @@ export interface Recipe {
    */
   listOnly?: true;
 }
-
-export interface RecipePictures {
-  [recipe_uuid: string]: File[]; // ✅ Use File[] instead of (Blob | File)[]
-}
-
-export interface RecipeImages {
-  [recipe_uuid: string]: File[];
-}

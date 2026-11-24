@@ -40,6 +40,8 @@ interface StoredBlob {
 interface StoredEntry {
   sub: string;
   uuid: string;
+  /** Zeitpunkt des Schreibens (ms, nur Entwurfsfotos, seit W.53) */
+  savedAt?: number;
   photo?: StoredBlob | null;
   sources?: StoredBlob[];
 }
@@ -161,7 +163,9 @@ export async function writeDraftImages(
   }
   const bytes = imagesSize(images);
   if (bytes > MAX_DRAFT_IMAGE_BYTES) throw new DraftImagesTooLargeError(bytes);
-  await set(draftKey(sub, uuid), await toEntry(sub, uuid, images));
+  const entry = await toEntry(sub, uuid, images);
+  entry.savedAt = Date.now();
+  await set(draftKey(sub, uuid), entry);
 }
 
 /** Fotos des Entwurfs löschen (Verwerfen, nach dem Speichern). */
@@ -248,4 +252,42 @@ export async function forgetRecipeImages(
     remove(draftKey(sub, uuid)),
     remove(uploadKey(sub, uuid)),
   ]);
+}
+
+// --- Aufräumen (W.53) ---
+
+/**
+ * Eintrag ohne Bilddaten: tatsächlicher Schlüssel (der `sub` darin kann
+ * anders geschrieben sein als der gesuchte, gefunden wird per `sameUser`),
+ * Rezept-ID und, bei Entwurfsfotos, Schreibzeitpunkt.
+ */
+export interface StoredImagesInfo {
+  key: string;
+  uuid: string;
+  savedAt?: number;
+}
+
+/**
+ * Entwurfsfotos bzw. Upload-Vormerkungen eines Nutzers, ohne die Bilder zu
+ * dekodieren. Wirft bei Fehlern der IndexedDB (der Aufrufer räumt dann
+ * nichts auf).
+ */
+export async function listStoredImages(
+  kind: "draft" | "upload",
+  sub: string,
+): Promise<StoredImagesInfo[]> {
+  const prefix = kind === "draft" ? DRAFT_PREFIX : UPLOAD_PREFIX;
+  const result: StoredImagesInfo[] = [];
+  for (const key of await keys()) {
+    if (typeof key !== "string" || !key.startsWith(prefix)) continue;
+    const entry = (await get(key)) as StoredEntry | undefined;
+    if (!entry || !sameUser(entry.sub, sub)) continue;
+    result.push({ key, uuid: entry.uuid, savedAt: entry.savedAt });
+  }
+  return result;
+}
+
+/** Von `listStoredImages` gefundenen Eintrag löschen (Fehler nur protokolliert). */
+export function deleteStoredImages(info: StoredImagesInfo): Promise<void> {
+  return remove(info.key);
 }
