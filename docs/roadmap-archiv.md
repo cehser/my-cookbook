@@ -67,6 +67,7 @@ Erledigte und verworfene Punkte aus [ROADMAP.md](../ROADMAP.md), wörtlich über
 - [x] W.68 Toasts über Bottom Nav und FAB (Klassen `toasts-clear-nav`/`-fab` an `body`, auch Desktop) · 2026-11-24 · a4fb3a0 · [Bericht](docs/tasks/W.67.bericht.md)
 - [x] W.69 KI-Bildhinweis auch bei Text- und HTML-Import, Link nur wenn wörtlich in der Eingabe und absolut http(s) · 2026-11-24 · a4fb3a0 · [Bericht](docs/tasks/W.67.bericht.md)
 - [x] W.70 Service Worker: kein SPA-Rückfall für Navigationen unter `/api/` (`navigateFallbackDenylist`), Bild-URL im neuen Tab zeigt das Bild · 2026-11-24 · a4fb3a0 · [Bericht](docs/tasks/W.67.bericht.md)
+- [x] W.72 Nährwerte schätzen lieferte 500 (`MissingGreenlet`: `rollback()` ließ den Nutzer verfallen); `oidc_sub` vorher übernommen, DB-Fixture `as_db_user` lädt den Nutzer aus der Request-Session · 2026-11-24 · d670262 · [Bericht](docs/tasks/W.72.bericht.md)
 - ~~W.51 `name: my-cookbook` in `docker-compose.yml.example`~~ verworfen 2026-11-24: nicht benötigt (PO)
 - [x] W.34 Karten kennzeichnen „Nur auf diesem Gerät“ / „Vom Server abgelehnt“ (`store.localStatus`), auch kompakt · 2026-11-18 · `957605a`
 - [x] W.36 Frontend-Kleinkram: `no-footer`, `views/Settings.vue` entfernt, `manifest.webmanifest` als `application/manifest+json` · 2026-11-18 · `9b5720c`
