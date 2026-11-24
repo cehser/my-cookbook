@@ -13,8 +13,13 @@
  * Ein Eintrag verlässt die Vormerkung erst, wenn der Server seinen aktuellen
  * Stand hat (nach POST bzw. nachgeschobenem PUT). Gelöschte Einträge bleiben
  * als Löschung vorgemerkt (`deleted`), bis der Server das `DELETE`
- * bestätigt; bis dahin blenden Listenabrufe sie aus. Alle Zugriffe laufen
- * nacheinander (`locked`), die Übertragung als Single-Flight. Lese- und
+ * bestätigt; bis dahin blenden Listenabrufe sie aus. Jede Änderung liest,
+ * ändert und schreibt in einer IDB-readwrite-Transaktion
+ * (`updatePendingCreates`, W.55): IndexedDB führt sie in Aufrufreihenfolge
+ * und auch über Tabs hinweg nacheinander aus, Lesungen sehen alle vorher
+ * begonnenen Änderungen. Eine Kette je Tab (früher `locked`) ist deshalb
+ * nicht mehr nötig. Die Übertragung läuft als Single-Flight je Tab, über
+ * Tabs unter dem Übertragungs-Lock (`store/transferLock.ts`). Lese- und
  * Schreibfehler der IndexedDB werden geworfen; nach einem Lesefehler wird
  * nie geschrieben. Der Store ist dünner Aufrufer.
  */
@@ -27,7 +32,7 @@ import { deepCopyJSON } from "@/js/deepCopy";
 import { isEqualPlain } from "@/js/isEqualPlain";
 import {
   readPendingCreates,
-  writePendingCreates,
+  updatePendingCreates,
   type PendingCreate,
 } from "@/js/offlineCache";
 import { detailToRecipe, recipeToPayload } from "@/js/recipeMapping";
@@ -73,15 +78,6 @@ export class NotSignedInError extends Error {
 
 // --- Vormerkung ---
 
-let chain: Promise<unknown> = Promise.resolve();
-
-/** Lesen-Ändern-Schreiben ohne verlorene Änderung: ein Zugriff zur Zeit. */
-function locked<T>(fn: () => Promise<T>): Promise<T> {
-  const run = chain.then(fn, fn);
-  chain = run.catch(() => undefined);
-  return run;
-}
-
 // Gelöscht, aber noch nicht geschrieben: Eine vorher begonnene Lesung darf
 // das Rezept nicht zurück in die Liste bringen.
 const removing = new Set<string>();
@@ -94,7 +90,7 @@ let transferring: string | null = null;
 /** Einträge des angemeldeten Nutzers; wirft bei Lese- oder Sitzungsfehler. */
 async function ownEntries(): Promise<PendingCreate[]> {
   const sub = await currentUserSub();
-  const entries = await locked(readPendingCreates);
+  const entries = await readPendingCreates();
   return entries.filter((e) => sameUser(e.sub, sub));
 }
 
@@ -149,16 +145,16 @@ export async function addPending(
     throw new LocalSaveError(e);
   }
   if (!sub) throw new NotSignedInError();
+  const entry: PendingCreate = { recipe: copy, sub };
+  if (onlyNew) entry.onlyNew = true;
   try {
-    await locked(async () => {
-      const entries = await readPendingCreates();
-      const rest = entries.filter(
-        (e) => e.recipe.recipe_uuid !== copy.recipe_uuid,
-      );
-      const entry: PendingCreate = { recipe: copy, sub };
-      if (onlyNew) entry.onlyNew = true;
-      await writePendingCreates([...rest, entry]);
-    });
+    await updatePendingCreates((entries) => ({
+      next: [
+        ...entries.filter((e) => e.recipe.recipe_uuid !== copy.recipe_uuid),
+        entry,
+      ],
+      result: undefined,
+    }));
   } catch (e) {
     throw new LocalSaveError(e);
   }
@@ -180,17 +176,15 @@ export function updatePending(
   recipe: Recipe,
 ): Promise<false | { stillRejected: boolean }> {
   const copy = deepCopyJSON(recipe);
-  return locked(async () => {
-    const entries = await readPendingCreates();
+  return updatePendingCreates<false | { stillRejected: boolean }>((entries) => {
     const entry = entries.find(
       (e) => e.recipe.recipe_uuid === copy.recipe_uuid,
     );
-    if (!entry || entry.deleted) return false;
+    if (!entry || entry.deleted) return { result: false };
     entry.recipe = copy;
     const stillRejected = isForeign(entry);
     if (!stillRejected) delete entry.rejected;
-    await writePendingCreates(entries);
-    return { stillRejected };
+    return { next: entries, result: { stillRejected } };
   });
 }
 
@@ -207,27 +201,26 @@ export function markDeleted(
   uuid: string,
 ): Promise<"none" | "removed" | "marked"> {
   removing.add(uuid);
-  return locked(async () => {
-    const entries = await readPendingCreates();
+  return updatePendingCreates<"none" | "removed" | "marked">((entries) => {
     const entry = entries.find((e) => e.recipe.recipe_uuid === uuid);
-    if (!entry) return "none" as const;
-    if (entry.deleted) return "marked" as const;
+    if (!entry) return { result: "none" };
+    if (entry.deleted) return { result: "marked" };
     if (entry.rejected !== undefined || isForeign(entry)) {
-      await writePendingCreates(entries.filter((e) => e !== entry));
-      return "removed" as const;
+      return { next: entries.filter((e) => e !== entry), result: "removed" };
     }
     entry.deleted = true;
-    await writePendingCreates(entries);
-    return "marked" as const;
+    return { next: entries, result: "marked" };
   }).finally(() => removing.delete(uuid));
 }
 
 /** Eintrag endgültig entfernen. */
 function dropEntry(uuid: string): Promise<void> {
-  return locked(async () => {
-    const entries = await readPendingCreates();
+  return updatePendingCreates((entries) => {
     const rest = entries.filter((e) => e.recipe.recipe_uuid !== uuid);
-    if (rest.length !== entries.length) await writePendingCreates(rest);
+    return {
+      next: rest.length !== entries.length ? rest : undefined,
+      result: undefined,
+    };
   });
 }
 
@@ -324,13 +317,12 @@ async function dropAfterDeletion(uuid: string): Promise<void> {
  * 409 heißt hier immer „ID gehört einem anderen“ (`createWithClientId`).
  */
 function markRejected(uuid: string, status: number): Promise<void> {
-  return locked(async () => {
-    const entries = await readPendingCreates();
+  return updatePendingCreates((entries) => {
     const entry = entries.find((e) => e.recipe.recipe_uuid === uuid);
-    if (!entry) return;
+    if (!entry) return { result: undefined };
     entry.rejected = status;
     if (status === 409) entry.foreign = true;
-    await writePendingCreates(entries);
+    return { next: entries, result: undefined };
   });
 }
 
@@ -338,16 +330,16 @@ function markRejected(uuid: string, status: number): Promise<void> {
  * Aktueller Stand eines Eintrags direkt vor dem POST, `null`, wenn er
  * inzwischen gelöscht, entfernt oder abgelehnt ist. Die Liste des Laufs ist
  * ein älterer Schnappschuss: Ein dazwischen gelöschtes Rezept (`DELETE` →
- * 404, Eintrag entfernt) darf nicht doch noch angelegt werden.
+ * 404, Eintrag entfernt) darf nicht doch noch angelegt werden. Eine einzelne
+ * Lesung: Sie sieht jede vorher begonnene Änderung (IDB-Reihenfolge); eine
+ * Löschung danach überlässt das `DELETE` dem Lauf (`transferring`).
  */
-function stillOpen(uuid: string): Promise<PendingCreate | null> {
-  return locked(async () => {
-    const entry = (await readPendingCreates()).find(
-      (e) => e.recipe.recipe_uuid === uuid,
-    );
-    if (!entry || entry.deleted || entry.rejected !== undefined) return null;
-    return entry;
-  });
+async function stillOpen(uuid: string): Promise<PendingCreate | null> {
+  const entry = (await readPendingCreates()).find(
+    (e) => e.recipe.recipe_uuid === uuid,
+  );
+  if (!entry || entry.deleted || entry.rejected !== undefined) return null;
+  return entry;
 }
 
 /**
@@ -357,24 +349,24 @@ function stillOpen(uuid: string): Promise<PendingCreate | null> {
  * bearbeitet, den neueren Stand liefern (bleibt vorgemerkt); `deleted`, wenn
  * er inzwischen gelöscht wurde.
  */
-function settle(
-  sent: Recipe,
-): Promise<
+type Settled =
   | { status: "done" }
   | { status: "deleted" }
-  | { status: "changed"; recipe: Recipe }
-> {
-  return locked(async () => {
-    const entries = await readPendingCreates();
+  | { status: "changed"; recipe: Recipe };
+
+function settle(sent: Recipe): Promise<Settled> {
+  return updatePendingCreates<Settled>((entries) => {
     const entry = entries.find(
       (e) => e.recipe.recipe_uuid === sent.recipe_uuid,
     );
-    if (!entry || entry.deleted) return { status: "deleted" as const };
+    if (!entry || entry.deleted) return { result: { status: "deleted" } };
     if (!isEqualPlain(entry.recipe, sent)) {
-      return { status: "changed" as const, recipe: entry.recipe };
+      return { result: { status: "changed", recipe: entry.recipe } };
     }
-    await writePendingCreates(entries.filter((e) => e !== entry));
-    return { status: "done" as const };
+    return {
+      next: entries.filter((e) => e !== entry),
+      result: { status: "done" },
+    };
   });
 }
 

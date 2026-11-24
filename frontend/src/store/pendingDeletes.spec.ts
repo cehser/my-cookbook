@@ -13,6 +13,13 @@ vi.mock("idb-keyval", () => ({
   set: vi.fn(async (key: string, value: unknown) => {
     idb.keyval.set(key, structuredClone(value));
   }),
+  // Wie IndexedDB: eine Transaktion liest und schreibt in einem Zug
+  update: vi.fn(async (key: string, fn: (old: unknown) => unknown) => {
+    idb.keyval.set(
+      key,
+      structuredClone(fn(structuredClone(idb.keyval.get(key)))),
+    );
+  }),
 }));
 vi.mock("@/js/offlineCache", () => ({
   readFavorites: vi.fn(),
@@ -24,9 +31,17 @@ vi.mock("@/js/offlineCache", () => ({
   writeRecipes: vi.fn(async () => undefined),
   writeSettings: vi.fn(),
   readPendingCreates: vi.fn(async () => structuredClone(idb.pending ?? [])),
-  writePendingCreates: vi.fn(async (v: unknown) => {
-    idb.pending = structuredClone(v);
-  }),
+  updatePendingCreates: vi.fn(
+    async (
+      change: (entries: unknown[]) => { next?: unknown; result: unknown },
+    ) => {
+      const { next, result } = change(
+        structuredClone((idb.pending ?? []) as unknown[]),
+      );
+      if (next) idb.pending = structuredClone(next);
+      return result;
+    },
+  ),
 }));
 vi.mock("@/api/recipes", () => ({
   recipeApi: {

@@ -1,6 +1,7 @@
 /**
  * Offline-Cache in IndexedDB für Rezepte, Rezeptdetails, Settings und Favoriten,
- * dazu die Vormerkung lokal angelegter Rezepte (`pendingCreates`).
+ * dazu die Vormerkung lokal angelegter Rezepte (`pendingCreates`, Änderungen
+ * nur über `updatePendingCreates`).
  *
  * Einziger Zugriffspunkt auf diese Schlüssel. Der Cache ist Ersatz für die API
  * bei Offline oder API-Ausfall, keine eigene Datenquelle. Lesefehler (z. B.
@@ -18,7 +19,7 @@
  * und Details sind für alle Rollen gleich und bleiben.
  */
 
-import { delMany, get, set } from "idb-keyval";
+import { delMany, get, set, update } from "idb-keyval";
 import { sameUser } from "@/auth/userId";
 import { currentUserSub } from "@/auth/userManager";
 import { withoutListOnly } from "@/js/recipeMapping";
@@ -212,16 +213,43 @@ export async function readPendingCreates(): Promise<PendingCreate[]> {
   }
 }
 
-export async function writePendingCreates(
-  entries: PendingCreate[],
-): Promise<void> {
+const storablePending = (entries: PendingCreate[]) =>
+  entries.map((e) => ({ ...e, recipe: withoutListOnly(e.recipe) }));
+
+/**
+ * Ergebnis einer Änderung der Vormerkung: `next` ist die neue Liste
+ * (fehlt: nichts schreiben), `result` gibt `updatePendingCreates` zurück.
+ */
+export interface PendingChange<T> {
+  next?: PendingCreate[];
+  result: T;
+}
+
+/**
+ * Vormerkung in **einer** IDB-readwrite-Transaktion lesen, ändern und
+ * schreiben (`idb-keyval` `update()`, W.55): IndexedDB führt solche
+ * Transaktionen auch über Tabs hinweg nacheinander aus, keine Änderung geht
+ * verloren. `change` muss synchron sein (ein `await` beendete die
+ * Transaktion); alles Asynchrone vorher auflösen. Lese- und Schreibfehler
+ * sowie Ausnahmen aus `change` werden geworfen, dann wird nichts
+ * geschrieben.
+ */
+export async function updatePendingCreates<T>(
+  change: (entries: PendingCreate[]) => PendingChange<T>,
+): Promise<T> {
+  let outcome: PendingChange<T> | undefined;
   try {
-    await set(
-      KEY_PENDING_CREATES,
-      entries.map((e) => ({ ...e, recipe: withoutListOnly(e.recipe) })),
-    );
+    await update(KEY_PENDING_CREATES, (old: unknown) => {
+      const entries = (old as PendingCreate[] | undefined) ?? [];
+      for (const entry of entries) {
+        if (entry?.recipe) normalizeRecipeTimes(entry.recipe);
+      }
+      outcome = change(entries);
+      return outcome.next ? storablePending(outcome.next) : old;
+    });
   } catch (e) {
-    console.warn(`[OfflineCache] Schreiben der Vormerkung fehlgeschlagen`, e);
+    console.warn(`[OfflineCache] Änderung der Vormerkung fehlgeschlagen`, e);
     throw e;
   }
+  return outcome!.result;
 }
