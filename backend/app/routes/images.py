@@ -92,9 +92,9 @@ async def upload_image(
             detail=f"Datei zu groß. Maximum: {settings.max_upload_size_mb} MB",
         )
 
-    next_order = await image_service.next_sort_order(recipe_id, kind, db)
     ext = Path(file.filename or "upload.jpg").suffix.lower() or ".jpg"
 
+    # Verarbeitung (CPU, Dateien, bei großen Fotos Sekunden) vor der Sperre
     try:
         stored = image_service.store_image_files(recipe_id, content, ext)
     except Exception as err:
@@ -112,15 +112,34 @@ async def upload_image(
         file_path=stored.file_path,
         thumbnail_path=stored.thumbnail_path,
         file_size=len(content),
-        sort_order=next_order,
         kind=kind,
         uploaded_by=user.oidc_sub,
     )
-    db.add(db_image)
-    await db.commit()
+    try:
+        await _lock_recipe_row(recipe_id, db)
+        db_image.sort_order = await image_service.next_sort_order(recipe_id, kind, db)
+        db.add(db_image)
+        await db.commit()
+    except BaseException:
+        # Ohne Commit war die Zeile nie sichtbar, die Dateien also nie ausgeliefert
+        image_service.delete_image_files(db_image)
+        raise
     await db.refresh(db_image)
 
     return _image_to_dict(db_image)
+
+
+async def _lock_recipe_row(recipe_id: uuid.UUID, db: AsyncSession) -> None:
+    """Rezeptzeile bis zum Commit sperren (``FOR NO KEY UPDATE``), sonst 404.
+
+    Schließt andere Uploads und die Bildübernahme (``FOR UPDATE``) aus, damit
+    ``sort_order`` und die Foto-Prüfung der Übernahme stimmen; FK-Einfügungen
+    (``FOR KEY SHARE``: Favoriten, Freigaben, Tags) warten nicht. Nur ``Recipe.id``
+    wird gelesen, die Zeile nicht geändert: kein ``before_update``, Revision bleibt (O7).
+    """
+    stmt = select(Recipe.id).where(Recipe.id == recipe_id).with_for_update(key_share=True)
+    if (await db.execute(stmt)).first() is None:
+        raise HTTPException(status_code=404, detail="Rezept nicht gefunden")
 
 
 # ---------------------------------------------------------------------------
