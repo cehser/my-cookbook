@@ -35,7 +35,7 @@
 - keine
 
 ## Nacharbeit
-- keine
+- Runde 1 (22:24 – 22:26, 2 min): Merge-Konflikt mit `main` (W.74, `39c64ff`) in `backend/tests/db/test_revision.py` → `7e3a9f5` (Merge von `main`). Konflikt nur im Importblock (`json` aus W.56, `logging` aus W.74), beide behalten; die Testgruppen beider Seiten hingen ohne Überschneidung an. `backend-db.md` automatisch zusammengeführt. Verifikation erneut: `uv sync --frozen`, `uv audit` (keine Funde), `ruff check`, `ruff format --check` ok, `pytest` mit DB (`postgres:16-alpine`, freier Port) → 509 passed in 44,9 s.
 
 ## Abweichungen vom Auftrag
 - **Lesestelle im Frontend nicht geändert** (Auftrag 2: Fundstellen im Umfang; zugleich „Nicht in diesem Auftrag: Frontend“ und „Frontend nur lesend“). Fund: `frontend/src/js/recipeMapping.ts` `detailToRecipe` setzt `lastUpdated: detail.updated_at` und spreizt danach `...data`; ein `lastUpdated` im gespeicherten `data` (Altbestand) **überschreibt** damit `updated_at`. `first_image_id` und `created_by` sind dort korrekt ausgeschlossen bzw. nachgesetzt. Auswirkung: Für Rezepte mit Altbestand trägt die Detailfassung einen alten Zeitstempel (Sortierung „zuletzt geändert“ in `HomeView`, sobald die Detailfassung in der Liste landet), bis das Rezept einmal gespeichert ist. Kein Backend-Leser gefunden: Antwortfelder kommen aus Spalten bzw. `recipe_images`, `RecipeListItem` liest aus `data` nur `author`, `subtitle`, `imageurl`; `SharedRecipe.vue` setzt beide Felder explizit. Siehe Folgepunkte.
