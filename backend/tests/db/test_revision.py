@@ -306,7 +306,9 @@ async def test_concurrent_puts_with_same_base(
     # laufen sie sicher gleichzeitig. Ohne Sperre vor der Prüfung kämen beide durch.
     async with db_engine.connect() as holder:
         tx = await holder.begin()
-        await holder.execute(select(Recipe.id).where(Recipe.id == rid).with_for_update())
+        await holder.execute(
+            select(Recipe.id).where(Recipe.id == rid).with_for_update(key_share=True)
+        )
         requests = asyncio.gather(
             *(
                 _put(
@@ -332,6 +334,51 @@ async def test_concurrent_puts_with_same_base(
     loser = next(r for r in results if r.status_code == 409).json()
     assert loser["detail"]["current"] == winner
     assert await _detail(db_client, created["id"]) == winner
+
+
+async def test_lock_during_download_lets_favorites_through(
+    db_client: httpx.AsyncClient,
+    as_db_user,
+    uploads: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    db_engine: AsyncEngine,
+) -> None:
+    # Der bedingte PUT hält die Zeile bis zum Commit, auch während des Downloads. Als
+    # FOR NO KEY UPDATE: Ein Favorit (FK auf recipes, FOR KEY SHARE) wartet nicht darauf.
+    user = await as_db_user("editor")
+    created = await _create(db_client)
+    downloading, release = asyncio.Event(), asyncio.Event()
+
+    async def _slow_fetch(_url: str) -> bytes:
+        downloading.set()
+        await release.wait()
+        return _png()
+
+    monkeypatch.setattr(image_download, "fetch_image_bytes", _slow_fetch)
+    put = asyncio.create_task(
+        _put(
+            db_client,
+            created["id"],
+            data={**CONTENT, "imageurl": "https://example.org/bild.jpg"},
+            base_revision=created["revision"],
+            revision=_new(),
+        )
+    )
+    try:
+        async with asyncio.timeout(10):
+            await downloading.wait()
+        async with db_engine.begin() as conn:
+            await conn.execute(text("SET LOCAL lock_timeout = '2s'"))
+            await conn.execute(
+                text("INSERT INTO favorites (user_id, recipe_id) VALUES (:u, :r)"),
+                {"u": user.oidc_sub, "r": uuid.UUID(created["id"])},
+            )
+    finally:
+        release.set()
+        r = await put
+
+    assert r.status_code == 200, r.text
+    assert r.json()["first_image_id"]
 
 
 # ---------------------------------------------------------------------------

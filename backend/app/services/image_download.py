@@ -214,8 +214,10 @@ async def fetch_image_bytes(url: str) -> bytes:
 async def _has_photo(recipe_id: uuid.UUID, db: AsyncSession) -> bool:
     """Hat das Rezept schon ein Foto (Vorlagen zählen nicht, wie ``_external_image_filter``)?
 
-    Ohne Autoflush: Eine noch nicht geschriebene Änderung am Rezept (PUT) sperrte sonst
-    seine Zeile schon jetzt, also auch während des Downloads.
+    Ohne Autoflush: Eine noch nicht geschriebene Änderung am Rezept (unbedingter PUT, POST)
+    sperrte sonst seine Zeile schon jetzt, also auch während des Downloads. Ausnahme: Der
+    bedingte PUT (``base_revision``) hält die Zeile bewusst schon vor dem Download bis zum
+    Commit gesperrt (``FOR NO KEY UPDATE``, Rule ``backend-db.md`` „Revision“).
     """
     with db.no_autoflush:
         found = await db.scalar(

@@ -120,13 +120,18 @@ async def _recipe_response(recipe: Recipe, db: AsyncSession) -> RecipeResponse:
 async def _lock_recipe_or_404(recipe_id: uuid.UUID, db: AsyncSession) -> Recipe:
     """Rezeptzeile bis zum Ende der Transaktion sperren und frisch aus der DB lesen.
 
+    Bewusst bis zum Commit, auch während eines Downloads der ``imageurl`` (bis 30 s):
+    Prüfung und Schreiben sind atomar, andere Schreiber desselben Rezepts warten.
+    ``FOR NO KEY UPDATE`` (``key_share``): schließt andere bedingte PUTs aus, lässt aber
+    FK-Einfügungen (Favoriten, Freigaben, Bilder, Tags; ``FOR KEY SHARE``) durch.
+
     ``populate_existing``: Die Identity Map (``expire_on_commit=False``) hielte sonst einen
     älteren Stand, gegen den die Revision verglichen würde.
     """
     result = await db.execute(
         select(Recipe)
         .where(Recipe.id == recipe_id)
-        .with_for_update()
+        .with_for_update(key_share=True)
         .execution_options(populate_existing=True)
     )
     recipe = result.scalar_one_or_none()
