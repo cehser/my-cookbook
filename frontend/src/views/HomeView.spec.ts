@@ -44,6 +44,8 @@ vi.mock("@/composables/useRecipeDelete", () => ({
   useRecipeDelete: () => ({ deleteRecipe: vi.fn() }),
 }));
 
+import { useImportPages } from "@/composables/useImportPages";
+import { writeNewRecipeDraft } from "@/composables/useNewRecipe";
 import HomeView from "./HomeView.vue";
 
 function render(role: string) {
@@ -149,6 +151,7 @@ describe("HomeView: KI-Import als AppSheet", () => {
 
   afterEach(() => {
     document.body.innerHTML = "";
+    useImportPages().resetImport();
   });
 
   it("öffnet den Dialog „KI-Import“, Schließen baut den Inhalt ab", async () => {
@@ -156,11 +159,21 @@ describe("HomeView: KI-Import als AppSheet", () => {
     const dialog = body().find("[role=dialog]");
     expect(dialog.text()).toContain("KI-Import");
     expect(body().find("#stub-import").exists()).toBe(true);
+    // Offen/zu im Importzustand: recognize entscheidet danach (W.66)
+    expect(useImportPages().dialogOpen.value).toBe(true);
 
     await body().find("[data-testid=sheet-backdrop]").trigger("click");
     await nextTick();
     expect(body().find("#stub-import").exists()).toBe(false);
+    expect(useImportPages().dialogOpen.value).toBe(false);
     w.unmount();
+  });
+
+  it("Startseite verlassen bei offenem Dialog: gilt als geschlossen (W.66)", async () => {
+    const w = await openImport();
+    expect(useImportPages().dialogOpen.value).toBe(true);
+    w.unmount();
+    expect(useImportPages().dialogOpen.value).toBe(false);
   });
 
   it("nach dem Import: Dialog zu, Scroll-Sperre aufgehoben", async () => {
@@ -229,6 +242,22 @@ describe("HomeView: Neues Rezept und Entwürfe (7.1)", () => {
       ]),
     );
     expect(w.text()).toContain("2 Entwürfe");
+    w.unmount();
+  });
+
+  it("KI-Import bei geschlossenem Dialog (W.66): neuer Entwurf erscheint ohne Neuladen", async () => {
+    const w = render("editor");
+    expect(chips(w)).toEqual([]);
+
+    await writeNewRecipeDraft("user-a", {
+      recipe_uuid: "k1",
+      recipe_name: "Apfelkuchen",
+    } as Recipe);
+    await flushPromises();
+
+    expect(chips(w)).toEqual([
+      { text: "Apfelkuchen", href: "/edit/k1/apfelkuchen?neu=1" },
+    ]);
     w.unmount();
   });
 

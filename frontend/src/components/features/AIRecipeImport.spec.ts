@@ -86,22 +86,38 @@ async function recognizeTwoPages() {
 /** Ziel der Navigation: Editor im Modus „neu“ (7.1) */
 const NEW_EDITOR = /^\/edit\/[0-9a-f-]{36}\/apfelkuchen\?neu=1$/;
 
-/** Erkennung bei geschlossenem Dialog; liefert den wieder geöffneten. */
+/**
+ * Erkennung bei geschlossenem Dialog, ohne dass ein Entwurf entstand (hier
+ * fehlt `ImportNotice`, wie ohne Sitzung, W.66); liefert den wieder geöffneten.
+ */
 async function recognizedWhileClosed() {
   addPages("1");
   const call = pendingCall();
   vi.mocked(aiApi.importImages).mockImplementation(call.impl);
   const first = mount(AIRecipeImport);
   await button(pane(first, 0), "Erkennen").trigger("click");
-  first.unmount();
+  closeDialog(first);
   call.resolve(aiRecipe);
   await flushPromises();
-  return { again: mount(AIRecipeImport), call };
+  return { again: openDialog(), call };
+}
+
+/** Wie das Sheet in HomeView: Inhalt nur bei offenem Dialog gemountet */
+function openDialog() {
+  useImportPages().dialogOpen.value = true;
+  return mount(AIRecipeImport);
+}
+
+function closeDialog(w: VueWrapper) {
+  useImportPages().dialogOpen.value = false;
+  w.unmount();
 }
 
 beforeEach(() => {
   vi.resetAllMocks();
   useImportPages().resetImport();
+  // Gemountet heißt offen (Sheet); geschlossen nur über closeDialog
+  useImportPages().dialogOpen.value = true;
 });
 
 describe("AIRecipeImport: Rohantwort (JSON)", () => {
@@ -176,9 +192,14 @@ describe("AIRecipeImport: Schließen und Wiederöffnen", () => {
     again.unmount();
   });
 
-  it("geschlossen während der Erkennung: läuft weiter, Ergebnis beim Öffnen, „In den Editor“", async () => {
+  it("geschlossen während der Erkennung: läuft weiter, ohne Entwurf Ergebnis beim Öffnen, „In den Editor“", async () => {
     const { again, call } = await recognizedWhileClosed();
     expect(call.signal()?.aborted).toBe(false);
+    // Ende bei geschlossenem Dialog gemeldet (ImportNotice legt den Entwurf an)
+    expect(useImportPages().background.value).toEqual({
+      ok: true,
+      from: "images",
+    });
     // Kein Sprung ohne Zutun, solange der Dialog zu war
     expect(push).not.toHaveBeenCalled();
     expect(again.text()).toContain("Rezept erkannt: Apfelkuchen");
@@ -196,9 +217,9 @@ describe("AIRecipeImport: Schließen und Wiederöffnen", () => {
     vi.mocked(aiApi.importImages).mockImplementation(pendingCall().impl);
     const first = mount(AIRecipeImport);
     await button(pane(first, 0), "Erkennen").trigger("click");
-    first.unmount();
+    closeDialog(first);
 
-    const again = mount(AIRecipeImport);
+    const again = openDialog();
     expect(again.find("[role=status]").text()).toContain("Rezept wird erkannt");
     again.unmount();
   });
@@ -305,6 +326,8 @@ describe("AIRecipeImport: Erkennen → Editor (7.1, A-02)", () => {
     expect(push.mock.calls[0][0]).toMatch(NEW_EDITOR);
     expect(useImportPages().pages.value).toEqual([]);
     expect(useImportPages().result.value).toBeNull();
+    // Kein Entwurf und kein Toast über ImportNotice (W.66)
+    expect(useImportPages().background.value).toBeNull();
     expect(w.text()).not.toContain("Rezept importieren");
     w.unmount();
   });
