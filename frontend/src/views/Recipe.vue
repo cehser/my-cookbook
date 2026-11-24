@@ -210,7 +210,11 @@ function goBack() {
         >
           <i
             class="bi"
-            :class="isFavorite ? 'bi-star-fill text-warning' : 'bi-star'"
+            :class="
+              isFavorite
+                ? 'bi-star-fill favorite-icon favorite-on-dark'
+                : 'bi-star'
+            "
           ></i>
         </button>
         <AppMenu label="Menü">
@@ -275,7 +279,7 @@ function goBack() {
       <h1 class="visually-hidden">Rezept</h1>
       <div class="alert alert-info text-center">
         <i class="bi bi-hourglass-split"></i>
-        Dein Account wartet auf Freigabe durch einen Admin.
+        Dein Account wartet auf Freigabe.
       </div>
     </BContainer>
 

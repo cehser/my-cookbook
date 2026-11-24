@@ -63,14 +63,14 @@ describe("Administration", () => {
     const sections = w.findAll("section");
     expect(sections.map((s) => s.attributes("id"))).toEqual([
       "nutzer",
-      "freigaben",
+      "links",
       "export-import",
       "ki-import",
       "wartung",
     ]);
     expect(sections.map((s) => s.find("h2").text())).toEqual([
       "Nutzer",
-      "Freigaben",
+      "Geteilte Links",
       "Export und Import",
       "KI-Import",
       "Wartung",
@@ -82,7 +82,7 @@ describe("Administration", () => {
     // Sprungleiste verlinkt jeden Abschnitt
     expect(w.findAll(".admin-toc a").map((a) => a.attributes("href"))).toEqual([
       "#nutzer",
-      "#freigaben",
+      "#links",
       "#export-import",
       "#ki-import",
       "#wartung",
@@ -139,12 +139,12 @@ describe("Administration", () => {
       },
     );
     try {
-      const w = await render({ role: "admin" }, "/administration#freigaben");
+      const w = await render({ role: "admin" }, "/administration#links");
       expect(scrollIntoView).toHaveBeenCalledTimes(1);
       onResize!(); // Nutzer geladen, Seite wächst
       expect(scrollIntoView).toHaveBeenCalledTimes(2);
       expect(scrollIntoView.mock.contexts.at(-1)).toBe(
-        document.getElementById("freigaben"),
+        document.getElementById("links"),
       );
       window.dispatchEvent(new Event("touchstart"));
       expect(disconnect).toHaveBeenCalledOnce();

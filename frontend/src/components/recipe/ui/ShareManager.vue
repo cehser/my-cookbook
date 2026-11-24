@@ -217,7 +217,7 @@ watch(
           <div
             v-if="share.expires_at"
             class="share-meta"
-            :class="{ 'text-warning': isExpiringSoon(share.expires_at) }"
+            :class="{ 'share-expiring': isExpiringSoon(share.expires_at) }"
           >
             <i class="bi bi-clock" aria-hidden="true"></i> Läuft ab:
             {{ formatDateTime(share.expires_at) }}
@@ -296,6 +296,11 @@ watch(
   margin-top: var(--space-1);
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
+}
+
+/* Läuft bald ab: Hinweis-Schrift wie in der Verwaltung */
+.share-meta.share-expiring {
+  color: var(--color-warning-text);
 }
 
 .share-fresh {

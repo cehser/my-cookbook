@@ -51,6 +51,7 @@ function render(
     canDelete = false,
     local = null as "pending" | "rejected" | null,
     compact = false,
+    favorites = [] as string[],
   } = {},
 ) {
   store.settings = settings;
@@ -58,7 +59,7 @@ function render(
   store.canDelete = () => canDelete;
   store.localStatus = () => local;
   store.recipes = [recipe, other];
-  store.favorites = [];
+  store.favorites = favorites;
   mounted = mount(RecipeCard, {
     attachTo: document.body,
     props: {
@@ -115,6 +116,32 @@ describe("RecipeCard", () => {
     const w = render({ role: "readonly" });
     expect(star(w).exists()).toBe(true);
     expect(toggle(w).exists()).toBe(false);
+  });
+
+  it("ohne Bild Platzhalter aus Tokens statt Bilddatei (H-07)", async () => {
+    const w = render({ role: "readonly" });
+    expect(w.find("img").attributes("src")).toBe("/bild.jpg");
+    await w.setProps({ picture_src: "" });
+    expect(w.find("img").exists()).toBe(false);
+    expect(w.find(".card-img-placeholder .bi-image").exists()).toBe(true);
+    // Symbole in Textfarbe statt Weiß (Klasse steuert das CSS)
+    expect(w.classes()).toContain("no-image");
+  });
+
+  it("gefüllter Stern: Bernstein ohne Bild, helles Gelb auf dem Bild", async () => {
+    const w = render({ role: "readonly" }, { favorites: ["r1"] });
+    const icon = () => star(w).find("i");
+    expect(icon().classes()).toEqual(
+      expect.arrayContaining([
+        "bi-star-fill",
+        "favorite-icon",
+        "favorite-on-dark",
+      ]),
+    );
+    expect(w.classes()).not.toContain("no-image");
+    await w.setProps({ picture_src: "" });
+    expect(icon().classes()).toContain("favorite-icon");
+    expect(icon().classes()).not.toContain("favorite-on-dark");
   });
 
   it("kein Stern für pending", () => {

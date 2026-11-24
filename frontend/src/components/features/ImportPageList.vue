@@ -152,8 +152,8 @@ async function shift(id: number, index: number, delta: -1 | 1) {
   min-width: 1.5rem;
   padding: 0 0.4rem;
   border-radius: var(--radius-md);
-  background: rgba(0, 0, 0, 0.65);
-  color: #fff;
+  background: var(--color-image-label);
+  color: var(--color-text-on-image);
   text-align: center;
   font-size: 0.85rem;
 }

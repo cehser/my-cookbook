@@ -1,5 +1,5 @@
 /**
- * Bilder vor dem AI-Import im Client verkleinern (ohne Abhängigkeit).
+ * Bilder vor dem KI-Import im Client verkleinern (ohne Abhängigkeit).
  *
  * Lange Kante höchstens `MAX_EDGE_PX`, kleinere Bilder werden nicht vergrößert.
  * Das Ergebnis ist immer ein JPEG; das wandelt auch HEIC und PNG um. Die

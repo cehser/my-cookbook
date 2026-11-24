@@ -199,7 +199,7 @@ async def admin_revoke_share(
     result = await db.execute(select(RecipeShare).where(RecipeShare.id == share_id))
     share = result.scalar_one_or_none()
     if share is None:
-        raise HTTPException(status_code=404, detail="Share-Link nicht gefunden")
+        raise HTTPException(status_code=404, detail="Link nicht gefunden")
     share.is_active = False
     await db.commit()
 
@@ -229,7 +229,7 @@ async def update_user_role(
     result = await db.execute(select(AppUser).where(AppUser.oidc_sub == user_id))
     user = result.scalar_one_or_none()
     if user is None:
-        raise HTTPException(status_code=404, detail="User nicht gefunden")
+        raise HTTPException(status_code=404, detail="Nutzer nicht gefunden")
 
     user.role = body.role
     await db.commit()

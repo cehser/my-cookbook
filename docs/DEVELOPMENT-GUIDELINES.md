@@ -208,6 +208,60 @@ Sheets und Dialoge nur über `components/common/AppSheet.vue`, Menüs über `App
 
 **ESLint:** `no-restricted-globals` / `no-restricted-properties` für `confirm`
 
+### 6.5 Farben und Kontraste
+
+- Farben nur aus den Design-Tokens (`--color-*` in `App.vue`, hell und dunkel). Komponenten setzen keine eigenen Farbwerte, auch kein `#fff` oder `rgba(…)` außer in Schatten.
+- Bootstrap liest die Tokens über `src/assets/bootstrap-theme.css` (in `main.ts` nach `bootstrap.css` eingebunden): `btn-primary`/`outline-primary` Olivgrün, `btn-secondary`/`btn-light` neutral, `btn-outline-secondary` mit kräftigem Rand, `btn-danger`, Reiter, Fokusringe, Formular-Auswahl, `alert-info`/`alert-warning`, Fortschritt. Neue Bootstrap-Komponenten dort abbilden, nicht je Komponente. Bootstrap-Blau kommt nicht vor.
+- Tags als `badge tag-badge` (gewählt: `is-selected`), kleine Kennzahlen als `badge info-badge`.
+- Favoriten-Stern gefüllt als `favorite-icon` (auf Chrome und Bildern zusätzlich `favorite-on-dark`), nie `text-warning`. `text-warning` ist Hinweis-Schrift (`--color-warning-text`), `alert-success` und `--color-success` sind Erfolg aus Tokens.
+- Symbole auf Bildern weiß mit Schatten; auf dem Platzhalter ohne Bild in Textfarbe (`.no-image` an der Karte).
+- Statusleiste iOS: `apple-mobile-web-app-status-bar-style` `black` (Inhalt unter der Leiste, dunkle Leiste zur dunklen Kopfzeile), `theme-color` je Farbschema per `media` (folgt dem System, nicht der Darstellungswahl im Profil).
+- Schrift auf Primär bzw. Gefahr immer über `--color-text-on-primary`/`--color-text-on-danger` (hell Weiß, dunkel dunkel).
+- Ziel: Text ≥ 4,5:1, Bedienelemente und Ränder ≥ 3:1 (WCAG 1.4.3, 1.4.11), in beiden Themes. Nachgerechnet (U.10):
+
+  | Paar | hell | dunkel |
+  |---|---|---|
+  | Text / Fläche (`surface`, `surface-raised`) | 13,40 / 14,72 | 13,84 / 12,12 |
+  | Grau (`text-muted`) / Fläche, erhöhte Fläche | 5,63 / 6,18 | 6,38 / 5,58 |
+  | Grau / `primary-subtle`, `divider` | 5,30 / 5,24 | 4,78 / 5,06 |
+  | Primär als Text / Fläche, erhöhte Fläche | 5,15 / 5,65 | 6,47 / 5,66 |
+  | Primär (Tag-Text) / `primary-subtle` (Tag) | 4,85 | 4,85 |
+  | Schrift auf Primär (normal / Hover) | 5,79 / 7,52 | 6,47 / 8,15 |
+  | Chrome-Text / Chrome | 10,66 | 14,39 |
+  | Chrome-muted (inaktive Tabs) / Chrome | 6,13 | 7,48 |
+  | Gefahr als Text / Fläche, erhöhte Fläche | 4,83 / 5,31 | 5,94 / 5,21 |
+  | Schrift auf Gefahr | 5,44 | 5,94 |
+  | Hinweis (`warning-text` / `warning-bg`) | 7,28 | 8,22 |
+  | Text auf neutralem Knopf | 11,89 | 9,46 |
+  | Rand Umrissknopf (Grau) / erhöhte Fläche | 6,18 | 5,58 |
+  | Platzhalter-Symbol / Platzhalter-Fläche | 5,00 | 5,58 |
+  | Stern und ⋮ auf Karte ohne Bild (Text / Platzhalter) | 11,89 | 12,12 |
+  | Hinweis-Schrift (`text-warning`, „Läuft ab“) / erhöhte Fläche | 7,80 | 9,32 |
+  | Erfolg (`success`) / `success-bg`, erhöhte Fläche | 5,32 / 6,15 | 7,69 / 8,47 |
+  | Favorit (`favorite`) / Fläche, erhöhte Fläche, Platzhalter | 3,91 / 4,29 / 3,47 | 10,64 / 9,32 / 9,32 |
+  | Favorit hell (`favorite-bright`) / Chrome | 7,41 | 11,35 |
+  | Fokusring (Primär, Alpha 0,8) / Fläche, erhöhte Fläche | 3,45 / 3,68 | 4,62 / 4,17 |
+  | deaktiviert (Grau mit Deckkraft 0,65) / erhöhte Fläche | 2,88 | 3,23 |
+
+  Deaktivierte Elemente sind von 1.4.3 ausgenommen; sie sollen sich sichtbar von aktiven unterscheiden (blasser Rand, graue Schrift), nicht 4,5:1 erreichen. Neue Token-Paare nachrechnen und hier eintragen.
+
+### 6.6 Begriffe (Glossar)
+
+Verbindlich für alle Texte in `src`, auch `aria-label`, Toasts, Fehlermeldungen und das PDF, sowie Backend-Meldungen, die das Frontend zeigt (freigegeben 2026-11-23):
+
+| Bereich | Begriff | ersetzt |
+|---|---|---|
+| Import | **KI-Import**, Verb **Erkennen** | „AI-Import“, „AI-Rezept-Import“ |
+| Rollen | **Wartet auf Freigabe / Lesen / Bearbeiten / Verwalten** (`roleLabel`) | englische Rollennamen |
+| Teilen | Aktion **Teilen**, Objekt **Link**; in der Verwaltung Abschnitt **Geteilte Links** (Anker `#links`) | „Share-Link“, „Token“, „Freigaben“ für Links |
+| Freigabe | nur für das Freischalten wartender Nutzer („Wartet auf Freigabe“, „Freischalten als …“) | — |
+| Menge | Editor **Ergibt**; Ansicht Zahl + Einheit des Rezepts; fehlt die Einheit: **Portionen** | „Units“ |
+| Editor | **Speichern, Schließen, Entwurf, Verwerfen, Abschnitt, Weitere Angaben** | — |
+| Zeiten | **Std.**, **Min.** | „h“, „Minuten“ in Anzeigen |
+| Rückfragen | Verb auf dem Knopf (**Löschen/Behalten**, **Abmelden/Angemeldet bleiben**) | „OK/Abbrechen“ |
+
+`src/glossary.spec.ts` sucht nach den ersetzten Begriffen („AI-Import“, „Share-Link“, „Units“, „Freigaben“); neue ersetzte Begriffe dort ergänzen.
+
 ---
 
 ## 7. Dateistruktur

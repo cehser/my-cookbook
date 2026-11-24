@@ -112,7 +112,7 @@ export function useRecipeHelper(
     ) {
       return current_recipe.value.yields[0].unit;
     }
-    return "Units";
+    return "Portionen";
   });
 
   // Computed: Yields value (getter only, setter via setYieldsValue)
@@ -133,10 +133,11 @@ export function useRecipeHelper(
   });
 
   /**
-   * Get the thumbnail URL for a recipe (for galleries/lists).
+   * Vorschaubild für Karten, leer ohne Bild: Die Karte zeigt dann ihren
+   * Platzhalter aus Tokens (H-07) statt `placeholder-image.png`.
    */
   function recipeThumbnailSrc(recipe: Recipe): string {
-    return recipeImageSrc(recipe, "thumbnail");
+    return ownImageSrc(recipe, "thumbnail");
   }
 
   /**

@@ -5,7 +5,16 @@
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <!-- Statusleiste (X-10): "black" = schwarze Leiste mit weißer Schrift, Inhalt
+         darunter, passend zur dunklen Kopfzeile (Chrome). Nicht
+         "black-translucent": Der Inhalt läge unter der Leiste, im Safe-Area-
+         Streifen stünde weiße Schrift auf der hellen Fläche (body-Padding).
+         Bereits installierte PWAs übernehmen eine Änderung erst nach erneutem
+         Hinzufügen zum Home-Bildschirm. -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
+    <!-- Browser-Leiste in der Chrome-Farbe (--color-chrome hell/dunkel) -->
+    <meta name="theme-color" content="#3b3531" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#161311" media="(prefers-color-scheme: dark)">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <link rel="icon" type="image/svg+xml" href="/img/favicon.svg"/>
     <link rel="icon" type="image/png" sizes="32x32" href="/img/icon-32x32.png"/>

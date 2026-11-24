@@ -18,7 +18,7 @@ import AdminMaintenance from "@/components/admin/AdminMaintenance.vue";
 /** Abschnitte in Reihenfolge; `id` ist der Anker (`/administration#nutzer`). */
 const ADMIN_SECTIONS = [
   { id: "nutzer", title: "Nutzer", icon: "bi-people" },
-  { id: "freigaben", title: "Freigaben", icon: "bi-link-45deg" },
+  { id: "links", title: "Geteilte Links", icon: "bi-link-45deg" },
   { id: "export-import", title: "Export und Import", icon: "bi-box-seam" },
   { id: "ki-import", title: "KI-Import", icon: "bi-robot" },
   { id: "wartung", title: "Wartung", icon: "bi-tools" },
@@ -26,7 +26,7 @@ const ADMIN_SECTIONS = [
 
 const COMPONENTS = {
   nutzer: AdminUsers,
-  freigaben: AdminShares,
+  links: AdminShares,
   "export-import": AdminExportImport,
   "ki-import": AdminAi,
   wartung: AdminMaintenance,
@@ -328,17 +328,8 @@ async function jump(id: string) {
   background: var(--color-primary-hover);
 }
 
-/* Dunkel ist das Primärgrün hell: dunkle Schrift statt Weiß (Kontrast) */
-html[data-bs-theme="dark"] #administration .admin-btn-primary {
-  color: var(--color-surface);
-}
-
 #administration .admin-btn-danger {
   color: var(--color-danger);
-}
-
-html[data-bs-theme="dark"] #administration .admin-btn-danger {
-  color: #ff8a7a;
 }
 
 #administration .admin-select {

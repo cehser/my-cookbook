@@ -52,7 +52,7 @@ withDefaults(
         <span
           v-for="(tag, idx) in recipe.tags"
           :key="idx"
-          class="badge bg-light text-dark me-1"
+          class="badge tag-badge me-1"
           >{{ tag }}</span
         >
       </div>
@@ -78,11 +78,7 @@ withDefaults(
   width: 100%;
   position: absolute;
   bottom: 0;
-  background-color: rgba(230, 230, 230, 0.6);
-}
-
-[data-bs-theme="dark"] .with-image #recipe_title {
-  background-color: rgba(30, 28, 26, 0.75);
+  background-color: var(--color-image-scrim);
 }
 
 /* Ohne Bild: Titelblock im Fluss */

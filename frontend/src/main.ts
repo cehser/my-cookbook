@@ -9,6 +9,8 @@ import { setupSwUpdate } from "./js/swUpdate";
 import "bootstrap/dist/css/bootstrap.css";
 import "bootstrap-vue-next/dist/bootstrap-vue-next.css";
 import "bootstrap-icons/font/bootstrap-icons.css";
+// Nach Bootstrap: Abbildung auf die Design-Tokens (gewinnt bei gleicher Spezifität)
+import "./assets/bootstrap-theme.css";
 
 const app = createApp(App);
 
