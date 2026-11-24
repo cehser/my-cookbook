@@ -702,9 +702,16 @@ describe("Edit: verlinktes Bild entfernen (E6, U.25)", () => {
         return { status: "created", detail: { id: "k4" } };
       });
       const w = await openImported("og");
+      expect(note(w).exists()).toBe(true);
       await save(w);
       expect(sent).toHaveLength(1);
-      expect(JSON.stringify(sent[0])).not.toContain("jsonld");
+      // Weder Herkunft noch Seite im Rezept (die Vorlage hat keine `source_url`)
+      const json = JSON.stringify(sent[0]);
+      expect(json).not.toContain(origin("og").pageUrl);
+      expect(Object.values(sent[0])).not.toContain("og");
+      expect(Object.keys(sent[0])).not.toEqual(
+        expect.arrayContaining(["imageOrigin"]),
+      );
       expect(sent[0].imageurl).toBe(LINK);
       expect(note(w).exists()).toBe(false);
     });
