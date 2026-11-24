@@ -216,7 +216,8 @@ Verglichen wird nach derselben Normalisierung, die der Editor beim Laden anwende
 - **Minimal-Sheet** über `useConfirm().choose` (Action-Sheet auf `AppSheet`), damit es sich in die Reihe der Rückfragen stellt; Titel mit dem Namen im Editor. „Meine verwerfen“ verwirft auch die Entwurfsfotos. Das Sheet öffnet erst nach dem Speichern, aus dem Verlassen-Sheet bricht die Navigation vorher ab.
 - **Liste:** Die Revision je Listenzeile liegt in `store.listRevisions` (nur im Speicher); Zeilen aus dem Cache haben keine, ihr Tag-PUT geht ohne Basis. Ein 409 übernimmt die Serverfassung in Liste und Detail-Cache; „Bild übernehmen“ und Nährwerte gleichen Zeile und Revision ebenso an.
 - **Bild übernehmen** im Editor reicht die neue Revision mit `adopted` weiter, sonst wäre das nächste Speichern ein Konflikt mit sich selbst (Foto-Endpunkte bleiben ohne neue Revision, O7).
-- **`sent`** (eigene Revisionen seit der Basis) lebt nur im Editor; Speichern endet nach höchstens 3 PUTs.
+- **`sent`** (eigene Revisionen seit der Basis) lebt nur im Editor; Speichern endet nach höchstens 3 PUTs (dann Meldung, kein Sheet). Der Client schickt nie dieselbe `revision` zweimal: Die 200-Idempotenz des Servers bleibt ungenutzt, eine verlorene Antwort kostet einen 409 und einen zweiten Schreibvorgang (bewusst; 12.5 nutzt `sentChangeIds`).
+- **Nacharbeit 1:** Vollständige Listenzeilen ohne Listen-Revision laden ihre Basis über API bzw. Detail-Cache (sonst fragte das Sheet ohne fremde Änderung); Tags zählen im Vergleich als Menge; bei Basis ohne Revision eigener Sheet-Text („Stand auf dem Server weicht ab“); ein vorhandener Entwurf zieht jede neue Basis nach.
 
 ### 3.3 Bilder offline
 

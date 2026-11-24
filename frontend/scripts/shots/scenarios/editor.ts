@@ -172,6 +172,19 @@ export const scenarios: Scenario[] = [
       ".edit-save",
     ],
   },
+  {
+    name: "edit-konflikt-sheet-altentwurf",
+    description:
+      "Editor (12.4, O17): Altentwurf ohne Revision weicht vom Server ab, Speichern → Sheet „… Stand auf dem Server weicht ab“",
+    route: `/edit/${SERVER_ID}`,
+    seed: {
+      ...editorSeed,
+      localStorage: { [`draft:${SERVER_ID}`]: lasagneDraft },
+    },
+    devices: ["iphone-se"],
+    waitForText: "wiederhergestellt",
+    clicks: [".edit-save"],
+  },
   // U.22: Bild nur verlinkt, Hinweis unter dem Bild
   {
     name: "edit-bild-verlinkt",
