@@ -237,8 +237,10 @@ export const useRecipeStore = defineStore("recipe", {
         onCreated: (detail) => this.insertCreated(detailToRecipe(detail)),
         held: await heldDeletions(),
       });
-      // Parallele Aufrufer teilen den Lauf und damit dasselbe Objekt: Die
-      // zweite Zuweisung ändert nichts, der Toast erscheint einmal.
+      // Mit `navigator.locks` kehrt ein paralleler Aufruf ohne Lauf zurück
+      // (`withTransferLock`). Ohne Locks teilen parallele Aufrufer den Lauf
+      // der Anlagen (Single-Flight) und damit dasselbe Objekt: Die zweite
+      // Zuweisung ändert nichts, der Toast erscheint einmal.
       if (report.transferred > 0 || report.rejected.length > 0) {
         this.transferReport = report;
       }
