@@ -27,8 +27,8 @@
  *   der API, gleiche Lesereihenfolge), aber nicht in der Reihe der Uploads.
  * - Eine **vorgemerkte Änderung** (`pendingUpdates`, 12.5, gleich welches
  *   Nutzers und Zustands, auch `gone`) hält Upload- und Favoriten-Vormerkung
- *   sowie das Detail. Verwaiste Änderungen des Nutzers selbst entfallen nach
- *   denselben Regeln, außer `gone`.
+ *   sowie das Detail. Verwaiste Änderungen des Nutzers selbst werden nach
+ *   denselben Regeln `gone`, nie gelöscht.
  * - **Detail-Einträge** (`recipe:<uuid>`, 12.3) nach denselben Regeln; sie
  *   bleiben zusätzlich, solange irgendein Nutzer einen Entwurf,
  *   Entwurfsfotos oder eine Upload-Vormerkung zu dem Rezept hat.
@@ -55,7 +55,7 @@ import { afterUploads } from "@/store/imageUploads";
 import { isForeign } from "@/store/pendingCreates";
 import { heldDeletions } from "@/store/pendingDeletes";
 import {
-  dropOrphanedUpdates,
+  markOrphanedGone,
   readAllPendingUpdates,
   readPendingUpdates,
 } from "@/store/pendingUpdates";
@@ -222,8 +222,9 @@ async function cleanupFavorites(ctx: CleanupContext): Promise<number> {
 
 /**
  * Vorgemerkte Änderungen (12.5) des Nutzers zu Rezepten, die es nicht gibt
- * (`isOrphan` ohne die Änderungen selbst). `gone` bleibt: Das Rezept fehlt
- * dort erwartungsgemäß, der Nutzer entscheidet (12.6).
+ * (`isOrphan` ohne die Änderungen selbst), werden `gone`, nie gelöscht (PO
+ * 2026-11-24): Aufräumen verwirft keine lokalen Inhalte, der Nutzer
+ * entscheidet (12.6). Schon `gone` bleibt unberührt.
  */
 async function cleanupUpdates(ctx: CleanupContext): Promise<number> {
   const queued = (await readPendingUpdates(ctx.sub)).filter(
@@ -237,8 +238,7 @@ async function cleanupUpdates(ctx: CleanupContext): Promise<number> {
       orphans.add(recipe.recipe_uuid);
     }
   }
-  if (orphans.size > 0) await dropOrphanedUpdates(ctx.sub, orphans);
-  return orphans.size;
+  return orphans.size > 0 ? markOrphanedGone(ctx.sub, orphans) : 0;
 }
 
 /** UUIDs aller Entwürfe in localStorage, gleich welches Nutzers. */

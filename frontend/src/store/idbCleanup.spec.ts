@@ -412,7 +412,7 @@ describe("cleanupIdb: vorgemerkte Änderungen (12.5)", () => {
   });
   const updates = () =>
     ((idb.get("pendingUpdates") ?? []) as PendingUpdate[])
-      .map((e) => `${e.sub}:${e.recipe.recipe_uuid}`)
+      .map((e) => `${e.sub}:${e.recipe.recipe_uuid}:${e.state ?? "offen"}`)
       .sort();
 
   it("offene Änderung, auch `gone`, hält Upload-Vormerkung, Favorit und Detail", async () => {
@@ -446,11 +446,19 @@ describe("cleanupIdb: vorgemerkte Änderungen (12.5)", () => {
       "recipe:conflict-other-user",
       "recipe:gone",
     ]);
-    // Die eigene offene Änderung selbst ist verwaist (Server kennt es nicht)
-    expect(updates()).toEqual(["user-a:gone", "user-b:conflict-other-user"]);
+    // Die eigene offene Änderung selbst ist verwaist (Server kennt es
+    // nicht): `gone`, Inhalt bleibt (PO 2026-11-24)
+    expect(updates()).toEqual([
+      "user-a:changed:gone",
+      "user-a:gone:gone",
+      "user-b:conflict-other-user:conflict",
+    ]);
+    expect(
+      (idb.get("pendingUpdates") as PendingUpdate[])[0].recipe.recipe_uuid,
+    ).toBe("changed");
   });
 
-  it("verwaiste Änderung entfällt nach `isOrphan`; `gone`, bekannte und fremde bleiben", async () => {
+  it("verwaiste Änderung wird `gone` statt gelöscht, Inhalt bleibt; bekannte und fremde unberührt", async () => {
     idb.set("pendingUpdates", [
       update("listed"),
       update("held", { state: "rejected", status: 403 }),
@@ -470,13 +478,19 @@ describe("cleanupIdb: vorgemerkte Änderungen (12.5)", () => {
 
     expect(report.updates).toBe(1);
     expect(updates()).toEqual([
-      "user-a:gone",
-      "user-a:held",
-      "user-a:listed",
-      "user-a:on-server",
-      "user-a:outage",
-      "user-b:orphan",
+      "user-a:gone:gone",
+      "user-a:held:rejected",
+      "user-a:listed:offen",
+      "user-a:on-server:offen",
+      "user-a:orphan:gone",
+      "user-a:outage:offen",
+      "user-b:orphan:offen",
     ]);
+    const orphan = (idb.get("pendingUpdates") as PendingUpdate[]).find(
+      (e) => e.sub === "user-a" && e.recipe.recipe_uuid === "orphan",
+    )!;
+    expect(orphan.recipe).toEqual({ recipe_uuid: "orphan" });
+    expect(orphan.server).toBeUndefined();
     // `gone` fragt den Server gar nicht erst
     expect(
       vi
@@ -484,6 +498,10 @@ describe("cleanupIdb: vorgemerkte Änderungen (12.5)", () => {
         .mock.calls.map((c) => c[0])
         .sort(),
     ).toEqual(["on-server", "orphan", "outage"]);
+
+    // Zweiter Lauf: schon `gone`, nichts Neues, kein Löschen
+    expect((await cleanupIdb(ctx(["listed"]), { now: NOW })).updates).toBe(0);
+    expect(updates()).toHaveLength(7);
   });
 
   it("nur nach einer Liste aus der API; unlesbare Änderungen halten alles", async () => {
@@ -491,7 +509,7 @@ describe("cleanupIdb: vorgemerkte Änderungen (12.5)", () => {
     vi.mocked(serverCreator).mockResolvedValue("missing");
 
     await cleanupIdb(ctx([], false), { now: NOW });
-    expect(updates()).toEqual(["user-a:orphan"]);
+    expect(updates()).toEqual(["user-a:orphan:offen"]);
 
     // Lesefehler der Änderungen: Upload-Vormerkung bleibt
     idb.set("pendingUpdates", "kaputt");

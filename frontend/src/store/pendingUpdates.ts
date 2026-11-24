@@ -242,22 +242,28 @@ export function dropPendingUpdate(sub: string, uuid: string): Promise<void> {
 }
 
 /**
- * Verwaiste Einträge des Nutzers entfernen (Aufräumen); `gone` bleibt (das
- * Rezept fehlt dort erwartungsgemäß, der Nutzer entscheidet).
+ * Verwaiste Einträge des Nutzers (Rezept auf dem Server unbekannt, beim
+ * Aufräumen) als `gone` markieren statt löschen (PO 2026-11-24): Der Inhalt
+ * bleibt, der Nutzer entscheidet (12.6: Wieder anlegen / Verwerfen). Liefert
+ * die Zahl neu markierter Einträge.
  */
-export function dropOrphanedUpdates(
+export function markOrphanedGone(
   sub: string,
   uuids: ReadonlySet<string>,
-): Promise<void> {
+): Promise<number> {
   return change((entries) => {
-    const rest = entries.filter(
-      (e) =>
-        !(uuids.has(uuidOf(e)) && sameUser(e.sub, sub) && e.state !== "gone"),
-    );
-    return {
-      next: rest.length !== entries.length ? rest : undefined,
-      result: undefined,
-    };
+    let marked = 0;
+    for (const e of entries) {
+      if (!uuids.has(uuidOf(e)) || !sameUser(e.sub, sub)) continue;
+      if (e.state === "gone") continue;
+      e.state = "gone";
+      delete e.server;
+      delete e.serverRevision;
+      delete e.status;
+      delete e.reason;
+      marked++;
+    }
+    return { next: marked > 0 ? entries : undefined, result: marked };
   });
 }
 
