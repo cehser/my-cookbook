@@ -1421,22 +1421,6 @@ describe("recipeStore.setRecipe: ehrliches Ergebnis", () => {
     expect(writeRecipes).toHaveBeenCalled();
   });
 
-  it("PUT ohne Antwort-Detail: gesendeter Stand ohne Revision (veraltet)", async () => {
-    vi.mocked(recipeApi.update).mockResolvedValueOnce(
-      undefined as unknown as RecipeDetail,
-    );
-    const store = useRecipeStore();
-    store.recipes = [saved()];
-
-    const result = await store.setRecipe({ ...saved(), recipe_name: "Neu" });
-
-    expect(result.status).toBe("saved");
-    expect(writeRecipeDetail).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(writeRecipeDetail).mock.calls[0]).toEqual([
-      expect.objectContaining({ recipe_name: "Neu" }),
-    ]);
-  });
-
   it.each([403, 422, 500])(
     "PUT %i: failed mit Fehler, Liste und Caches unverändert",
     async (status) => {
@@ -1889,10 +1873,7 @@ describe("12.3: Prefetch der Details nach Revision", () => {
     vi.mocked(writeRecipes).mockResolvedValue(undefined);
     vi.mocked(writeRecipeDetail).mockImplementation(
       async (recipe, revision) => {
-        cache.set(
-          recipe.recipe_uuid,
-          revision === undefined ? { recipe } : { recipe, revision },
-        );
+        cache.set(recipe.recipe_uuid, { recipe, revision });
       },
     );
     vi.mocked(readRecipeDetailEntry).mockImplementation(async (uuid) =>
@@ -1976,20 +1957,20 @@ describe("12.3: Prefetch der Details nach Revision", () => {
     expect(recipeApi.get).not.toHaveBeenCalled();
   });
 
-  it("lokal ohne Antwort geschriebener Eintrag wird beim nächsten Prefetch neu geholt", async () => {
-    cache.set("r1", { recipe: withoutAmounts("r1"), revision: "rev-r1" });
-    vi.mocked(recipeApi.update).mockResolvedValue(
-      undefined as unknown as RecipeDetail,
-    );
+  it("lokal gespeichert (vorgemerkt, ohne Antwort): kein Detail-Eintrag, also keine Revision zu neuem Inhalt", async () => {
+    idb.pending = [{ recipe: withoutAmounts("lokal-1"), sub: "user-a" }];
     const store = useRecipeStore();
-    store.recipes = [withoutAmounts("r1")];
+    store.recipes = [withoutAmounts("lokal-1")];
+    store.pendingIds = ["lokal-1"];
 
-    await store.setRecipe({ ...withoutAmounts("r1"), recipe_name: "Neu" });
-    // Nie die alte Revision zum neuen Inhalt
-    expect(cache.get("r1")?.revision).toBeUndefined();
+    const result = await store.setRecipe({
+      ...withoutAmounts("lokal-1"),
+      recipe_name: "Neu",
+    });
 
-    await store.prefetchRecipeDetails(new Map([["r1", "rev-r1"]]));
-    expect(recipeApi.get).toHaveBeenCalledWith("r1");
+    expect(result).toEqual({ status: "local" });
+    expect(writeRecipeDetail).not.toHaveBeenCalled();
+    expect(cache.has("lokal-1")).toBe(false);
   });
 
   it("angelegtes Rezept: Detail mit Revision aus der POST-Antwort", async () => {

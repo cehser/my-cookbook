@@ -31,6 +31,14 @@ export type SaveResult =
   | { status: "local"; stillRejected?: boolean }
   | { status: "failed"; error: unknown };
 
+/**
+ * Ergebnis von `saveChange`: `saved` trägt immer die Antwort des `PUT`
+ * (der Detail-Cache braucht deren Revision, 12.3).
+ */
+export type SaveChangeResult =
+  | { status: "saved"; detail: RecipeDetail }
+  | Exclude<SaveResult, { status: "saved" }>;
+
 /** Fehler ohne gültige Sitzung: Login folgt → 401, sonst offline. */
 export function sessionError(auth: AuthState): Error {
   return loginFollows(auth)
@@ -49,7 +57,7 @@ export async function saveChange(
   recipe: Recipe,
   payload: RecipeUpdatePayload,
   knownPending: boolean,
-): Promise<SaveResult> {
+): Promise<SaveChangeResult> {
   const uuid = recipe.recipe_uuid;
   if (!uuid) return { status: "failed", error: new Error("Rezept ohne ID") };
   try {

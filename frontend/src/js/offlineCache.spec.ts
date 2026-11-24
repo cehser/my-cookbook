@@ -313,12 +313,6 @@ describe("offlineCache: Detail mit Revision (12.3)", () => {
     expect(stored.recipe).not.toHaveProperty("listOnly");
   });
 
-  it("ohne Revision geschrieben: Eintrag ohne Revision", async () => {
-    await writeRecipeDetail(recipe());
-
-    expect(await readRecipeDetailEntry("r1")).toEqual({ recipe: recipe() });
-  });
-
   it("Altformat (nacktes Rezept) bleibt lesbar und gilt als ohne Revision", async () => {
     idb.data.set("recipe:r1", recipe());
 

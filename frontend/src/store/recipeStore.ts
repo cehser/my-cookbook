@@ -665,17 +665,12 @@ export const useRecipeStore = defineStore("recipe", {
         this.pendingIds.includes(copy.recipe_uuid),
       );
       if (result.status === "failed") return result;
-      // Detail-Cache mit Revision nur aus der Antwort (Inhalt und Revision
-      // gehören zusammen); ohne Antwort der gesendete Stand ohne Revision
+      // Detail-Cache aus der Antwort: Inhalt und Revision gehören zusammen
       if (result.status === "saved") {
-        if (result.detail) {
-          void writeRecipeDetail(
-            detailToRecipe(result.detail),
-            result.detail.revision,
-          );
-        } else {
-          void writeRecipeDetail(copy);
-        }
+        void writeRecipeDetail(
+          detailToRecipe(result.detail),
+          result.detail.revision,
+        );
       }
       this.applySaved(copy.recipe_uuid, () => copy, result);
       return result;
@@ -698,7 +693,7 @@ export const useRecipeStore = defineStore("recipe", {
         this.pendingIds.includes(uuid),
       );
       if (result.status === "failed") return result;
-      if (result.status === "saved" && result.detail) {
+      if (result.status === "saved") {
         void writeRecipeDetail(
           detailToRecipe(result.detail),
           result.detail.revision,

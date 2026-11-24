@@ -124,17 +124,18 @@ export async function readRecipeDetail(
 }
 
 /**
- * Detail schreiben. `revision` nur aus der Serverantwort, zu der genau
- * dieser Inhalt gehört; ohne (lokaler Stand) gilt der Eintrag als veraltet.
+ * Detail schreiben, nur aus einer Serverantwort: `revision` ist deren
+ * Revision, zu der genau dieser Inhalt gehört. Einträge ohne Revision gibt
+ * es nur im Altformat vor 12.3.
  */
 export function writeRecipeDetail(
   recipe: Recipe,
-  revision?: string,
+  revision: string,
 ): Promise<void> {
   const entry: RecipeDetailEntry = {
     recipe: withoutRevision(withoutListOnly(recipe)),
+    revision,
   };
-  if (revision) entry.revision = revision;
   return write(recipeDetailKey(recipe.recipe_uuid), entry);
 }
 
