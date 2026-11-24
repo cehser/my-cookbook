@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatQuantity,
   formatScaledAmount,
+  hasFraction,
   parseQuantity,
 } from "@/js/quantity";
 
@@ -71,7 +72,42 @@ describe("formatScaledAmount", () => {
     [0.667, 3, "2"],
     [0.75, 2, "1½"],
     [0.25, 1.5, "0,38"], // ⅓ 0,042 entfernt, zu weit → dezimal
+    [0.33, 7, "2,3"], // über Faktor 6 bewusst nicht mehr
+    [0.09, 3, "¼"],
   ])("Toleranz: %s × %s → „%s“", (amount, factor, text) => {
+    expect(formatScaledAmount(amount, factor)).toBe(text);
+  });
+
+  // ±0,02 einschließlich, unabhängig vom Fließkomma-Rest (0,27 − 0,25 >
+  // 0,02); je Grenze ein Wert darauf und einer knapp dahinter
+  it.each([
+    [0.23, "¼"],
+    [0.229, "0,23"],
+    [0.27, "¼"],
+    [0.271, "0,27"],
+    [0.48, "½"],
+    [0.479, "0,48"],
+    [0.52, "½"],
+    [0.521, "0,52"],
+    [1.48, "1½"],
+    [1.479, "1,5"],
+    [1.52, "1½"],
+    [1.521, "1,5"],
+    [0.98, "1"],
+    [0.979, "0,98"],
+    [1.02, "1"],
+    [2.02, "2"],
+    [2.98, "3"],
+  ])("Grenze: %s → „%s“", (amount, text) => {
+    expect(formatScaledAmount(amount)).toBe(text);
+  });
+
+  it.each([
+    [-0.5, 1, "-0,5"],
+    [-1.5, 1, "-1,5"],
+    [0.5, 0, "0"],
+    [3, 0, "0"],
+  ])("negativ bzw. Faktor 0: %s × %s → „%s“", (amount, factor, text) => {
     expect(formatScaledAmount(amount, factor)).toBe(text);
   });
 
@@ -110,6 +146,20 @@ describe("formatScaledAmount", () => {
       expect(formatScaledAmount(amount)).toBe("");
     },
   );
+});
+
+describe("hasFraction", () => {
+  it.each([
+    ["½", true],
+    ["1⅓", true],
+    ["1", false],
+    ["0,99", false],
+    ["-0,5", false],
+    ["NaN", false],
+    ["", false],
+  ])("„%s“ → %s", (text, result) => {
+    expect(hasFraction(text)).toBe(result);
+  });
 });
 
 describe("formatQuantity", () => {

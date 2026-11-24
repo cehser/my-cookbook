@@ -62,13 +62,19 @@ const DISPLAY_FRACTIONS: ReadonlyArray<readonly [number, string]> = [
 ];
 
 /**
- * Abstand, bis zu dem ein Bruchteil als Bruch gilt. Gespeicherte Drittel
- * („0,33“, „0,667“) weichen nach dem Umrechnen bis Faktor 6 höchstens um
- * 0,02 ab; die nächsten Nachbarn (¼ und ⅓) liegen 0,083 auseinander, und
- * runde Dezimalwerte wie 0,3, 0,4, 0,6, 0,7 bleiben mit ≥ 0,033 Abstand
- * dezimal.
+ * Abstand, bis zu dem ein Bruchteil als Bruch gilt (einschließlich).
+ * Gespeicherte Drittel („0,33“, „0,667“) weichen nach dem Umrechnen bis
+ * Faktor 6 höchstens um 0,02 ab; darüber bewusst nicht mehr (0,33 × 7 =
+ * 2,31 → „2,3“), eine größere Toleranz finge runde Dezimalwerte ein. Die
+ * nächsten Nachbarn (¼ und ⅓) liegen 0,083 auseinander, 0,3, 0,4, 0,6,
+ * 0,7 bleiben mit ≥ 0,033 Abstand dezimal. Gilt auch ohne Umrechnen:
+ * Gespeichertes 0,33 erscheint als ⅓, 0,98 als 1, 0,23 als ¼.
  */
 export const FRACTION_TOLERANCE = 0.02;
+
+/** Zuschlag gegen Fließkomma: 0,27 − 0,25 ist 0,020000000000000018 */
+const EPSILON = 1e-9;
+const TOLERANCE = FRACTION_TOLERANCE + EPSILON;
 
 /**
  * Ab hier dezimal: Die Anzeige rundet auf zwei signifikante Stellen, ab 10
@@ -89,15 +95,22 @@ function asFraction(value: number): string | null {
   }
   const whole = Math.floor(value);
   const rest = value - whole;
-  if (rest <= FRACTION_TOLERANCE) {
+  if (rest <= TOLERANCE) {
     return whole > 0 ? String(whole) : null;
   }
-  if (rest >= 1 - FRACTION_TOLERANCE) return String(whole + 1);
-  const hit = DISPLAY_FRACTIONS.find(
-    ([f]) => Math.abs(rest - f) <= FRACTION_TOLERANCE,
-  );
+  if (1 - rest <= TOLERANCE) return String(whole + 1);
+  const hit = DISPLAY_FRACTIONS.find(([f]) => Math.abs(rest - f) <= TOLERANCE);
   if (!hit) return null;
   return `${whole > 0 ? whole : ""}${hit[1]}`;
+}
+
+const RE_DISPLAY_FRACTION = new RegExp(
+  `[${DISPLAY_FRACTIONS.map(([, s]) => s).join("")}]`,
+);
+
+/** Enthält die Anzeige ein Bruchzeichen (dann Dezimalzahl für Screenreader)? */
+export function hasFraction(text: string): boolean {
+  return RE_DISPLAY_FRACTION.test(text);
 }
 
 /**
