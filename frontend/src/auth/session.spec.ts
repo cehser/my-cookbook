@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises } from "@vue/test-utils";
+import { installLocks, uninstallLocks } from "@/test/fakeLocks";
 
 /**
  * Zustandstabelle aus docs/tasks/W.23-auth-feinschliff.md gegen die Einstiege
@@ -67,65 +68,6 @@ function deferred<T = void>() {
   return { promise, resolve, reject };
 }
 
-/**
- * Exklusiver Fake-LockManager (happy-dom hat keinen): Warteschlange je Name,
- * `signal` bricht das Warten ab, Freigabe auch bei Exception.
- */
-function installLocks() {
-  type Entry = {
-    fn: () => Promise<unknown>;
-    done: (p: Promise<unknown>) => void;
-  };
-  const queue: Entry[] = [];
-  let holding = false;
-  const names: string[] = [];
-  const next = () => {
-    if (holding) return;
-    const entry = queue.shift();
-    if (!entry) return;
-    holding = true;
-    const run = Promise.resolve().then(entry.fn);
-    entry.done(run);
-    void run
-      .catch(() => undefined)
-      .finally(() => {
-        holding = false;
-        next();
-      });
-  };
-  const locks = {
-    names,
-    held: () => holding,
-    queued: () => queue.length,
-    request(
-      name: string,
-      optsOrFn: { signal?: AbortSignal } | (() => Promise<unknown>),
-      maybeFn?: () => Promise<unknown>,
-    ): Promise<unknown> {
-      names.push(name);
-      const fn = typeof optsOrFn === "function" ? optsOrFn : maybeFn!;
-      const signal =
-        typeof optsOrFn === "function" ? undefined : optsOrFn.signal;
-      return new Promise((resolve, reject) => {
-        const entry: Entry = { fn, done: (p) => p.then(resolve, reject) };
-        signal?.addEventListener("abort", () => {
-          const i = queue.indexOf(entry);
-          if (i < 0) return; // schon gewährt: Abbruch wirkungslos
-          queue.splice(i, 1);
-          reject(new DOMException("aborted", "AbortError"));
-        });
-        queue.push(entry);
-        next();
-      });
-    },
-  };
-  Object.defineProperty(navigator, "locks", {
-    configurable: true,
-    value: locks,
-  });
-  return locks;
-}
-
 const loginCalls = () => um.signinRedirect.mock.calls.length;
 
 /** Abgelaufene Sitzung, Erneuerung läuft in den Timeout → Zustand `offline`. */
@@ -165,7 +107,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.useRealTimers();
-  Reflect.deleteProperty(navigator, "locks");
+  uninstallLocks();
 });
 
 describe("Zustandstabelle: Navigation", () => {

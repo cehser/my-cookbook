@@ -66,7 +66,7 @@ import {
   resetPendingFavorites,
   type PendingFavorite,
 } from "@/store/pendingFavorites";
-import { installLocks, uninstallLocks } from "@/store/transferLock.fake";
+import { installLocks, uninstallLocks } from "@/test/fakeLocks";
 import { TRANSFER_LOCK } from "@/store/transferLock";
 import type { Recipe } from "@/types/recipe";
 
