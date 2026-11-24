@@ -15,7 +15,8 @@
  * synchroner Änderungsfunktion. Lese- und Schreibfehler werden geworfen.
  * Gesendet wird je Tab nacheinander (`inOrder`), damit sich `POST` und
  * `DELETE` desselben Sterns nicht überholen; vor dem Senden wird der Eintrag
- * neu gelesen, gesendet wird sein aktueller Zustand.
+ * in der Reihe neu gelesen, gesendet wird sein aktueller Zustand (beim
+ * sofortigen Senden wie im Übertragungslauf), ohne Eintrag nichts.
  */
 
 import { get, update } from "idb-keyval";
@@ -145,18 +146,40 @@ async function send(
   return "done";
 }
 
+/** Aktuell vorgemerkter Zustand von `uuid`, `null` ohne Eintrag. */
+async function currentAction(
+  sub: string,
+  uuid: string,
+): Promise<FavoriteAction | null> {
+  const entry = (await readPendingFavorites(sub)).find((e) => e.uuid === uuid);
+  return entry?.action ?? null;
+}
+
 /**
  * Stern sofort senden (nur mit gültiger Sitzung aufrufen). Mit `sub` muss
- * die Vormerkung vorher geschrieben sein; sie entfällt nach Erfolg bzw.
- * Ablehnung. Ohne `sub` wird nur gesendet. Wirft nur, wenn der erledigte
- * Eintrag nicht entfernt werden kann.
+ * die Vormerkung vorher geschrieben sein: Gesendet wird in der Reihe
+ * (`inOrder`) ihr **aktueller** Zustand, nicht `action` (ein späterer Stern
+ * kann seinen Aufruf überholt haben); ohne Eintrag nichts (`null`, schon
+ * erledigt). Der Eintrag entfällt nach Erfolg bzw. Ablehnung. Ohne `sub`
+ * bzw. bei nicht lesbarer Vormerkung wird `action` nur gesendet. Wirft nur,
+ * wenn der erledigte Eintrag nicht entfernt werden kann.
  */
 export function sendFavorite(
   sub: string | null,
   uuid: string,
   action: FavoriteAction,
-): Promise<SendResult> {
-  return inOrder(() => send(sub, uuid, action));
+): Promise<SendResult | null> {
+  return inOrder(async () => {
+    if (!sub) return send(null, uuid, action);
+    let current: FavoriteAction | null;
+    try {
+      current = await currentAction(sub, uuid);
+    } catch (e) {
+      console.warn("Pending favorites not readable, sending as tapped", e);
+      return send(null, uuid, action);
+    }
+    return current ? send(sub, uuid, current) : null;
+  });
 }
 
 /**
@@ -175,10 +198,8 @@ export async function transferFavorites(
   for (const { uuid } of listed) {
     if (wait.has(uuid)) continue;
     const result = await inOrder(async (): Promise<SendResult | null> => {
-      const entry = (await readPendingFavorites(sub)).find(
-        (e) => e.uuid === uuid,
-      );
-      return entry ? send(sub, uuid, entry.action) : null;
+      const current = await currentAction(sub, uuid);
+      return current ? send(sub, uuid, current) : null;
     });
     if (result === "outage") break;
     if (result === "done") done++;
