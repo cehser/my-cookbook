@@ -49,7 +49,7 @@ Rezepte auch ohne Netz anlegen und bearbeiten, Synchronisation beim Wiederverbin
 
 Erledigt (Archiv): 12.1 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
-- [ ] 12.2 Backend: Revision (Migration 009, zentral über `before_update`/`sync_tags` erneuert), bedingter PUT mit Idempotenz, 409 mit aktueller Fassung, Rückweg im README · M · Opus
+- [~] 12.2 Backend: Revision (Migration 009, zentral über `before_update`/`sync_tags` erneuert), bedingter PUT mit Idempotenz, 409 mit aktueller Fassung, Rückweg im README · M · Opus · 2026-11-24 · [Auftrag](docs/tasks/12.2-backend-revision.md)
 - [ ] 12.3 Details offline mit Revision: Prefetch über Revision, alte Einträge neu holen, verwaiste Details aufräumen · S · Sonnet · nach 12.2
 - [ ] 12.4 Basis im Editor, bedingtes Speichern online, Minimal-Konflikt-Sheet, Entwurf mit Basis (`draftBase`), `lastUpdated`-Fix · M · Opus · nach 12.3
 - [ ] 12.5 Vormerkung und Übertragung von Änderungen (`pendingUpdates`, `navigator.locks`, `sentChangeIds`, Fehlerfälle), noch inaktiv · M · Opus · nach 12.4
