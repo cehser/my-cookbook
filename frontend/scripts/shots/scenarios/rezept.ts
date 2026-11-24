@@ -71,30 +71,39 @@ const lasagne = {
 
 // 13.2: Schätzung zur Lasagne (Werte je Portion, Annahmen je Zutat)
 function lasagneNutrition(stale: boolean) {
-  const item = (ingredient: string, grams: number, kcal: number) => ({
-    ingredient,
-    grams,
-    kcal,
-    protein_g: 0,
-    fat_g: 0,
-    carbs_g: 0,
-  });
+  const item = (
+    ingredient: string,
+    grams: number,
+    kcal: number,
+    protein_g: number,
+    fat_g: number,
+    carbs_g: number,
+  ) => ({ ingredient, grams, kcal, protein_g, fat_g, carbs_g });
+  const items = [
+    item("Zwiebel", 80, 32, 1, 0, 6),
+    item("Hackfleisch", 600, 1500, 108, 120, 0),
+    item("Milch", 928, 576, 31, 32, 43),
+    item("Muskatnuss", 1, 5, 0, 0.4, 0.5),
+  ];
+  // Wie das Backend: Summe der Annahmen geteilt durch die Portionen (≈ 350 kcal)
+  const per = (key: "kcal" | "protein_g" | "fat_g" | "carbs_g") =>
+    items.reduce((sum, i) => sum + i[key], 0) / 6;
   return {
-    per_portion: { kcal: 424, protein_g: 26.4, fat_g: 27.2, carbs_g: 18.6 },
+    per_portion: {
+      kcal: per("kcal"),
+      protein_g: per("protein_g"),
+      fat_g: per("fat_g"),
+      carbs_g: per("carbs_g"),
+    },
     portions: 6,
-    items: [
-      item("Zwiebel", 80, 32),
-      item("Hackfleisch", 600, 1500),
-      item("Milch", 900, 576),
-      item("Muskatnuss", 1, 5),
-    ],
+    unit: "Portionen",
+    items,
     basis: "shots",
     model: "gpt-6-luna",
     estimated_at: "2026-11-24T12:00:00+00:00",
     stale,
   };
 }
-
 const linsen = {
   id: LINSEN_ID,
   recipe_name: "Linsensuppe",
