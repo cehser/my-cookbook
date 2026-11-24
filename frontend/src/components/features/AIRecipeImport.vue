@@ -11,8 +11,9 @@ import ImportStatus from "@/components/features/ImportStatus.vue";
  * Inhalt des KI-Import-Dialogs (Hülle: `AppSheet` in `HomeView`). Der Zustand
  * liegt in `useImportPages` und überdauert Schließen und Wiederöffnen.
  * Nach dem Erkennen geht es bei offenem Dialog direkt in den Editor (7.1,
- * A-02); stand das Ergebnis schon beim Öffnen da (Erkennung lief bei
- * geschlossenem Dialog), führt „In den Editor“ dorthin.
+ * A-02). Endete sie bei geschlossenem Dialog, wird das Rezept ein Entwurf
+ * (W.66, `ImportNotice.vue`); nur wenn das nicht ging, steht das Ergebnis
+ * beim Öffnen hier und „In den Editor“ führt dorthin.
  */
 const emit = defineEmits<{
   /** Rezept geht in den Editor, gleich folgt die Navigation (Dialog schließen). */

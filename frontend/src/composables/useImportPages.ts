@@ -5,9 +5,12 @@
  * Der Zustand liegt auf Modulebene: Das `AppSheet` mountet `AIRecipeImport` nur
  * bei offenem Dialog, ein Routenwechsel baut die Startseite ab. Seiten, Eingabe
  * und Ergebnis überdauern beides. Eine laufende Erkennung läuft beim Schließen
- * weiter; ihr Ergebnis (oder ihr Fehler) steht beim nächsten Öffnen da.
+ * weiter. Ob der Dialog offen ist, steht ebenfalls hier (`dialogOpen`, das
+ * `v-model` des Sheets in `HomeView`); `recognize` liest es beim Ende der
+ * Erkennung. Bei geschlossenem Dialog meldet es das Ende über `background`
+ * (W.66, `ImportNotice.vue`: Entwurf und Toast).
  * Geleert werden die Seiten erst durch `clearPages` (Import, „Neu“), alles
- * zusammen durch `resetImport` (Tests).
+ * zusammen durch `resetImport` (Logout, Tests).
  */
 
 import { ref } from "vue";
@@ -33,6 +36,20 @@ export interface ImportPage {
 /** Herkunft des Ergebnisses: nur der Foto-Weg speichert die Seiten als Vorlage. */
 export type ImportSource = "images" | "text";
 
+/** Ende einer Erkennung bei geschlossenem Dialog (nicht nach Abbruch). */
+export type BackgroundOutcome =
+  | { ok: true; from: ImportSource }
+  | { ok: false; from: ImportSource; message: string };
+
+/** Ergebnis für den Editor bzw. Entwurf, von `handOff` übergeben. */
+export interface HandedOff {
+  recipe: Recipe;
+  /** Seiten des Foto-Wegs als Vorlage; leer beim Text-Weg */
+  sources: Blob[];
+  /** Herkunft des Bilds (URL-Import, W.65); Hinweis im Editor bis zum Speichern */
+  imageOrigin: ImageOrigin | null;
+}
+
 const pages = ref<ImportPage[]>([]);
 let nextId = 1;
 
@@ -51,6 +68,10 @@ const rawJson = ref<string | null>(null);
 /** Herkunft des Bilds im Ergebnis (URL-Import, W.65); für den Hinweis im Editor. */
 const imageOrigin = ref<ImageOrigin | null>(null);
 const error = ref<string | null>(null);
+/** KI-Import-Dialog offen (Sheet in `HomeView`; beim Verlassen der Seite zu). */
+const dialogOpen = ref(false);
+/** Zuletzt bei geschlossenem Dialog beendete Erkennung; der Empfänger leert es. */
+const background = ref<BackgroundOutcome | null>(null);
 /** Laufende Erkennung; `null` nach Ende oder Abbruch. */
 let controller: AbortController | null = null;
 
@@ -135,8 +156,36 @@ export function useImportPages() {
   };
 
   /**
+   * Ergebnis übergeben (Editor bzw. Entwurf) und den Import leeren: Seiten,
+   * Text, Ergebnis. Die Rohantwort bleibt für Admins zur Fehlersuche stehen.
+   * `null` ohne Ergebnis.
+   */
+  const handOff = (): HandedOff | null => {
+    // Blobs vor clearPages() übernehmen
+    const handed = pendingResult();
+    if (!handed) return null;
+    const raw = rawJson.value;
+    resetFeedback();
+    rawJson.value = raw;
+    textInput.value = "";
+    clearPages();
+    return handed;
+  };
+
+  /** Ergebnis wie bei `handOff`, ohne zu leeren; `null` ohne Ergebnis. */
+  const pendingResult = (): HandedOff | null => {
+    const recipe = result.value;
+    const from = resultFrom.value;
+    if (!recipe || !from) return null;
+    // Nur der Foto-Weg hat eine Vorlage
+    const sources = from === "images" ? pages.value.map((p) => p.blob) : [];
+    return { recipe, sources, imageOrigin: imageOrigin.value };
+  };
+
+  /**
    * Erkennt das Rezept aus den Seiten bzw. dem Text. Ergebnis oder Fehler
    * landen im Zustand; nach `cancelRecognition` wird die Antwort verworfen.
+   * Ist der Dialog beim Ende zu, folgt zusätzlich `background`.
    */
   const recognize = async (from: ImportSource) => {
     if (recognizing.value) return;
@@ -171,9 +220,12 @@ export function useImportPages() {
           pageUrl: text.trim(),
         };
       }
+      if (!dialogOpen.value) background.value = { ok: true, from };
     } catch (err: unknown) {
       if (controller !== own) return;
-      error.value = aiErrorMessage(err);
+      const message = aiErrorMessage(err);
+      error.value = message;
+      if (!dialogOpen.value) background.value = { ok: false, from, message };
     } finally {
       if (controller === own) {
         controller = null;
@@ -202,6 +254,8 @@ export function useImportPages() {
     textInput.value = "";
     preparing.value = false;
     preparingProgress.value = { done: 0, total: 0 };
+    dialogOpen.value = false;
+    background.value = null;
   };
 
   return {
@@ -217,11 +271,15 @@ export function useImportPages() {
     rawJson,
     imageOrigin,
     error,
+    dialogOpen,
+    background,
     addPage,
     removePage,
     movePage,
     clearPages,
     resetFeedback,
+    handOff,
+    pendingResult,
     addFiles,
     recognize,
     cancelRecognition,

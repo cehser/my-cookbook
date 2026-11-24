@@ -8,7 +8,9 @@
  * Vorlage: KI-Import und Duplizieren übergeben ihr Rezept vor der Navigation
  * per `stageNewRecipe` (im Speicher des Tabs). Der Editor nimmt beim Öffnen
  * zuerst einen Entwurf (Home „Entwürfe“), sonst die Vorlage, sonst ein leeres
- * Rezept (FAB, Neuladen vor dem ersten Sichern).
+ * Rezept (FAB, Neuladen vor dem ersten Sichern). Endet ein KI-Import bei
+ * geschlossenem Dialog, legt `writeNewRecipeDraft` gleich einen Entwurf an
+ * (W.66), den der Editor dann wie jeden anderen herstellt.
  *
  * Schutz für vorhandene Rezepte: Steht die ID in der Rezeptliste, gilt das
  * Kennzeichen nicht; kommt die Liste erst später (Kaltstart, Deep-Link),
@@ -25,6 +27,9 @@ import { editUrl } from "@/js/slug";
 import { generateUUID } from "@/js/uuid";
 import { normalizeForEditor } from "@/js/recipeSections";
 import { deepCopyJSON } from "@/js/deepCopy";
+import { deleteDraftImages, writeDraftImages } from "@/js/draftImages";
+import { storeDraft } from "@/composables/useDraft";
+import { notifyDraftsChanged } from "@/composables/useDraftIndex";
 import type { ImageOrigin } from "@/js/linkedImage";
 import {
   LOCAL_PENDING_TEXT,
@@ -97,6 +102,52 @@ export function stageNewRecipe(
     imageOrigin,
   });
   return newRecipeUrl(copy.recipe_uuid, copy.recipe_name);
+}
+
+/**
+ * Neues Rezept gleich als Entwurf ablegen, ohne den Editor (KI-Import bei
+ * geschlossenem Dialog, W.66): so, wie ihn der Editor im Modus „neu“ schreibt
+ * (`storeDraft` mit `isNew`, Vorlage per `writeDraftImages`). Home zeigt ihn
+ * unter „Entwürfe“, der Link öffnet ihn im Modus „neu“; Ausgangsstand ist
+ * dort ein leeres Rezept, Verlassen fragt also wie bei `changed`.
+ *
+ * Erst die Fotos, dann der Rezeptentwurf: Das Aufräumen beim Start
+ * (`idbCleanup`) lässt Fotos ohne Entwurf 10 min stehen. Scheitert der
+ * Rezeptentwurf, werden die Fotos wieder entfernt. Liefert die UUID bzw.
+ * `null`, wenn nichts geschrieben wurde.
+ */
+export async function writeNewRecipeDraft(
+  sub: string,
+  recipe: Recipe,
+  sources: Blob[] = [],
+): Promise<string | null> {
+  const copy = deepCopyJSON(recipe);
+  const uuid = (copy.recipe_uuid ||= generateUUID());
+  try {
+    if (sources.length) await writeDraftImages(sub, uuid, { sources });
+  } catch (e) {
+    console.warn("Vorlage nicht im Entwurf gesichert", e);
+    return null;
+  }
+  try {
+    storeDraft(uuid, sub, {
+      savedAt: new Date().toISOString(),
+      recipe: copy,
+      isNew: true,
+    });
+  } catch (e) {
+    console.warn("Entwurf konnte nicht gesichert werden", e);
+    // Das Ergebnis meldet der Aufrufer; ein Fehler beim Aufräumen darf das
+    // nicht verhindern (verwaiste Fotos entfernt idbCleanup nach 10 min)
+    if (sources.length) {
+      await deleteDraftImages(sub, uuid).catch((err: unknown) =>
+        console.warn("Vorlage nicht entfernt", err),
+      );
+    }
+    return null;
+  }
+  notifyDraftsChanged();
+  return uuid;
 }
 
 /** Bereitgelegte Vorlage übernehmen (einmalig). */

@@ -469,7 +469,7 @@ Der Wizard (UI-Roadmap Sprint 7) plant vier Schritte: Grunddaten, Metadaten, ers
 
 **Empfehlung b.** Der offene Kern von 7.1 ist ohnehin nicht die Führung, sondern das **Anlegemuster** (Audit 8):
 - Ein neues Rezept entsteht erst beim ersten Speichern (H-03, keine Karteileiche).
-- Der KI-Import geht direkt in den Editor als ungespeichertes Rezept (A-02).
+- Der KI-Import geht direkt in den Editor als ungespeichertes Rezept (A-02). War der Dialog beim Ende der Erkennung zu, liegt das Rezept stattdessen als neuer Entwurf auf Home unter „Entwürfe“, ein Toast mit „Öffnen“ führt in den Editor (W.66).
 - „Schließen“ ohne Speichern verwirft ohne Spuren bzw. fragt (E-01).
 - FAB, KI-Import und Duplizieren nutzen denselben Weg.
 

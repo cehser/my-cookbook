@@ -92,6 +92,26 @@ export const scenarios: Scenario[] = [
     ],
   },
   {
+    name: "ki-import-entwurf",
+    description:
+      "KI-Import (W.66): Dialog während der Erkennung geschlossen → neuer Entwurf auf Home, Toast mit „Öffnen“",
+    route: "/",
+    seed: { user, serverRecipes: [apfelkuchen] },
+    responses: {
+      "POST /ai/import/image": { status: 200, body: aiResult, delayMs: 1500 },
+    },
+    devices: ["iphone", "desktop"],
+    waitForText: "Alle Rezepte",
+    clicks: [
+      ...openImport,
+      threePages,
+      recognizeButton,
+      { press: "Escape" },
+      // Entwurf und Toast kommen zusammen; der Toast ist fix, kein Ziel fürs Scrollen
+      { scrollTo: ".draft-chip" },
+    ],
+  },
+  {
     name: "ki-import-url-bild",
     description:
       "KI-Import per URL (W.65): Editor mit Bild aus den Seitenangaben und Herkunftshinweis",

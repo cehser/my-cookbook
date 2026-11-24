@@ -90,7 +90,11 @@ vi.mock("vue-router", () => ({
 import { LOCAL_PENDING_TEXT } from "@/js/appendFeedback";
 import { NEW_RECIPE_EMPTY_TEXT, TITLE_MISSING_TEXT } from "@/js/recipeRows";
 import { duplicateRecipe } from "@/js/recipes";
-import { resetStagedRecipes, stageNewRecipe } from "@/composables/useNewRecipe";
+import {
+  resetStagedRecipes,
+  stageNewRecipe,
+  writeNewRecipeDraft,
+} from "@/composables/useNewRecipe";
 import EditView from "./Edit.vue";
 
 const wrappers: VueWrapper[] = [];
@@ -393,6 +397,31 @@ describe("Edit, Modus „neu“: KI-Import und Duplizieren", () => {
     expect(store.uploadQueuedImages).toHaveBeenCalledOnce();
   });
 
+  it("KI-Import als Entwurf (W.66, Dialog war zu): öffnet über den Link auf Home mit Rezept und Vorlage, ohne zweiten Eintrag, Verlassen fragt", async () => {
+    const page = new Blob(["seite"], { type: "image/jpeg" });
+    const recipe = {
+      ...EXISTING,
+      recipe_uuid: "k3",
+      recipe_name: "Erkannt",
+    } as Recipe;
+    expect(await writeNewRecipeDraft("user-a", recipe, [page])).toBe("k3");
+    expect(draftEntry("draft:user-a:k3")).toMatchObject({
+      sub: "user-a",
+      isNew: true,
+    });
+
+    // Link aus „Entwürfe“: newRecipeUrl, also ohne Vorlage im Speicher
+    const w = await open("k3");
+    expect(recipeOf(w).recipe_name).toBe("Erkannt");
+    expect(
+      w.findComponent({ name: "SourceImages" }).props("pages"),
+    ).toHaveLength(1);
+    expect(draftKeys()).toEqual(["draft:user-a:k3"]);
+    expect(idbKeys()).toEqual(["draftImages:user-a:k3"]);
+    expect(await leaveWith(null)).toBe(false);
+    expect(choose).toHaveBeenCalledOnce();
+  });
+
   it("KI-Import ohne Änderung verlassen: fragt (Ergebnis nicht still verwerfen)", async () => {
     stageNewRecipe({ ...EXISTING, recipe_uuid: "k2" } as Recipe, {
       changed: true,
@@ -661,6 +690,25 @@ describe("Edit: verlinktes Bild entfernen (E6, U.25)", () => {
       const w = await openImported(source);
       expect(editImage(w).find("img").exists()).toBe(true);
       expect(note(w).text()).toBe(text);
+    });
+
+    it("Weg über den Entwurf (W.66, Dialog war zu): Rezept aus dem Entwurf, Hinweis aus der Vorlage", async () => {
+      // Wie saveAsDraft: Entwurf schreiben, Vorlage mit Herkunft bereitlegen
+      const imported = {
+        ...LINKED,
+        recipe_uuid: "k5",
+        recipe_name: "Aus dem Entwurf",
+      } as Recipe;
+      await writeNewRecipeDraft("user-a", imported);
+      stageNewRecipe(
+        { ...imported, recipe_name: "Vorlage" },
+        { changed: true, imageOrigin: origin("jsonld") },
+      );
+      const w = await open("k5");
+
+      expect(recipeOf(w).recipe_name).toBe("Aus dem Entwurf");
+      expect(note(w).text()).toBe("Bild aus den Seitenangaben von chefkoch.de");
+      expect(draftKeys()).toEqual(["draft:user-a:k5"]);
     });
 
     it("ohne Herkunft kein Hinweis", async () => {

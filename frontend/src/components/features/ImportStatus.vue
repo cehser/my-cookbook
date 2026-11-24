@@ -13,7 +13,8 @@ const emit = defineEmits<{ cancel: [] }>();
     <div class="import-status-text">
       <strong>Rezept wird erkannt …</strong>
       <small class="text-muted d-block">
-        Das kann bis zu zwei Minuten dauern. Der Dialog darf geschlossen werden.
+        Das kann bis zu zwei Minuten dauern. Du kannst den Dialog schließen, das
+        Rezept erscheint dann unter Entwürfe.
       </small>
     </div>
     <BButton variant="outline-secondary" size="sm" @click="emit('cancel')">
