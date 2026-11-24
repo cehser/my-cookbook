@@ -14,6 +14,7 @@ from app.database import get_db
 from app.models.image import IMAGE_KIND_PHOTO, RecipeImage
 from app.models.recipe import Recipe
 from app.models.user import AppUser
+from app.services import image_download
 from app.services import images as image_service
 
 log = logging.getLogger(__name__)
@@ -70,11 +71,11 @@ async def migrate_image_urls(
     migrated = 0
     failed = 0
     for recipe in recipes:
-        if image_service.linked_image_url(recipe) is None:
+        if image_download.linked_image_url(recipe) is None:
             continue
         try:
-            await image_service.adopt_linked_image(recipe, db, user.oidc_sub)
-        except image_service.ImageDownloadError as e:
+            await image_download.adopt_linked_image(recipe, db, user.oidc_sub)
+        except image_download.ImageDownloadError as e:
             log.warning("Bild-Link von Rezept %s nicht übernommen: %s", recipe.id, e)
             failed += 1
         else:

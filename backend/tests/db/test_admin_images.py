@@ -13,6 +13,7 @@ import httpx
 import pytest
 from PIL import Image
 
+from app.services import image_download
 from app.services import images as image_service
 
 pytestmark = pytest.mark.anyio
@@ -20,7 +21,7 @@ pytestmark = pytest.mark.anyio
 
 async def _no_download(*_args, **_kwargs):
     # Download scheitert: Die URL bleibt im Rezept (wie bei toten Links)
-    raise image_service.ImageDownloadError("unreachable", "Bild nicht erreichbar")
+    raise image_download.ImageDownloadError("unreachable", "Bild nicht erreichbar")
 
 
 def _png() -> bytes:
@@ -49,7 +50,7 @@ async def _upload(client: httpx.AsyncClient, recipe_id: str, kind: str) -> None:
 @pytest.fixture
 def uploads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(image_service, "UPLOAD_DIR", tmp_path)
-    monkeypatch.setattr(image_service, "fetch_image_bytes", _no_download)
+    monkeypatch.setattr(image_download, "fetch_image_bytes", _no_download)
     return tmp_path
 
 
@@ -60,7 +61,7 @@ def _serve(monkeypatch: pytest.MonkeyPatch, content: bytes) -> list[str]:
         urls.append(url)
         return content
 
-    monkeypatch.setattr(image_service, "fetch_image_bytes", _fetch)
+    monkeypatch.setattr(image_download, "fetch_image_bytes", _fetch)
     return urls
 
 
@@ -178,10 +179,10 @@ async def test_save_and_migration_use_shared_download(
 
     async def _fetch(url: str) -> bytes:
         if "tot" in url:
-            raise image_service.ImageDownloadError("unreachable", "Bild nicht erreichbar")
+            raise image_download.ImageDownloadError("unreachable", "Bild nicht erreichbar")
         return _png()
 
-    monkeypatch.setattr(image_service, "fetch_image_bytes", _fetch)
+    monkeypatch.setattr(image_download, "fetch_image_bytes", _fetch)
     r = await db_client.post("/api/v1/admin/migrate-images")
     assert r.status_code == 200, r.text
     assert r.json()["failed"] >= 1 and r.json()["migrated"] >= 1

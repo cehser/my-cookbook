@@ -12,8 +12,8 @@ import httpx
 import pytest
 from PIL import Image
 
-from app.services import images as image_service
-from app.services.images import ImageDownloadError, fetch_image_bytes
+from app.services import image_download
+from app.services.image_download import ImageDownloadError, fetch_image_bytes
 
 pytestmark = pytest.mark.anyio
 
@@ -41,7 +41,7 @@ def resolve(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[str]]:
             raise OSError("Name or service not known")
         return table[host]
 
-    monkeypatch.setattr(image_service, "_resolve", _fake)
+    monkeypatch.setattr(image_download, "_resolve", _fake)
     return table
 
 
@@ -58,7 +58,7 @@ def serve(monkeypatch: pytest.MonkeyPatch) -> Callable[..., list[httpx.Request]]
 
         transport = httpx.MockTransport(_record)
         monkeypatch.setattr(
-            image_service,
+            image_download,
             "_download_client",
             lambda: httpx.AsyncClient(transport=transport, follow_redirects=False),
         )
@@ -231,7 +231,7 @@ async def test_connection_error(resolve, serve) -> None:
 
 
 async def test_too_large_by_content_length(resolve, serve, monkeypatch) -> None:
-    monkeypatch.setattr(image_service, "MAX_BYTES", 100)
+    monkeypatch.setattr(image_download, "MAX_BYTES", 100)
     serve(lambda _r: httpx.Response(200, content=b"x" * 101))
     with pytest.raises(ImageDownloadError) as exc:
         await fetch_image_bytes("https://bilder.example/a.jpg")
@@ -239,7 +239,7 @@ async def test_too_large_by_content_length(resolve, serve, monkeypatch) -> None:
 
 
 async def test_too_large_while_streaming(resolve, serve, monkeypatch) -> None:
-    monkeypatch.setattr(image_service, "MAX_BYTES", 100)
+    monkeypatch.setattr(image_download, "MAX_BYTES", 100)
 
     async def chunks():
         for _ in range(5):

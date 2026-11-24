@@ -27,12 +27,12 @@ from app.schemas.recipe import (
     normalize_recipe_data,
     would_empty_recipe,
 )
-from app.services.images import (
+from app.services.image_download import (
     ImageDownloadError,
     adopt_linked_image,
-    delete_recipe_files,
     linked_image_url,
 )
+from app.services.images import delete_recipe_files
 from app.services.recipe_tags import sync_tags
 
 log = logging.getLogger(__name__)
