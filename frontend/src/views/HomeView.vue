@@ -214,9 +214,8 @@ function onAIImport() {
         <section v-if="draftRecipes.length" class="mb-3">
           <h2 class="section-label">
             <i class="bi bi-pencil-square"></i>
-            {{ draftRecipes.length }} Entwürf{{
-              draftRecipes.length === 1 ? "" : "e"
-            }}
+            {{ draftRecipes.length }}
+            {{ draftRecipes.length === 1 ? "Entwurf" : "Entwürfe" }}
           </h2>
           <div class="draft-scroll">
             <router-link

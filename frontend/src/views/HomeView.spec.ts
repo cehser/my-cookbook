@@ -258,6 +258,8 @@ describe("HomeView: Neues Rezept und Entwürfe (7.1)", () => {
     expect(chips(w)).toEqual([
       { text: "Apfelkuchen", href: "/edit/k1/apfelkuchen?neu=1" },
     ]);
+    // Einzahl ohne Umlaut-Rest („1 Entwürf“ bis W.66)
+    expect(w.find("h2.section-label").text()).toBe("1 Entwurf");
     w.unmount();
   });
 
