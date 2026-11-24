@@ -139,3 +139,54 @@ def test_choose_ai_link_not_in_html_dropped() -> None:
 def test_choose_without_html_takes_ai_link() -> None:
     assert choose_image(AI_LINK, None, PAGE) == (AI_LINK, "ai")
     assert choose_image(None, None, PAGE) == (None, None)
+
+
+def test_choose_ai_link_resolved_and_http_only() -> None:
+    # Geprüft wird der Link, wie die KI ihn liefert; zurück kommt er aufgelöst
+    html = _page(body='<img src="/img/a.jpg">')
+    assert choose_image("/img/a.jpg", html, PAGE) == ("https://rezepte.example/img/a.jpg", "ai")
+    assert choose_image("/img/a.jpg", None, PAGE) == ("https://rezepte.example/img/a.jpg", "ai")
+    for link in ("data:image/png;base64,AAAA", "javascript:alert(1)", "ftp://x.example/a.jpg"):
+        assert choose_image(link, f'<img src="{link}">', PAGE) == (None, None), link
+        assert choose_image(link, None, PAGE) == (None, None), link
+
+
+# --- Feindliche Seiten (Nacharbeit 1) --------------------------------------
+
+
+DEEP = "[" * 100_000
+
+
+def test_deeply_nested_jsonld_skipped() -> None:
+    # json wirft RecursionError (kein ValueError): Block überspringen, weiter mit og
+    html = _page(DEEP, head=OG)
+    assert page_image(html, PAGE) == ("https://bilder.example/og.jpg", "og")
+    assert choose_image(None, _page(DEEP), PAGE) == (None, None)
+    assert choose_image(AI_LINK, _page(DEEP), PAGE) == (None, None), "KI-Link steht nicht darin"
+
+
+def test_nested_image_lists_only_one_level() -> None:
+    # Verschachtelte Listen unter `image`: nur eine Ebene zählt, ohne Rekursion
+    nested = "[" * 500 + '"https://bilder.example/t.jpg"' + "]" * 500
+    block = '{"@type":"Recipe","image":' + nested + "}"
+    assert page_image(_page(block, head=OG), PAGE) == ("https://bilder.example/og.jpg", "og")
+
+
+def test_parser_failure_gives_no_image_not_ai_link(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.services import page_image as module
+
+    def _boom(*_args, **_kwargs):
+        raise RecursionError("zu tief")
+
+    monkeypatch.setattr(module, "_jsonld_image", _boom)
+    html = _page(head=OG, body=f'<img src="{AI_LINK}">')
+    assert choose_image(AI_LINK, html, PAGE) == (None, None)
+
+
+def test_id_reference_to_recipe_ignored() -> None:
+    doc = {
+        "@graph": [
+            {"@type": "Recipe", "@id": "#r", "image": {"@id": "#r"}, "url": "https://x.example/r"}
+        ]
+    }
+    assert page_image(_page(doc, head=OG), PAGE) == ("https://bilder.example/og.jpg", "og")

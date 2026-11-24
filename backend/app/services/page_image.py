@@ -92,17 +92,24 @@ def _nodes(data: Any) -> list[dict[str, Any]]:
     return found
 
 
+def _image_url(node: dict[str, Any]) -> Any:
+    return node.get("url") or node.get("contentUrl")
+
+
 def _image_value(value: Any, by_id: dict[str, dict[str, Any]]) -> str | None:
     """``image`` als Text, Liste (erstes) oder Objekt mit ``url``. Ein Objekt nur mit
     ``@id`` verweist auf einen Eintrag im Dokument (Chefkoch: ``ImageObject`` im
-    ``@graph``), dann zählt dessen ``url``."""
+    ``@graph``), dann zählt dessen ``url``; nie ein ``Recipe`` (etwa das eigene).
+
+    Nur eine Listenebene: Tiefer Verschachteltes zählt nicht (ohne Rekursion)."""
     if isinstance(value, list):
-        return _image_value(value[0], by_id) if value else None
+        value = value[0] if value else None
     if isinstance(value, dict):
         ref = value.get("@id")
-        if not (value.get("url") or value.get("contentUrl")) and isinstance(ref, str):
-            value = by_id.get(ref, {})
-        value = value.get("url") or value.get("contentUrl")
+        if not _image_url(value) and isinstance(ref, str):
+            target = by_id.get(ref)
+            value = target if target is not None and not _is_recipe(target) else {}
+        value = _image_url(value)
     return value.strip() if isinstance(value, str) and value.strip() else None
 
 
@@ -122,8 +129,9 @@ def _jsonld_image(blocks: list[str], page_url: str) -> str | None:
     for block in blocks:
         try:
             data = json.loads(block, strict=False)
-        except ValueError:
-            continue  # kaputter Block: überspringen
+        except ValueError, RecursionError:
+            # kaputter oder zu tief verschachtelter Block: überspringen
+            continue
         for node in _nodes(data):
             if isinstance(node.get("@id"), str):
                 by_id.setdefault(node["@id"], node)
@@ -150,7 +158,7 @@ def page_image(html: str, page_url: str) -> tuple[str, ImageSource] | None:
         parser.feed(html)
         parser.close()
     except Exception:  # html.parser ist tolerant; Rest des Dokuments dann verloren
-        log.warning("Seite nicht vollständig lesbar: %s", urlsplit(page_url).netloc)
+        log.warning("Seite nicht vollständig lesbar: %s", urlsplit(page_url).hostname)
     if url := _jsonld_image(parser.jsonld, page_url):
         return url, "jsonld"
     if url := _meta_image(parser.meta, page_url):
@@ -169,14 +177,30 @@ def link_in_html(link: str, html: str) -> bool:
 def choose_image(
     ai_url: str | None, html: str | None, page_url: str
 ) -> tuple[str | None, ImageSource | None]:
-    """Bild und Herkunft nach der Rangfolge; ``(None, None)`` ohne Bild."""
+    """Bild und Herkunft nach der Rangfolge; ``(None, None)`` ohne Bild.
+
+    Scheitert das Lesen der Seite unerwartet, gibt es kein Bild, auch nicht den
+    KI-Link (er ließe sich nicht gegen die Seite prüfen). Der KI-Link wird im HTML
+    so gesucht, wie die KI ihn liefert, und gegen die Seite aufgelöst; nur ``http(s)``.
+    Läuft synchron und bei großen Seiten spürbar lange: im Thread aufrufen.
+    """
     if html is not None:
-        found = page_image(html, page_url)
+        try:
+            found = page_image(html, page_url)
+            if not found and ai_url and not link_in_html(ai_url, html):
+                log.info("Bild-Link der KI nicht in der Seite, verworfen")
+                return None, None
+        except Exception:
+            log.warning(
+                "Seite %s nicht auswertbar, kein Bild", urlsplit(page_url).hostname, exc_info=True
+            )
+            return None, None
         if found:
             return found
     if not ai_url:
         return None, None
-    if html is not None and not link_in_html(ai_url, html):
-        log.info("Bild-Link der KI nicht in der Seite, verworfen")
+    url = _absolute(ai_url, page_url)
+    if url is None:
+        log.info("Bild-Link der KI ist keine http(s)-Adresse, verworfen")
         return None, None
-    return ai_url, "ai"
+    return url, "ai"
