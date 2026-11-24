@@ -4,10 +4,11 @@ import asyncio
 
 import httpx
 import pytest
-from sqlalchemy import func, select, text, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.models.user import AppUser
+from tests.db.helpers import waiting_on_locks
 
 pytestmark = pytest.mark.anyio
 
@@ -76,17 +77,6 @@ async def test_admin_demotes_other_admin(
     assert await _admin_count(db_session) == 1
 
 
-async def _waiting_on_locks(engine: AsyncEngine) -> int:
-    async with engine.connect() as conn:
-        result = await conn.execute(
-            text(
-                "SELECT count(*) FROM pg_stat_activity "
-                "WHERE datname = current_database() AND wait_event_type = 'Lock'"
-            )
-        )
-        return result.scalar_one()
-
-
 async def test_mutual_demotion_leaves_one_admin(
     db_client: httpx.AsyncClient,
     as_db_user,
@@ -110,7 +100,7 @@ async def test_mutual_demotion_leaves_one_admin(
         )
         try:
             async with asyncio.timeout(10):
-                while await _waiting_on_locks(db_engine) < 2:
+                while await waiting_on_locks(db_engine) < 2:
                     await asyncio.sleep(0.05)
         finally:
             await tx.rollback()

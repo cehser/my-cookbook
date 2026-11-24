@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { installLocks, uninstallLocks } from "@/store/transferLock.fake";
+import { installLocks, uninstallLocks } from "@/test/fakeLocks";
 import { TRANSFER_LOCK, withTransferLock } from "@/store/transferLock";
 
 afterEach(() => {

@@ -67,3 +67,18 @@
 > Quelle: [Konzept Editor](plans/konzept-editor.md) (U.13), Stand 2026-11-19. Umgesetzt in U.26 (Ansicht und PDF, [Bericht](tasks/U.26.bericht.md)).
 
 **Idee:** Mengen wie 0,5 oder 0,25 in der Rezeptansicht als ½ bzw. ¼ anzeigen, auch nach dem Umrechnen der Portionen. Der Editor nimmt Brüche und Komma an (E-04, Mengen-Parser in U.6).
+
+---
+
+## 6. Nährwerte aus den Zutaten
+
+> Quelle: PO 2026-11-24. Nicht geschnitten, erst Konzept.
+
+**Idee:** Nährwerte je Portion (kcal, Eiweiß, Fett, Kohlenhydrate, ggf. Ballaststoffe, Salz) aus der Zutatenliste ermitteln und in der Ansicht und im PDF zeigen; mit dem Portionsrechner skaliert.
+
+**Wege (Bewertung vorläufig, Lizenzen unbestätigt):**
+- **A – KI schätzt direkt** aus Zutaten und Mengen: wenig Aufwand, aber nicht nachvollziehbar und schwankend zwischen Läufen.
+- **B – KI ordnet zu, Rechnung deterministisch:** KI bzw. Regeln ordnen jede Zutat einem Eintrag einer Nährwert-Datenbank zu und rechnen Menge/Einheit in Gramm um (Dose, EL, „1 Zwiebel“); die Summe rechnet der Server. Nachvollziehbar, Zuordnung im Editor korrigierbar. Kandidaten: Bundeslebensmittelschlüssel (BLS, deutsch), USDA FoodData Central, Open Food Facts (eher Fertigprodukte).
+- Ergebnis speichern (mit Revision, Neuberechnung bei Zutatenänderung) oder bei jedem Öffnen berechnen; Kennzeichnung als Schätzung.
+
+**Offene Fragen:** Lizenz und Bezug der Datenbank; Umgang mit Zutaten ohne Menge („Salz“, „Öl zum Braten“); Rohgewicht vs. Garverlust; Kosten je Berechnung; Anzeige nur auf Wunsch?
