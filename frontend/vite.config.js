@@ -7,6 +7,7 @@ import basicSsl from "@vitejs/plugin-basic-ssl";
 import Components from "unplugin-vue-components/vite";
 import { BootstrapVueNextResolver } from "bootstrap-vue-next";
 import { assetCacheWillUpdate } from "./src/js/assetCacheGuard.ts";
+import { NAVIGATE_FALLBACK_DENYLIST } from "./src/js/swNavigation.ts";
 
 // https://vitejs.dev/config/
 let commitHash = process.env.COMMIT_HASH || "dev";
@@ -39,6 +40,9 @@ export default defineConfig({
         // PDF-Export (10.1): pdfmake-Chunk erst beim ersten Gebrauch laden
         // (Schriften *.ttf erfasst globPatterns ohnehin nicht)
         globIgnores: ["config.js", "**/pdfRenderer-*.js"],
+        // SPA-Rückfall (index.html) nicht für /api/ (W.70): sonst zeigt ein
+        // Bild-Link im neuen Tab eine leere Seite
+        navigateFallbackDenylist: NAVIGATE_FALLBACK_DENYLIST,
         runtimeCaching: [
           {
             // PDF-Export: pdfmake und Schriften, Dateinamen mit Hash →
