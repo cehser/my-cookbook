@@ -58,6 +58,7 @@ Erledigte und verworfene Punkte aus [ROADMAP.md](../ROADMAP.md), wörtlich über
 - [x] W.55 `pendingCreates`/`pendingDeletes` tabsicher per `update()`, `transferPending` unter Web Lock `my-cookbook-transfer` (`ifAvailable`, `store/transferLock.ts`) · 2026-11-24 · 359a298 · [Bericht](docs/tasks/W.54.bericht.md)
 - [x] W.57 DB-Testhelfer `png`/`waiting_on_locks` in `backend/tests/db/helpers.py` · 2026-11-24 · b6a1ed7 · [Bericht](docs/tasks/W.60.bericht.md)
 - [x] W.60 Ein Lock-Fake für Session und Übertragung (`frontend/src/test/fakeLocks.ts`, `signal`/`ifAvailable`/`holdElsewhere`) · 2026-11-24 · b6a1ed7 · [Bericht](docs/tasks/W.60.bericht.md)
+- [x] W.62 `recipeStore.ts` geschnitten (942 → 828 Z.; `transferRun.ts`, `recipeDetails.ts`, `favorites.ts` über Host-Schnittstellen, Pinia-API unverändert; Richtwert < 750 vom PO so abgenommen) · 2026-11-24 · b796d6a · [Bericht](docs/tasks/W.62.bericht.md)
 - ~~W.51 `name: my-cookbook` in `docker-compose.yml.example`~~ verworfen 2026-11-24: nicht benötigt (PO)
 - [x] W.34 Karten kennzeichnen „Nur auf diesem Gerät“ / „Vom Server abgelehnt“ (`store.localStatus`), auch kompakt · 2026-11-18 · `957605a`
 - [x] W.36 Frontend-Kleinkram: `no-footer`, `views/Settings.vue` entfernt, `manifest.webmanifest` als `application/manifest+json` · 2026-11-18 · `9b5720c`
