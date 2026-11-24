@@ -1,9 +1,11 @@
-# Auftrag W.63: Zusatzzeilen im Editor als Notiz bzw. Verarbeitung erkennbar
+# Auftrag W.63: Zusatzzeilen im Editor erkennbar, Einzelzeiten in der Ansicht
 
-> Erstellt 2026-11-24 vom Master · Roadmap: `ROADMAP.md` Punkt W.63 · Basis: `main@d296338` · Aufwand: S · Modell: Opus · Start: auto · Exklusiv: nein
+> Erstellt 2026-11-24 vom Master · Roadmap: `ROADMAP.md` Punkte W.63, W.64 · Basis: `main@d296338` · Aufwand: S · Modell: Opus · Start: auto · Exklusiv: nein
 
 ## Ziel
-Notiz und Verarbeitung unter einem Schritt bzw. einer Zutat sind im Editor auf einen Blick als solche erkennbar, auch wenn sie ausgefüllt sind. Lange Notizen sind ganz lesbar.
+Notiz und Verarbeitung unter einem Schritt bzw. einer Zutat sind im Editor auf einen Blick als solche erkennbar, auch wenn sie ausgefüllt sind. Lange Notizen sind ganz lesbar. (W.63)
+
+Die Rezeptansicht und das PDF zeigen neben der Gesamtzeit auch die vorhandenen Einzelzeiten, die Backzeit geht also nicht mehr verloren. (W.64)
 
 Heute kennzeichnet sie nur ein graues `↳`, das Feld beginnt bündig mit der Schrittnummer. Sobald Text drinsteht, verschwindet der Platzhalter und damit jede Kennzeichnung. Das Notizfeld bleibt einzeilig, zeigt Scrollpfeile und schneidet den Text ab.
 
@@ -55,13 +57,38 @@ Gestaltung **Option A** (PO 2026-11-24):
    - Vorher/Nachher im Bericht.
 8. **Doku:** Glossar oder Konzept Editor nachziehen, falls dort `↳` oder die Darstellung beschrieben ist.
 
+### W.64 Einzelzeiten in Ansicht und PDF
+Heute zeigt `infoTimes` (`frontend/src/js/formatRecipeTime.ts` Z. 20) bei vorhandener Gesamtzeit **nur** diese. Seit U.21 (Info-Dialog entfernt) erscheinen Vorbereitung, Kochen und Backen dann nirgends mehr, auch nicht im PDF (`js/recipePdf.ts`). Gestaltung **Option A** (PO 2026-11-24):
+
+```
+🕐 1 Std. 40 Min. · Backen 45 Min.
+```
+
+9. **`infoTimes`:**
+   - Gesamtzeit (falls vorhanden) zuerst, danach alle vorhandenen Einzelzeiten in der Reihenfolge Vorbereitung, Kochen, Backen.
+   - Ohne Gesamtzeit wie heute: nur die Einzelzeiten.
+   - Doc-Kommentar und Kommentar in `RecipeInfoLine.vue` nachziehen.
+10. **Infozeile:**
+    - Die Gesamtzeit trägt das Uhr-Symbol und eine Bezeichnung nur für Screenreader, Einzelzeiten mit Kurzbezeichnung („Backen 45 Min.“).
+    - Bei 375 px mit allen vier Zeiten, Portionen und Schwierigkeit: Umbruch sauber, nichts abgeschnitten.
+11. **PDF:** dieselbe Liste; prüfen, dass die Zeile nicht überläuft.
+12. **Platzhalter der Zeitfelder** im Editor (`components/edit/MoreDetails.vue` Z. ~30, „15“, „30“, „45“):
+    - Sie sehen wie eingetragene Werte aus.
+    - Ändern in „z. B. 15“ o. Ä. oder ganz weglassen; Entscheidung im Bericht begründen.
+    - Die Spec der Felder anpassen.
+13. **Tests:**
+    - `formatRecipeTime`-Spec für `infoTimes`: nur Gesamt; Gesamt + Backen; Gesamt + alle drei; nur Einzelzeiten; keine Zeiten
+    - Specs von `RecipeInfoLine` und PDF anpassen
+14. **Screenshots:**
+    - Szenario `rezept`: Rezept mit Gesamt- und Backzeit bei 375 px und Desktop
+    - Szenario `editor`: Zeitfelder mit neuen Platzhaltern
+
 ## Nicht in diesem Auftrag
 - Darstellung der Notizen in der Rezeptansicht
 - Mehrere Notizen je Eintrag in der Oberfläche (die Daten sind eine Liste, der Editor zeigt sie zeilenweise in einem Feld; bleibt so)
-- Zeitanzeige in der Ansicht (eigener Punkt)
 
 ## Entscheidungen, die ich treffe
-- keine. Option A ist entschieden, das Symbol für die Verarbeitung wählt der Umsetzer.
+- keine. Option A ist für beide Punkte entschieden. Das Symbol für die Verarbeitung und die Form der Platzhalter wählt der Umsetzer.
 
 ## Fallstricke
 - **Autosize mit `textList`/`join("\n")`:** Der Wert entsteht aus der Liste, `useTextareaAutosize` braucht eine reaktive Quelle (`input`), nicht nur das Element. Muster am Schrittfeld.
@@ -76,5 +103,6 @@ Gestaltung **Option A** (PO 2026-11-24):
 ## Abnahme
 - Notiz und Verarbeitung sind mit und ohne Inhalt sichtbar beschriftet und optisch der Zeile zugeordnet
 - Lange Notizen vollständig sichtbar, ohne Scrollbalken
+- Ansicht und PDF zeigen Gesamtzeit und vorhandene Einzelzeiten; Platzhalter der Zeitfelder nicht mit Werten verwechselbar
 - Screenshots 375 px und Desktop, hell und dunkel, im Bericht
-- Verifikation gemäß Projekt-CLAUDE.md (Frontend) und `npm run shots -- editor`
+- Verifikation gemäß Projekt-CLAUDE.md (Frontend) sowie `npm run shots -- editor` und `npm run shots -- rezept`
