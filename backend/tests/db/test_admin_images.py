@@ -417,6 +417,128 @@ async def test_save_with_invalid_redirect_keeps_link(
     assert r.json()["data"]["imageurl"] == "https://example.org/w.jpg"
 
 
+async def _three_candidates(client: httpx.AsyncClient) -> tuple[list[str], dict[str, str]]:
+    """Drei verlinkte Rezepte; IDs in Reihenfolge der Sammelmigration (nach ID), dazu
+    Link → ID. Der „mittlere“ ist der zweite dieser Reihenfolge."""
+    token = uuid.uuid4().hex
+    by_url: dict[str, str] = {}
+    for i in range(3):
+        url = f"https://example.org/{token}-{i}.jpg"
+        by_url[url] = await _create(client, f"Sammel {i}", url)
+    return sorted(by_url.values(), key=uuid.UUID), by_url
+
+
+async def _external_count(client: httpx.AsyncClient) -> int:
+    r = await client.get("/api/v1/admin/external-images")
+    assert r.status_code == 200, r.text
+    return r.json()["count"]
+
+
+async def _locked_elsewhere(engine: AsyncEngine, recipe_id: str) -> bool:
+    """Hält eine andere Transaktion die Rezeptzeile (``FOR UPDATE NOWAIT`` scheitert)?"""
+    async with engine.connect() as conn:
+        tx = await conn.begin()
+        try:
+            await conn.execute(
+                text("SELECT id FROM recipes WHERE id = :id FOR UPDATE NOWAIT"), {"id": recipe_id}
+            )
+        except Exception:
+            return True
+        finally:
+            await tx.rollback()
+        return False
+
+
+async def test_migration_commits_per_recipe(
+    db_client: httpx.AsyncClient,
+    as_db_user,
+    uploads: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    db_engine: AsyncEngine,
+) -> None:
+    # W.58: Der mittlere scheitert; erstes und drittes sind übernommen, und ein schon
+    # fertiges Rezept ist während des weiteren Laufs nicht mehr gesperrt
+    await as_db_user("admin")
+    others = await _external_count(db_client)  # Altkandidaten anderer Tests scheitern unten
+    order, by_url = await _three_candidates(db_client)
+    first, middle, last = order
+    fetched: list[str] = []
+    locked: dict[str, bool] = {}
+
+    async def _fetch(url: str) -> bytes:
+        recipe_id = by_url.get(url)
+        if recipe_id is None:
+            raise image_download.ImageDownloadError("unreachable", "fremder Kandidat")
+        for done in fetched:
+            locked[f"{done} beim Laden von {recipe_id}"] = await _locked_elsewhere(db_engine, done)
+        fetched.append(recipe_id)
+        if recipe_id == middle:
+            raise image_download.ImageDownloadError("unreachable", "Bild nicht erreichbar")
+        return png()
+
+    monkeypatch.setattr(image_download, "fetch_image_bytes", _fetch)
+
+    r = await db_client.post("/api/v1/admin/migrate-images")
+
+    assert r.status_code == 200, r.text
+    assert r.json() == {"total_candidates": others + 3, "migrated": 2, "failed": others + 1}
+    assert fetched == order
+    assert locked and not any(locked.values()), locked
+    for recipe_id in (first, last):
+        detail = (await db_client.get(f"/api/v1/recipes/{recipe_id}")).json()
+        assert detail["data"]["imageurl"] is None
+        assert detail["first_image_id"]
+    kept = (await db_client.get(f"/api/v1/recipes/{middle}")).json()
+    assert kept["data"]["imageurl"] in by_url
+    assert kept["first_image_id"] is None
+
+
+async def test_migration_survives_db_error(
+    db_client: httpx.AsyncClient, as_db_user, uploads: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Ein DB-Fehler nach dem Ablegen des Fotos vergiftet die Transaktion des mittleren
+    # Rezepts: Rollback, seine Dateien sind weg, die übrigen werden trotzdem übernommen
+    await as_db_user("admin")
+    order, by_url = await _three_candidates(db_client)
+    first, middle, last = order
+    real_adopt = image_download.adopt_linked_image
+    middle_images: list[str] = []
+
+    async def _fetch(url: str) -> bytes:
+        if url not in by_url:
+            raise image_download.ImageDownloadError("unreachable", "fremder Kandidat")
+        return png()
+
+    async def _adopt(recipe, db, uploaded_by=None, **kwargs):
+        img = await real_adopt(recipe, db, uploaded_by, **kwargs)
+        if str(recipe.id) == middle:
+            middle_images.append(str(img.id))
+            await db.execute(text("SELECT 1 / 0"))
+        return img
+
+    monkeypatch.setattr(image_download, "fetch_image_bytes", _fetch)
+    monkeypatch.setattr(image_download, "adopt_linked_image", _adopt)
+
+    r = await db_client.post("/api/v1/admin/migrate-images")
+
+    assert r.status_code == 200, r.text
+    assert r.json()["migrated"] == 2
+    for recipe_id in (first, last):
+        assert (await db_client.get(f"/api/v1/recipes/{recipe_id}")).json()["data"][
+            "imageurl"
+        ] is None
+        assert len(await _photos(db_client, recipe_id)) == 1
+    kept = (await db_client.get(f"/api/v1/recipes/{middle}")).json()
+    assert kept["data"]["imageurl"] in by_url
+    assert await _photos(db_client, middle) == []
+    assert len(middle_images) == 1
+    assert not [p for p in _files(uploads) if p.stem == middle_images[0]]
+    # Die übernommenen Fotos behalten ihre Dateien
+    for recipe_id in (first, last):
+        (photo,) = await _photos(db_client, recipe_id)
+        assert [p for p in _files(uploads) if p.stem == photo]
+
+
 async def test_unexpected_error_never_breaks_save_or_migration(
     db_client: httpx.AsyncClient, as_db_user, uploads: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
