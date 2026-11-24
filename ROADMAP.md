@@ -6,17 +6,18 @@ Aufwand: XS ≲ 30 min · S ≲ 1 h · M ≈ 2–4 h · L ≈ 1 Tag+
 Erledigt (Archiv): Sprints 0–3, UX-1 bis UX-7, Sprint 9 (Design-System) → [ui-roadmap-2025-26.md](docs/plans/ui-roadmap-2025-26.md)
 
 ## W — Wartung 🔜
-Projektstandard, Altlasten, Qualitätssicherung und Zuverlässigkeit. Reihenfolge der offenen Punkte: W.21 nach Release von PostgreSQL 19.1 (vor dem Umzug Gesamtexport ziehen).
+Projektstandard, Altlasten, Qualitätssicherung und Zuverlässigkeit. Reihenfolge der offenen Punkte: W.54, W.55; W.21 nach Release von PostgreSQL 19.1 (vor dem Umzug Gesamtexport ziehen).
 Erledigt (Archiv): W.1, W.2, W.3, W.4, W.5, W.6, W.7, W.8, W.9, W.10, W.11, W.12, W.13, W.14, W.15, W.16, W.17, W.18, W.19, W.20, W.22, W.23, W.25, W.26, W.27, W.28, W.29, W.30, W.31, W.32, W.33, W.34, W.35, W.36, W.37, W.38, W.40, W.41, W.42, W.43, W.45, W.46, W.47, W.48, W.49, W.50, W.52, W.53 · verworfen: W.39, W.51 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
 - [ ] W.21 PostgreSQL 16 → 19: Dump/Restore als Skript mit Zielversion als Parameter (`scripts/pg-major-upgrade.sh`: Backup, Stopp, neues Volume an `/var/lib/postgresql` – ab 18 liegt PGDATA unter `/<major>/docker`, Restore, Gegenprüfung; altes Volume als Rückweg), CI, DB-Tests, Compose-Beispiel und Doku auf 19, Probelauf mit Kopie der Produktivdaten, Checkpoint vor dem Live-Schritt · M · Opus · nach Release von 19.1 (voraussichtlich 2027-02; PG 16 hat Support bis 2028-11) · Server ohne Git-Checkout (Skript per `scp`), vorher Backup laut README
+- [ ] W.54 Favoriten offline: offline gesetzter Stern wird nie übertragen und vom nächsten Listenabruf überschrieben; vormerken und beim Wiederverbinden senden ([Plan 12](docs/plans/konzept-offline-bearbeitung.md), Bericht 12.1) · S · Opus
+- [ ] W.55 `pendingCreates`/`pendingDeletes` tabsicher schreiben (lesen-ändern-schreiben in einer IDB-Transaktion per `update()`, Übertragungslauf unter `navigator.locks`; Wettlauf zweier Tabs verliert sonst Einträge; Muster O13 im [Plan 12](docs/plans/konzept-offline-bearbeitung.md)) · S · Opus
 
 ## U — UX-2
-Bewertung und Verbesserung der Bedienung in Rezeptansicht, Bearbeitung, Profil und Verwaltung. Grundlage: [Audit](docs/plans/ux-audit.md) (61 Befunde, IDs in Klammern), Editor nach [Konzept](docs/plans/konzept-editor.md) (D1–D15 entschieden 2026-11-23). Reihenfolge: U.25, U.26 in Arbeit. Touch-Ziele (X-03) je Ansicht im jeweiligen Punkt.
-Erledigt (Archiv): U.1, U.3, U.4, U.5, U.6, U.7, U.8, U.9, U.10, U.11, U.12, U.13, U.14, U.15, U.16, U.17, U.18, U.19, U.20, U.21, U.22, U.23, U.24 → [roadmap-archiv.md](docs/roadmap-archiv.md)
+Bewertung und Verbesserung der Bedienung in Rezeptansicht, Bearbeitung, Profil und Verwaltung. Grundlage: [Audit](docs/plans/ux-audit.md) (61 Befunde, IDs in Klammern), Editor nach [Konzept](docs/plans/konzept-editor.md) (D1–D15 entschieden 2026-11-23). Reihenfolge: U.25 in Arbeit. Touch-Ziele (X-03) je Ansicht im jeweiligen Punkt.
+Erledigt (Archiv): U.1, U.3, U.4, U.5, U.6, U.7, U.8, U.9, U.10, U.11, U.12, U.13, U.14, U.15, U.16, U.17, U.18, U.19, U.20, U.21, U.22, U.23, U.24, U.26 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
 - [~] U.25 Nach U.22: „Entfernen“ im Editor löscht auch ein nur verlinktes Bild (E6 Teil 2); Backend übernimmt `imageurl` nur ohne vorhandenes Foto (kein Doppelfoto bei Rückgängig, zwei Tabs oder Doppelklick) · S · Opus · 2026-11-24 · [Auftrag](docs/tasks/U.25-verlinktes-bild-nachschliff.md)
-- [~] U.26 Brüche in der Rezeptansicht und im PDF (½ ⅓ ⅔ ¼ ¾, auch nach dem Umrechnen; Idee 5) · S · Opus · 2026-11-24 · [Auftrag](docs/tasks/U.26-brueche-in-der-ansicht.md)
 
 
 ## 5 — Einkaufsliste-Export
@@ -45,9 +46,19 @@ Erledigt (Archiv): 11.1, 11.2 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
 
 ## 12 — Offline-Bearbeitung
-Rezepte auch ohne Netz anlegen und bearbeiten, Synchronisation beim Wiederverbinden. Zuletzt, nach allen anderen Abschnitten; setzt W.11 voraus.
+Rezepte auch ohne Netz anlegen und bearbeiten, Synchronisation beim Wiederverbinden. Plan: [konzept-offline-bearbeitung.md](docs/plans/konzept-offline-bearbeitung.md) (O1–O18 entschieden 2026-11-24, wie empfohlen). Reihenfolge: 12.2 → 12.3 → 12.4 → 12.5 → 12.6 → 12.7/12.8/12.9 → 12.10; jeder Punkt einzeln deploybar.
 
-- [~] 12.1 Konzept: Änderungs-Warteschlange, Konflikte (bisher nur `updated_at`), Bilder offline, Token-Ablauf offline; Ergebnis als Plan mit Umsetzungspunkten · M · Opus · 2026-11-24 · [Auftrag](docs/tasks/12.1-konzept-offline-bearbeitung.md)
+Erledigt (Archiv): 12.1 → [roadmap-archiv.md](docs/roadmap-archiv.md)
+
+- [ ] 12.2 Backend: Revision (Migration 009, zentral über `before_update`/`sync_tags` erneuert), bedingter PUT mit Idempotenz, 409 mit aktueller Fassung, Rückweg im README · M · Opus
+- [ ] 12.3 Details offline mit Revision: Prefetch über Revision, alte Einträge neu holen, verwaiste Details aufräumen · S · Sonnet · nach 12.2
+- [ ] 12.4 Basis im Editor, bedingtes Speichern online, Minimal-Konflikt-Sheet, Entwurf mit Basis (`draftBase`), `lastUpdated`-Fix · M · Opus · nach 12.3
+- [ ] 12.5 Vormerkung und Übertragung von Änderungen (`pendingUpdates`, `navigator.locks`, `sentChangeIds`, Fehlerfälle), noch inaktiv · M · Opus · nach 12.4
+- [ ] 12.6 Offline speichern aktivieren: Überlagerung, Kennzeichen, Uploads nach PUT, Texte und Glossar · M · Opus · nach 12.5
+- [ ] 12.7 Abgleich je Block (`recipeMerge`), Voll-Sheet, Kopie behalten · L · Opus · nach 12.6
+- [ ] 12.8 Fotos und Speicher: vorgemerktes Foto anzeigen, `storage.persist`/`estimate` · S · Sonnet · nach 12.6
+- [ ] 12.9 Abmelde-Rückfrage mit offenen Vormerkungen, Tags an der Karte offline · S · Opus · nach 12.6
+- [ ] 12.10 Gerätetest iPhone (Offline-Bearbeitung, Konflikt, verlorene Antwort, Login nach Ablauf, `persist`) · S · nach Deploy 12.6–12.9
 
 ## Später
 - [ ] S.1 Rezept-Tracking serverseitig: „Zuletzt geöffnet“ je User, „Beliebt“ über alle → [IDEAS.md](docs/IDEAS.md#1-rezept-tracking-beliebt--zuletzt-geöffnet)
