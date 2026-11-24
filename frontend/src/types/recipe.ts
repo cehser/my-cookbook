@@ -44,19 +44,21 @@ export interface NutritionItem extends NutritionValues {
 
 /**
  * KI-Schätzung der Nährwerte (13.2), vom Backend nachgerechnet und
- * gespeichert. asis und stale setzt nur das Backend; das Frontend
- * schickt das Feld beim Speichern unverändert mit.
+ * gespeichert. `basis` und `stale` setzt nur das Backend; ein PUT übernimmt
+ * das Feld nicht aus dem Body (nur `null` entfernt es). Im geteilten Link
+ * fehlen `basis` und `model`.
  */
 export interface Nutrition {
   per_portion: NutritionValues;
-  /** Portionen bei der Schätzung, 
-ull: Werte für das ganze Rezept */
+  /** Portionen bei der Schätzung, `null`: Werte für das ganze Rezept */
   portions: number | null;
+  /** Einheit der Portionen bei der Schätzung („Stück“), `null`: ohne */
+  unit?: string | null;
   items: NutritionItem[];
-  basis: string;
-  model: string;
+  basis?: string;
+  model?: string;
   estimated_at: string;
-  /** Zutaten oder Portionen seit der Schätzung geändert */
+  /** Zutaten, Portionen oder deren Einheit seit der Schätzung geändert */
   stale: boolean;
 }
 
