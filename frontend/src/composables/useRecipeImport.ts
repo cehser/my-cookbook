@@ -31,7 +31,7 @@ export interface SavedDraft {
 export function useRecipeImport({ onOpened }: RecipeImportOptions = {}) {
   const router = useRouter();
   const store = useRecipeStore();
-  const { pages, result, resultFrom, handOff } = useImportPages();
+  const { result, handOff, pendingResult } = useImportPages();
 
   /**
    * Erkanntes Rezept im Editor öffnen; der Zustand des Imports wird danach
@@ -57,10 +57,9 @@ export function useRecipeImport({ onOpened }: RecipeImportOptions = {}) {
    * Ergebnis im Dialog stehen: `null`.
    */
   const saveAsDraft = async (): Promise<SavedDraft | null> => {
-    const recipe = result.value;
-    const from = resultFrom.value;
-    if (!recipe || !from) return null;
-    const sources = from === "images" ? pages.value.map((p) => p.blob) : [];
+    const pending = pendingResult();
+    if (!pending) return null;
+    const { recipe, sources } = pending;
     // Entwürfe nur je Nutzer; beim Kaltstart setzt loadAllOnce store.userSub erst später
     const sub =
       store.userSub || (await currentUserSub().catch(() => null)) || null;

@@ -155,16 +155,24 @@ export function useImportPages() {
    * `null` ohne Ergebnis.
    */
   const handOff = (): HandedOff | null => {
-    const recipe = result.value;
-    const from = resultFrom.value;
-    if (!recipe || !from) return null;
-    // Blobs vor clearPages() übernehmen; nur der Foto-Weg hat eine Vorlage
-    const sources = from === "images" ? pages.value.map((p) => p.blob) : [];
+    // Blobs vor clearPages() übernehmen
+    const handed = pendingResult();
+    if (!handed) return null;
     const raw = rawJson.value;
     resetFeedback();
     rawJson.value = raw;
     textInput.value = "";
     clearPages();
+    return handed;
+  };
+
+  /** Ergebnis wie bei `handOff`, ohne zu leeren; `null` ohne Ergebnis. */
+  const pendingResult = (): HandedOff | null => {
+    const recipe = result.value;
+    const from = resultFrom.value;
+    if (!recipe || !from) return null;
+    // Nur der Foto-Weg hat eine Vorlage
+    const sources = from === "images" ? pages.value.map((p) => p.blob) : [];
     return { recipe, sources };
   };
 
@@ -254,6 +262,7 @@ export function useImportPages() {
     clearPages,
     resetFeedback,
     handOff,
+    pendingResult,
     addFiles,
     recognize,
     cancelRecognition,
