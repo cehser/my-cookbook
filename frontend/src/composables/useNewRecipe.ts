@@ -25,6 +25,9 @@ import { editUrl } from "@/js/slug";
 import { generateUUID } from "@/js/uuid";
 import { normalizeForEditor } from "@/js/recipeSections";
 import { deepCopyJSON } from "@/js/deepCopy";
+import { deleteDraftImages, writeDraftImages } from "@/js/draftImages";
+import { storeDraft } from "@/composables/useDraft";
+import { notifyDraftsChanged } from "@/composables/useDraftIndex";
 import {
   LOCAL_PENDING_TEXT,
   appendFailedMessage,
@@ -88,6 +91,46 @@ export function stageNewRecipe(
     changed,
   });
   return newRecipeUrl(copy.recipe_uuid, copy.recipe_name);
+}
+
+/**
+ * Neues Rezept gleich als Entwurf ablegen, ohne den Editor (KI-Import bei
+ * geschlossenem Dialog, W.66): so, wie ihn der Editor im Modus „neu“ schreibt
+ * (`storeDraft` mit `isNew`, Vorlage per `writeDraftImages`). Home zeigt ihn
+ * unter „Entwürfe“, der Link öffnet ihn im Modus „neu“; Ausgangsstand ist
+ * dort ein leeres Rezept, Verlassen fragt also wie bei `changed`.
+ *
+ * Erst die Fotos, dann der Rezeptentwurf: Das Aufräumen beim Start
+ * (`idbCleanup`) lässt Fotos ohne Entwurf 10 min stehen. Scheitert der
+ * Rezeptentwurf, werden die Fotos wieder entfernt. Liefert die UUID bzw.
+ * `null`, wenn nichts geschrieben wurde.
+ */
+export async function writeNewRecipeDraft(
+  sub: string,
+  recipe: Recipe,
+  sources: Blob[] = [],
+): Promise<string | null> {
+  const copy = deepCopyJSON(recipe);
+  const uuid = (copy.recipe_uuid ||= generateUUID());
+  try {
+    if (sources.length) await writeDraftImages(sub, uuid, { sources });
+  } catch (e) {
+    console.warn("Vorlage nicht im Entwurf gesichert", e);
+    return null;
+  }
+  try {
+    storeDraft(uuid, sub, {
+      savedAt: new Date().toISOString(),
+      recipe: copy,
+      isNew: true,
+    });
+  } catch (e) {
+    console.warn("Entwurf konnte nicht gesichert werden", e);
+    if (sources.length) await deleteDraftImages(sub, uuid);
+    return null;
+  }
+  notifyDraftsChanged();
+  return uuid;
 }
 
 /** Bereitgelegte Vorlage übernehmen (einmalig). */

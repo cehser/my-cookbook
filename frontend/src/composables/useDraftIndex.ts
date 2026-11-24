@@ -15,11 +15,23 @@ export interface DraftInfo {
   name: string;
 }
 
+/** Zähler für Entwürfe, die außerhalb des Editors entstehen (KI-Import, W.66). */
+const revision = ref(0);
+
+/**
+ * Ein Entwurf entstand ohne Editor (KI-Import bei geschlossenem Dialog):
+ * offene Übersichten lesen neu. Der Editor meldet seine Entwürfe nicht, Home
+ * ist währenddessen nicht offen.
+ */
+export function notifyDraftsChanged() {
+  revision.value++;
+}
+
 /**
  * Entwürfe in localStorage (`draft:…`), nur die des angemeldeten Nutzers
  * (`sub`) und Altbestand ohne Nutzer. Je Rezept ein Eintrag. `refresh()`
  * liest neu; ein später bekannter Nutzer (Kaltstart: `store.userSub` erst nach
- * `loadAllOnce`) liest ebenfalls neu.
+ * `loadAllOnce`) und `notifyDraftsChanged` lesen ebenfalls neu.
  */
 export function useDraftIndex(sub: Ref<string | null | undefined>): {
   drafts: Ref<DraftInfo[]>;
@@ -53,7 +65,7 @@ export function useDraftIndex(sub: Ref<string | null | undefined>): {
     return [...byUuid.values()];
   }
 
-  watch(sub, refresh);
+  watch([sub, revision], refresh);
 
   function hasDraft(uuid: string): boolean {
     return drafts.value.some((d) => d.uuid === uuid);

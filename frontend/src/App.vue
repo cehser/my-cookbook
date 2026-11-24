@@ -8,6 +8,7 @@ import { onUserLoaded } from "@/auth/oidc";
 import { onOnline, onResume, sessionHint } from "@/auth/session";
 import BottomNav from "@/components/layout/BottomNav.vue";
 import TransferNotice from "@/components/layout/TransferNotice.vue";
+import ImportNotice from "@/components/layout/ImportNotice.vue";
 import AppConfirmHost from "@/components/common/AppConfirmHost.vue";
 
 const route = useRoute();
@@ -129,6 +130,7 @@ onMounted(() => {
     </main>
     <BottomNav v-if="showBottomNav" />
     <TransferNotice />
+    <ImportNotice />
     <AppConfirmHost />
   </BApp>
 </template>

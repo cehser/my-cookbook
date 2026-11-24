@@ -11,6 +11,7 @@ import { useRouter } from "vue-router";
 import { useRecipeHelper } from "@/composables/useRecipeHelper";
 import { useRecentRecipes } from "@/composables/useRecentRecipes";
 import { useDraftIndex } from "@/composables/useDraftIndex";
+import { useImportPages } from "@/composables/useImportPages";
 import { useSessionSub } from "@/composables/useSessionSub";
 import { useRecipeDelete } from "@/composables/useRecipeDelete";
 import { useRecipeStore } from "@/store/recipeStore";
@@ -36,7 +37,8 @@ const { recentUuids } = useRecentRecipes();
 const { drafts, refresh: refreshDrafts } = useDraftIndex(useSessionSub());
 
 const sortBy = ref("name-asc");
-const showAIImport = ref(false);
+// Offen/zu im Modulzustand: recognize entscheidet danach über Editor oder Entwurf (W.66)
+const { dialogOpen: showAIImport } = useImportPages();
 const fabOpen = ref(false);
 
 // Computed
@@ -129,6 +131,8 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  // Startseite verlassen: Dialog gilt als zu (Ergebnis wird dann Entwurf)
+  showAIImport.value = false;
   uiStore.setGalleryScrollPosition(window.scrollY);
 });
 
