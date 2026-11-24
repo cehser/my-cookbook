@@ -567,3 +567,170 @@ async def test_unexpected_error_never_breaks_save_or_migration(
     assert (await db_client.get(f"/api/v1/recipes/{fine}")).json()["data"]["imageurl"] is None
     kept = (await db_client.get(f"/api/v1/recipes/{broken}")).json()["data"]["imageurl"]
     assert kept == "https://example.org/bricht.jpg"
+
+
+# ---------------------------------------------------------------------------
+# Upload unter der Rezeptsperre (W.59)
+# ---------------------------------------------------------------------------
+
+
+async def _images(client: httpx.AsyncClient, recipe_id: str) -> list[dict]:
+    return (await client.get(f"/api/v1/recipes/{recipe_id}/images")).json()
+
+
+async def _post_upload(client: httpx.AsyncClient, recipe_id: str) -> httpx.Response:
+    return await client.post(
+        f"/api/v1/recipes/{recipe_id}/images",
+        files={"file": ("bild.png", png(), "image/png")},
+        data={"kind": "photo"},
+    )
+
+
+async def _until_waiting(engine: AsyncEngine, count: int) -> None:
+    async with asyncio.timeout(10):
+        while await waiting_on_locks(engine) < count:
+            await asyncio.sleep(0.05)
+
+
+def _hold_under_lock(monkeypatch: pytest.MonkeyPatch, module: object) -> asyncio.Event:
+    """``next_sort_order`` in ``module`` wartet auf das Ereignis (läuft unter der Sperre)."""
+    release = asyncio.Event()
+    real = image_service.next_sort_order
+
+    async def _held(*args, **kwargs) -> int:
+        await release.wait()
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(module, "next_sort_order", _held)
+    return release
+
+
+async def test_concurrent_uploads_get_distinct_sort_order(
+    db_client: httpx.AsyncClient, as_db_user, uploads: Path, db_engine: AsyncEngine
+) -> None:
+    # Eine dritte Verbindung hält die Rezeptzeile, bis beide Uploads (nach der
+    # Verarbeitung) warten. Ohne Sperre im Upload bekämen beide dieselbe sort_order.
+    await as_db_user("editor")
+    recipe_id = await _create(db_client, "Zwei Uploads", None)
+
+    async with db_engine.connect() as holder:
+        tx = await holder.begin()
+        await holder.execute(
+            text("SELECT id FROM recipes WHERE id = :id FOR UPDATE"), {"id": recipe_id}
+        )
+        requests = asyncio.gather(
+            _post_upload(db_client, recipe_id), _post_upload(db_client, recipe_id)
+        )
+        try:
+            await _until_waiting(db_engine, 2)
+        finally:
+            await tx.rollback()
+        results = await requests
+
+    assert [r.status_code for r in results] == [201, 201], [r.text for r in results]
+    assert sorted(i["sort_order"] for i in await _images(db_client, recipe_id)) == [0, 1]
+
+
+async def test_upload_waits_for_adoption(
+    db_client: httpx.AsyncClient,
+    as_db_user,
+    uploads: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    db_engine: AsyncEngine,
+) -> None:
+    # Die Übernahme hält die Sperre; der Upload wartet und legt danach sein Foto an
+    # (ein hochgeladenes Foto ergänzt immer). Die Übernahme läuft genau einmal.
+    await as_db_user("editor")
+    recipe_id = await _create(db_client, "Übernahme zuerst", "https://example.org/a.jpg")
+    urls = _serve(monkeypatch, png())
+    release = _hold_under_lock(monkeypatch, image_download)
+
+    adoption = asyncio.ensure_future(db_client.post(f"/api/v1/recipes/{recipe_id}/image-from-url"))
+    async with asyncio.timeout(10):
+        while not await _locked_elsewhere(db_engine, recipe_id):  # Übernahme sperrt
+            await asyncio.sleep(0.05)
+    upload = asyncio.ensure_future(_post_upload(db_client, recipe_id))
+    try:
+        await _until_waiting(db_engine, 1)
+    finally:
+        release.set()
+    adopted, uploaded = await adoption, await upload
+
+    assert adopted.status_code == 200, adopted.text
+    assert uploaded.status_code == 201, uploaded.text
+    images = await _images(db_client, recipe_id)
+    assert [(i["kind"], i["sort_order"]) for i in images] == [("photo", 0), ("photo", 1)]
+    assert images[1]["id"] == uploaded.json()["id"]
+    assert urls == ["https://example.org/a.jpg"]
+    detail = (await db_client.get(f"/api/v1/recipes/{recipe_id}")).json()
+    assert detail["data"]["imageurl"] is None
+    assert detail["first_image_id"] == images[0]["id"], "übernommenes Foto bleibt Titelbild"
+    # Kein Link mehr, also keine zweite Übernahme
+    assert (await db_client.post(f"/api/v1/recipes/{recipe_id}/image-from-url")).status_code == 422
+
+
+async def test_adoption_waits_for_upload_and_sees_photo(
+    db_client: httpx.AsyncClient,
+    as_db_user,
+    uploads: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    db_engine: AsyncEngine,
+) -> None:
+    # Der Upload hält die Sperre; die Übernahme wartet, sieht danach das Foto: 409, Link
+    # bleibt, die geladenen Dateien sind weg. Ohne Sperre im Upload: zwei Fotos.
+    await as_db_user("editor")
+    recipe_id = await _create(db_client, "Upload zuerst", "https://example.org/a.jpg")
+    urls = _serve(monkeypatch, png())
+    release = _hold_under_lock(monkeypatch, image_service)
+
+    upload = asyncio.ensure_future(_post_upload(db_client, recipe_id))
+    async with asyncio.timeout(10):
+        while not await _locked_elsewhere(db_engine, recipe_id):  # Upload sperrt
+            await asyncio.sleep(0.05)
+    adoption = asyncio.ensure_future(db_client.post(f"/api/v1/recipes/{recipe_id}/image-from-url"))
+    try:
+        await _until_waiting(db_engine, 1)
+    finally:
+        release.set()
+    uploaded, adopted = await upload, await adoption
+
+    assert uploaded.status_code == 201, uploaded.text
+    assert adopted.status_code == 409, adopted.text
+    assert adopted.json()["detail"] == "Rezept hat schon ein Foto."
+    assert len(urls) == 1, "die Übernahme hat vor der Sperre geladen"
+    photo = uploaded.json()["id"]
+    assert await _photos(db_client, recipe_id) == [photo]
+    assert {p.stem for p in _files(uploads)} == {photo}
+    detail = (await db_client.get(f"/api/v1/recipes/{recipe_id}")).json()
+    assert detail["data"]["imageurl"] == "https://example.org/a.jpg"
+
+
+async def test_upload_for_deleted_recipe_404_leaves_no_files(
+    db_client: httpx.AsyncClient,
+    as_db_user,
+    uploads: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    db_engine: AsyncEngine,
+) -> None:
+    # Das Rezept wird gelöscht, nachdem der Upload verarbeitet hat und bevor er sperrt
+    from app.routes import images as images_route
+
+    await as_db_user("editor")
+    recipe_id = await _create(db_client, "Gleich weg", None)
+    real_lock = images_route._lock_recipe_row
+    stored: list[Path] = []
+
+    async def _delete_then_lock(rid, db) -> None:
+        stored.extend(_files(uploads))
+        async with db_engine.begin() as conn:
+            await conn.execute(text("DELETE FROM recipes WHERE id = :id"), {"id": recipe_id})
+        await real_lock(rid, db)
+
+    monkeypatch.setattr(images_route, "_lock_recipe_row", _delete_then_lock)
+
+    r = await _post_upload(db_client, recipe_id)
+
+    assert r.status_code == 404, r.text
+    assert r.json()["detail"] == "Rezept nicht gefunden"
+    assert stored, "Dateien lagen schon vor der Sperre"
+    assert _files(uploads) == []
