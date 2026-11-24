@@ -311,9 +311,18 @@ async def test_all_addresses_fail(resolve, serve) -> None:
     assert len(seen) == 2
 
 
+@pytest.fixture
+def no_photo(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Ohne DB: Das Rezept hat noch kein Foto (Prüfung vor dem Download)
+    async def _no(*_args, **_kwargs) -> bool:
+        return False
+
+    monkeypatch.setattr(image_download, "_has_photo", _no)
+
+
 @pytest.mark.parametrize("error", [EOFError(), SyntaxError("broken PNG"), struct.error("x")])
 async def test_any_pillow_error_is_not_image(
-    resolve, serve, monkeypatch: pytest.MonkeyPatch, error: Exception
+    resolve, serve, no_photo, monkeypatch: pytest.MonkeyPatch, error: Exception
 ) -> None:
     serve(lambda _r: httpx.Response(200, content=b"\x89PNG kaputt"))
 
@@ -331,7 +340,7 @@ async def test_any_pillow_error_is_not_image(
 
 
 async def test_truncated_gif_is_not_image(
-    resolve, serve, monkeypatch: pytest.MonkeyPatch, tmp_path
+    resolve, serve, no_photo, monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:
     # Echter Pillow-Fehler jenseits von OSError/ValueError: abgeschnittenes GIF
     monkeypatch.setattr(image_service, "UPLOAD_DIR", tmp_path)

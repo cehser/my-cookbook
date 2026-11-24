@@ -11,6 +11,8 @@ import { useToast } from "@/composables/useToast";
 import { useRecipeStore } from "@/store/recipeStore";
 import { uploadImages } from "@/store/imageUploads";
 import { isEmptyImages, queueImageUploads } from "@/js/draftImages";
+import { dropLinkForSave } from "@/js/linkedImage";
+import type { Recipe } from "@/types/recipe";
 
 export const IMAGE_TOO_LARGE_TEXT =
   "Fotos zu groß für den Entwurf (höchstens 25 MB). Sie gelten nur mit Speichern.";
@@ -119,6 +121,19 @@ export function useEditImages({
   }
 
   /**
+   * Vor dem Speichern: Ein gewähltes oder entferntes Foto (`changes.photo`)
+   * ersetzt auch das verlinkte Bild (E6, U.25, `dropLinkForSave`). Das
+   * Ergebnis umschließt das Speichern und setzt den Link zurück, wenn es
+   * scheitert, auch per Ausnahme.
+   */
+  function dropLinkedImage(
+    recipe: Recipe,
+    changes: ReturnType<typeof draft.current>,
+  ) {
+    return dropLinkForSave(recipe, changes.photo !== undefined);
+  }
+
+  /**
    * Nach dem Speichern: Änderungen (`draft.current()` vor dem Speichern) in
    * die Upload-Vormerkung, Felder leeren, hochladen, sobald der Server das
    * Rezept hat (`local`: nach der Übertragung, `recipeStore.transferPending`).
@@ -188,6 +203,7 @@ export function useEditImages({
     clear,
     snapshot,
     apply,
+    dropLinkedImage,
     commit,
   };
 }

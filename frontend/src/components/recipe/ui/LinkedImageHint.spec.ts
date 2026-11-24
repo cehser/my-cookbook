@@ -49,7 +49,10 @@ describe("LinkedImageHint", () => {
 
   it("Erfolg: Toast und `adopted` mit dem Rezept laut Server", async () => {
     const adopted = { recipe_uuid: "r1", first_image_id: "img-1" } as Recipe;
-    store.adoptLinkedImage.mockResolvedValue(adopted);
+    store.adoptLinkedImage.mockResolvedValue({
+      recipe: adopted,
+      conflict: null,
+    });
     const w = render();
     await button(w).trigger("click");
     await flushPromises();
@@ -59,10 +62,39 @@ describe("LinkedImageHint", () => {
     expect(w.emitted("adopted")).toEqual([[adopted]]);
   });
 
+  it.each([
+    [
+      { recipe_uuid: "r1", first_image_id: "img-0" } as Recipe,
+      [[{ recipe_uuid: "r1", first_image_id: "img-0" }]],
+    ],
+    [null, undefined],
+  ])(
+    "409: Hinweis mit Grund statt Fehler, `adopted` nur mit neu geladenem Rezept (%#)",
+    async (recipe, emitted) => {
+      store.adoptLinkedImage.mockResolvedValue({
+        recipe,
+        conflict: new ApiError(
+          409,
+          JSON.stringify({ detail: "Rezept hat schon ein Foto." }),
+        ),
+      });
+      const w = render();
+      await button(w).trigger("click");
+      await flushPromises();
+
+      expect(toast).toHaveBeenCalledExactlyOnceWith(
+        "Bild nicht übernommen: Rezept hat schon ein Foto.",
+        "info",
+      );
+      expect(w.emitted("adopted")).toEqual(emitted);
+    },
+  );
+
   it("während des Ladens gesperrt (kein zweiter Aufruf)", async () => {
-    let resolve!: (r: Recipe) => void;
+    type Result = { recipe: Recipe; conflict: null };
+    let resolve!: (r: Result) => void;
     store.adoptLinkedImage.mockReturnValue(
-      new Promise<Recipe>((r) => (resolve = r)),
+      new Promise<Result>((r) => (resolve = r)),
     );
     const w = render();
     await button(w).trigger("click");
@@ -71,7 +103,7 @@ describe("LinkedImageHint", () => {
     await button(w).trigger("click");
     expect(store.adoptLinkedImage).toHaveBeenCalledOnce();
 
-    resolve({ recipe_uuid: "r1" } as Recipe);
+    resolve({ recipe: { recipe_uuid: "r1" } as Recipe, conflict: null });
     await flushPromises();
     expect(button(w).attributes("disabled")).toBeUndefined();
   });

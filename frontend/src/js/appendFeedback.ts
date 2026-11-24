@@ -124,7 +124,7 @@ export function saveFailedMessage(error: unknown): string {
 export function adoptImageFailedMessage(error: unknown): string {
   if (
     error instanceof ApiError &&
-    (error.status === 422 || error.status === 502)
+    (error.status === 409 || error.status === 422 || error.status === 502)
   ) {
     const reason = serverReason(error.detail);
     if (reason) return `Bild nicht übernommen: ${reason}.`;

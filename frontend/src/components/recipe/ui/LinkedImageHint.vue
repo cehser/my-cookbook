@@ -11,7 +11,10 @@ import type { Recipe } from "@/types/recipe";
  * liegt auf einer fremden Seite (`imageurl`), der Server lädt es herunter und
  * speichert es als Foto. Sichtbarkeit entscheidet der Aufrufer
  * (`showLinkedImageHint`). Erfolg: Toast und `adopted` mit dem Rezept laut
- * Server; Fehler: Toast mit dem Grund, `imageurl` bleibt. Offline gesperrt.
+ * Server; 409 (U.25: schon ein Foto bzw. Link inzwischen geändert):
+ * Hinweis mit dem Grund und `adopted` mit dem neu geladenen Rezept (ohne,
+ * wenn das Neuladen scheiterte); Fehler: Toast mit dem Grund, `imageurl`
+ * bleibt. Offline gesperrt.
  */
 const props = defineProps<{ recipeId: string }>();
 const emit = defineEmits<{ adopted: [recipe: Recipe] }>();
@@ -26,9 +29,11 @@ async function adopt() {
   if (busy.value || !online.value) return;
   busy.value = true;
   try {
-    const recipe = await store.adoptLinkedImage(props.recipeId);
-    toast("Bild übernommen.", "success");
-    emit("adopted", recipe);
+    const { recipe, conflict } = await store.adoptLinkedImage(props.recipeId);
+    // 409: kein Fehler, nur der Grund vom Server als Hinweis
+    if (conflict) toast(adoptImageFailedMessage(conflict), "info");
+    else toast("Bild übernommen.", "success");
+    if (recipe) emit("adopted", recipe);
   } catch (e) {
     toast(adoptImageFailedMessage(e), "danger");
   } finally {

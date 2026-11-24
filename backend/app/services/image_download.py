@@ -13,15 +13,23 @@ import ipaddress
 import logging
 import socket
 import uuid
+from collections.abc import Awaitable, Callable
 from typing import Literal
 
 import httpx
+from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session, SessionTransaction
 
 from app.config import settings
 from app.models.image import IMAGE_KIND_PHOTO, RecipeImage
 from app.models.recipe import Recipe
-from app.services.images import MAX_BYTES, next_sort_order, store_image_stream
+from app.services.images import (
+    MAX_BYTES,
+    delete_image_files,
+    next_sort_order,
+    store_image_stream,
+)
 
 log = logging.getLogger(__name__)
 
@@ -43,7 +51,20 @@ _IPV4_COMPATIBLE = ipaddress.IPv6Network("::/96")
 _NAT64_LOCAL = ipaddress.IPv6Network("64:ff9b:1::/48")
 _SITE_LOCAL = ipaddress.IPv6Network("fec0::/10")
 
-ImageDownloadKind = Literal["no_url", "not_allowed", "unreachable", "not_image", "too_large"]
+ImageDownloadKind = Literal[
+    "no_url",
+    "has_photo",
+    "link_changed",
+    "gone",
+    "not_allowed",
+    "unreachable",
+    "not_image",
+    "too_large",
+]
+# Klartext für 409 (``has_photo``): Das Foto gewinnt, die ``imageurl`` bleibt dort stehen
+HAS_PHOTO_DETAIL = "Rezept hat schon ein Foto."
+# Klartext für 409 (``link_changed``): Ein PUT hat den Link während des Downloads geändert
+LINK_CHANGED_DETAIL = "Bild-Link wurde inzwischen geändert."
 
 
 class ImageDownloadError(Exception):
@@ -190,17 +211,91 @@ async def fetch_image_bytes(url: str) -> bytes:
     raise ImageDownloadError("unreachable", "Bild nicht erreichbar (zu viele Weiterleitungen)")
 
 
+async def _has_photo(recipe_id: uuid.UUID, db: AsyncSession) -> bool:
+    """Hat das Rezept schon ein Foto (Vorlagen zählen nicht, wie ``_external_image_filter``)?
+
+    Ohne Autoflush: Eine noch nicht geschriebene Änderung am Rezept (PUT) sperrte sonst
+    seine Zeile schon jetzt, also auch während des Downloads.
+    """
+    with db.no_autoflush:
+        found = await db.scalar(
+            select(RecipeImage.id)
+            .where(RecipeImage.recipe_id == recipe_id, RecipeImage.kind == IMAGE_KIND_PHOTO)
+            .limit(1)
+        )
+    return found is not None
+
+
+async def _lock_recipe(
+    recipe_id: uuid.UUID, db: AsyncSession, *, reload: Recipe | None = None
+) -> None:
+    """Rezeptzeile bis zum Ende der Transaktion sperren (``SELECT … FOR UPDATE``).
+
+    Mit ``reload`` wird das Objekt dabei mit dem Stand in der DB überschrieben
+    (``populate_existing``): Ein PUT, der während des Downloads committet hat, ist dann
+    sichtbar. Gibt es das Rezept nicht mehr: ``gone``.
+    """
+    entity = Recipe if reload is not None else Recipe.id
+    stmt = select(entity).where(Recipe.id == recipe_id).with_for_update()
+    if reload is not None:
+        stmt = stmt.execution_options(populate_existing=True)
+    if (await db.execute(stmt)).first() is None:
+        raise ImageDownloadError("gone", "Rezept nicht gefunden")
+
+
+def _has_photo_error() -> ImageDownloadError:
+    return ImageDownloadError("has_photo", HAS_PHOTO_DETAIL)
+
+
+def _discard_files_unless_committed(db: AsyncSession, img: RecipeImage) -> None:
+    """Dateien löschen, wenn die laufende Transaktion nicht committet (Rollback, Fehler
+    in ``sync_tags`` oder ``commit``, Session ohne Commit geschlossen).
+
+    Ohne Commit ist die Zeile nie sichtbar geworden, die Dateien also nie ausgeliefert.
+    Gemerkt wird die äußerste Transaktion beim Ablegen; ``after_commit`` feuert nur für
+    sie (nicht für Savepoints).
+    """
+    session = db.sync_session
+    root = session.get_transaction()
+    state = {"committed": False, "done": False}
+
+    def _after_commit(_session: Session) -> None:
+        if not state["done"]:
+            state["committed"] = True
+
+    def _after_end(_session: Session, transaction: SessionTransaction) -> None:
+        if state["done"] or transaction is not root:
+            return
+        state["done"] = True
+        if not state["committed"]:
+            delete_image_files(img)
+
+    event.listen(session, "after_commit", _after_commit)
+    event.listen(session, "after_transaction_end", _after_end)
+
+
 async def download_and_store_image(
     url: str,
     recipe_id: uuid.UUID,
     db: AsyncSession,
     uploaded_by: uuid.UUID | None = None,
+    *,
+    after_lock: Callable[[], Awaitable[None]] | None = None,
 ) -> RecipeImage:
-    """Bild-URL laden und als Foto des Rezepts ablegen (Zeile per ``flush``).
+    """Bild-URL laden und als Foto des Rezepts ablegen (Zeile per ``flush``), nur
+    solange das Rezept kein Foto hat (sonst ``has_photo``).
 
     Das Format erkennt Pillow am Inhalt, nicht am ``Content-Type`` (Server melden etwa
     ``image/jpg`` oder ``application/octet-stream``). Fehler als ``ImageDownloadError``.
+
+    Gleichzeitigkeit: Geladen wird ohne Sperre (bis 30 s). Erst danach sperrt die Funktion
+    die Rezeptzeile bis zum Commit des Aufrufers und prüft erneut (``after_lock`` prüft
+    zusätzlich, etwa den neu geladenen Link); hat inzwischen eine andere Anfrage ein Foto
+    abgelegt, werden die eben gespeicherten Dateien gelöscht (noch ohne DB-Zeile, also nie
+    ausgeliefert). Committet der Aufrufer danach nicht, verschwinden sie ebenso.
     """
+    if await _has_photo(recipe_id, db):
+        raise _has_photo_error()
     content = await fetch_image_bytes(url)
     try:
         stored = store_image_stream(recipe_id, uuid.uuid4(), io.BytesIO(content))
@@ -219,12 +314,25 @@ async def download_and_store_image(
         file_path=stored.file_path,
         thumbnail_path=stored.thumbnail_path,
         file_size=len(content),
-        sort_order=await next_sort_order(recipe_id, IMAGE_KIND_PHOTO, db),
         kind=IMAGE_KIND_PHOTO,
         uploaded_by=uploaded_by,
     )
-    db.add(db_image)
-    await db.flush()
+    try:
+        if after_lock is None:
+            await _lock_recipe(recipe_id, db)
+        else:
+            await after_lock()
+        if await _has_photo(recipe_id, db):
+            raise _has_photo_error()
+        db_image.sort_order = await next_sort_order(recipe_id, IMAGE_KIND_PHOTO, db)
+        db.add(db_image)
+        await db.flush()
+    except BaseException:
+        # Keine Zeile abgelegt (eine gescheiterte bleibt unsichtbar bis zum Rollback):
+        # Die Dateien hat nie jemand gesehen
+        delete_image_files(db_image)
+        raise
+    _discard_files_unless_committed(db, db_image)
     return db_image
 
 
@@ -235,16 +343,69 @@ def linked_image_url(recipe: Recipe) -> str | None:
 
 
 async def adopt_linked_image(
-    recipe: Recipe, db: AsyncSession, uploaded_by: uuid.UUID | None = None
+    recipe: Recipe,
+    db: AsyncSession,
+    uploaded_by: uuid.UUID | None = None,
+    *,
+    reload: bool = True,
 ) -> RecipeImage:
     """Verlinktes Bild (``imageurl``) als Foto übernehmen und ``imageurl`` leeren.
 
     Gemeinsam für ``POST /recipes/{id}/image-from-url``, das Speichern und die
-    Sammelmigration. Scheitert es, bleibt ``imageurl`` stehen (``ImageDownloadError``).
+    Sammelmigration. Scheitert es, bleibt ``imageurl`` stehen (``ImageDownloadError``);
+    hat das Rezept schon ein Foto, wird nichts geladen (``has_photo``, auch bei
+    gleichzeitigen Anfragen, siehe ``download_and_store_image``).
+
+    ``reload`` (Endpunkt, Sammelmigration): Unter der Sperre wird das Rezept neu geladen,
+    sonst überschriebe das Leeren der ``imageurl`` einen PUT, der während des Downloads
+    committet hat. Ist der Link danach weg oder ein anderer: ``link_changed``, nichts
+    abgelegt. Das Speichern lädt nicht neu (``reload=False``): Dort ist das Objekt die
+    neue Fassung des Rezepts.
     """
     url = linked_image_url(recipe)
     if url is None:
         raise ImageDownloadError("no_url", "Rezept hat kein verlinktes Bild")
-    img = await download_and_store_image(url, recipe.id, db, uploaded_by=uploaded_by)
+
+    async def _reload_and_check() -> None:
+        await _lock_recipe(recipe.id, db, reload=recipe)
+        if linked_image_url(recipe) != url:
+            raise ImageDownloadError("link_changed", LINK_CHANGED_DETAIL)
+
+    img = await download_and_store_image(
+        url,
+        recipe.id,
+        db,
+        uploaded_by=uploaded_by,
+        after_lock=_reload_and_check if reload else None,
+    )
     recipe.data = {**(recipe.data or {}), "imageurl": None}
     return img
+
+
+async def adopt_linked_image_on_save(
+    recipe: Recipe, db: AsyncSession, uploaded_by: uuid.UUID | None = None
+) -> None:
+    """Verlinktes Bild beim Speichern (POST/PUT) übernehmen.
+
+    Hat das Rezept schon ein Foto, gewinnt es: kein Download, ``imageurl`` wird geleert
+    (sonst holte ein ↶ oder alter Entwurf das Bild ein zweites Mal). Jeder andere Fehler
+    wird nur geloggt, der Link bleibt: Speichern scheitert nie am Bild.
+    """
+    if linked_image_url(recipe) is None:
+        return
+    try:
+        await adopt_linked_image(recipe, db, uploaded_by, reload=False)
+    except ImageDownloadError as e:
+        if e.kind != "has_photo":
+            log.warning("Bild-Link von Rezept %s nicht übernommen: %s", recipe.id, e)
+            return
+        recipe.data = {**(recipe.data or {}), "imageurl": None}
+        return
+    except Exception:
+        # Letzter Rückfall: Speichern scheitert nie am Bild, der Link bleibt
+        log.exception("Bild-Link von Rezept %s nicht übernommen (unerwartet)", recipe.id)
+        return
+    # cloud_images (Altbestand) entfällt mit dem gespeicherten Bild
+    data = dict(recipe.data or {})
+    data.pop("cloud_images", None)
+    recipe.data = data

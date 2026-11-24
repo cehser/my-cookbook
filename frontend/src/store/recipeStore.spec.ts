@@ -2119,7 +2119,9 @@ describe("recipeStore.adoptLinkedImage (U.22)", () => {
       } as RecipeListItem),
     ];
 
-    const adopted = await store.adoptLinkedImage("r1");
+    const { recipe: adopted, conflict } = await store.adoptLinkedImage("r1");
+
+    expect(conflict).toBeNull();
 
     expect(recipeApi.adoptImage).toHaveBeenCalledWith("r1");
     expect(adopted).toMatchObject({
@@ -2136,6 +2138,62 @@ describe("recipeStore.adoptLinkedImage (U.22)", () => {
     });
     expect(store.recipes[0].imageurl).toBeUndefined();
     expect(writeRecipes).toHaveBeenCalled();
+  });
+
+  it("409 (schon ein Foto, U.25): kein Fehler, Rezept neu geladen samt Foto", async () => {
+    vi.mocked(writeRecipes).mockResolvedValue(undefined);
+    vi.mocked(recipeApi.adoptImage).mockRejectedValue(
+      new ApiError(409, '{"detail":"Rezept hat schon ein Foto."}'),
+    );
+    vi.mocked(recipeApi.get).mockResolvedValue({
+      ...detail("r1", "Apfelkuchen", "USER-A", {
+        imageurl: "https://example.org/a.jpg",
+        ingredients: [{ name: "Äpfel", amounts: [], section: "" }],
+      }),
+      first_image_id: "img-alt",
+    });
+    const store = useRecipeStore();
+    store.recipes = [
+      listItemToRecipe({
+        id: "r1",
+        recipe_name: "Apfelkuchen",
+        imageurl: "https://example.org/a.jpg",
+        first_image_id: null,
+      } as RecipeListItem),
+    ];
+
+    const { recipe, conflict } = await store.adoptLinkedImage("r1");
+
+    expect(conflict?.status).toBe(409);
+    expect(recipeApi.get).toHaveBeenCalledWith("r1");
+    expect(recipe?.first_image_id).toBe("img-alt");
+    expect(writeRecipeDetail).toHaveBeenCalledWith(
+      expect.objectContaining({ recipe_uuid: "r1", first_image_id: "img-alt" }),
+    );
+    expect(store.recipes[0]).toMatchObject({
+      listOnly: true,
+      first_image_id: "img-alt",
+    });
+  });
+
+  it("409, Neuladen scheitert (offline): kein Fehler, Liste unverändert", async () => {
+    vi.mocked(recipeApi.adoptImage).mockRejectedValue(
+      new ApiError(409, '{"detail":"Rezept hat schon ein Foto."}'),
+    );
+    vi.mocked(recipeApi.get).mockRejectedValue(new OfflineError());
+    const store = useRecipeStore();
+    const row = {
+      recipe_uuid: "r1",
+      imageurl: "https://example.org/a.jpg",
+    } as Recipe;
+    store.recipes = [row];
+
+    const { recipe, conflict } = await store.adoptLinkedImage("r1");
+
+    expect(recipe).toBeNull();
+    expect(conflict?.status).toBe(409);
+    expect(store.recipes[0]).toEqual(row);
+    expect(writeRecipes).not.toHaveBeenCalled();
   });
 
   it("Fehler: wirft, Liste und Cache unverändert", async () => {

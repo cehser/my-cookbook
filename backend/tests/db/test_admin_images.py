@@ -5,6 +5,7 @@ Der Download (``fetch_image_bytes``) ist ersetzt; SSRF und Grenzen prüft
 ``tests/test_image_download.py``.
 """
 
+import asyncio
 import io
 import uuid
 from pathlib import Path
@@ -12,6 +13,8 @@ from pathlib import Path
 import httpx
 import pytest
 from PIL import Image
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.services import image_download
 from app.services import images as image_service
@@ -202,6 +205,190 @@ async def test_save_and_migration_use_shared_download(
     assert created.status_code == 201
     assert created.json()["data"]["imageurl"] is None
     assert created.json()["first_image_id"]
+
+
+async def _photos(client: httpx.AsyncClient, recipe_id: str) -> list[str]:
+    images = (await client.get(f"/api/v1/recipes/{recipe_id}/images")).json()
+    return [i["id"] for i in images if i["kind"] == "photo"]
+
+
+def _files(uploads: Path) -> list[Path]:
+    return [p for p in uploads.rglob("*") if p.is_file()]
+
+
+async def test_adopt_with_photo_409_keeps_link(
+    db_client: httpx.AsyncClient, as_db_user, uploads: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await as_db_user("editor")
+    recipe_id = await _create(db_client, "Mit Foto", "https://example.org/a.jpg")
+    await _upload(db_client, recipe_id, "photo")
+    photos = await _photos(db_client, recipe_id)
+    files = _files(uploads)
+    urls = _serve(monkeypatch, _png())
+
+    r = await db_client.post(f"/api/v1/recipes/{recipe_id}/image-from-url")
+
+    assert r.status_code == 409
+    assert r.json()["detail"] == "Rezept hat schon ein Foto."
+    assert urls == [], "kein Download"
+    assert await _photos(db_client, recipe_id) == photos
+    assert _files(uploads) == files
+    detail = (await db_client.get(f"/api/v1/recipes/{recipe_id}")).json()
+    assert detail["data"]["imageurl"] == "https://example.org/a.jpg"
+
+
+async def test_save_with_photo_clears_link_without_download(
+    db_client: httpx.AsyncClient, as_db_user, uploads: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Etwa ↶ nach „Bild übernehmen“: Der Editor schickt die alte imageurl erneut
+    await as_db_user("editor")
+    recipe_id = await _create(db_client, "Mit Foto", None)
+    await _upload(db_client, recipe_id, "photo")
+    photos = await _photos(db_client, recipe_id)
+    urls = _serve(monkeypatch, _png())
+
+    r = await db_client.put(
+        f"/api/v1/recipes/{recipe_id}",
+        json={"data": {"imageurl": "https://example.org/alt.jpg"}},
+    )
+
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["imageurl"] is None
+    assert urls == []
+    assert await _photos(db_client, recipe_id) == photos
+
+
+async def _waiting_on_locks(engine: AsyncEngine) -> int:
+    async with engine.connect() as conn:
+        result = await conn.execute(
+            text(
+                "SELECT count(*) FROM pg_stat_activity "
+                "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+            )
+        )
+        return result.scalar_one()
+
+
+@pytest.mark.parametrize("second", ["adopt", "save"])
+async def test_concurrent_adoption_yields_one_photo(
+    db_client: httpx.AsyncClient,
+    as_db_user,
+    uploads: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    db_engine: AsyncEngine,
+    second: str,
+) -> None:
+    await as_db_user("editor")
+    recipe_id = await _create(db_client, "Gleichzeitig", "https://example.org/a.jpg")
+    urls = _serve(monkeypatch, _png())
+
+    async def adopt() -> httpx.Response:
+        return await db_client.post(f"/api/v1/recipes/{recipe_id}/image-from-url")
+
+    async def save() -> httpx.Response:
+        return await db_client.put(
+            f"/api/v1/recipes/{recipe_id}",
+            json={"data": {"imageurl": "https://example.org/a.jpg"}},
+        )
+
+    # Eine dritte Verbindung hält die Rezeptzeile, bis beide Anfragen (nach dem Download)
+    # an der Sperre warten: So laufen sie sicher gleichzeitig. Ohne Neuprüfung unter der
+    # Sperre legten beide ein Foto ab.
+    async with db_engine.connect() as holder:
+        tx = await holder.begin()
+        await holder.execute(
+            text("SELECT id FROM recipes WHERE id = :id FOR UPDATE"), {"id": recipe_id}
+        )
+        requests = asyncio.gather(adopt(), adopt() if second == "adopt" else save())
+        try:
+            async with asyncio.timeout(10):
+                while await _waiting_on_locks(db_engine) < 2:
+                    await asyncio.sleep(0.05)
+        finally:
+            await tx.rollback()
+        results = await requests
+
+    assert len(urls) == 2, "beide haben geladen"
+    photos = await _photos(db_client, recipe_id)
+    assert len(photos) == 1
+    # Kein Datei-Waise: nur die Dateien des einen Fotos (WebP, Thumbnail, Original)
+    assert {p.stem for p in _files(uploads)} == {photos[0]}
+    detail = (await db_client.get(f"/api/v1/recipes/{recipe_id}")).json()
+    assert detail["data"]["imageurl"] is None
+    assert detail["first_image_id"] == photos[0]
+    first, other = (r.status_code for r in results)
+    if second == "adopt":
+        assert sorted([first, other]) == [200, 409]
+    else:
+        # Speichern scheitert nie am Bild; die Übernahme verliert, wenn es zuerst sperrt
+        assert other == 200
+        assert first in (200, 409)
+
+
+@pytest.mark.parametrize("keep_link", [False, True])
+async def test_put_during_download_wins(
+    db_client: httpx.AsyncClient,
+    as_db_user,
+    uploads: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    keep_link: bool,
+) -> None:
+    # Ein PUT committet, während die Übernahme lädt: Dessen Inhalt bleibt, ein entfernter
+    # Link wird nicht doch übernommen (kein Lost Update)
+    await as_db_user("editor")
+    link = "https://example.org/a.jpg"
+    recipe_id = await _create(db_client, "Während des Downloads", link)
+    new_data = {"subtitle": "vom PUT", "imageurl": link if keep_link else None}
+    calls: list[str] = []
+
+    async def _fetch(url: str) -> bytes:
+        calls.append(url)
+        if len(calls) > 1:
+            # Download des PUT selbst (Link behalten): scheitert, der Link bleibt
+            raise image_download.ImageDownloadError("unreachable", "Bild nicht erreichbar")
+        r = await db_client.put(f"/api/v1/recipes/{recipe_id}", json={"data": new_data})
+        assert r.status_code == 200, r.text
+        return _png()
+
+    monkeypatch.setattr(image_download, "fetch_image_bytes", _fetch)
+
+    r = await db_client.post(f"/api/v1/recipes/{recipe_id}/image-from-url")
+
+    detail = (await db_client.get(f"/api/v1/recipes/{recipe_id}")).json()
+    assert detail["data"]["subtitle"] == "vom PUT"
+    assert detail["data"]["imageurl"] is None
+    if keep_link:
+        assert r.status_code == 200, r.text
+        assert len(await _photos(db_client, recipe_id)) == 1
+    else:
+        assert r.status_code == 409
+        assert r.json()["detail"] == "Bild-Link wurde inzwischen geändert."
+        assert await _photos(db_client, recipe_id) == []
+        assert _files(uploads) == []
+
+
+async def test_failed_commit_leaves_no_files(
+    db_client: httpx.AsyncClient, as_db_user, uploads: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Nach dem Ablegen des Fotos scheitert das Speichern noch (hier sync_tags)
+    from app.routes import recipes as recipes_route
+
+    await as_db_user("editor")
+    recipe_id = await _create(db_client, "Scheitert spät", None)
+    _serve(monkeypatch, _png())
+
+    async def _broken(*_args, **_kwargs) -> None:
+        raise RuntimeError("Tags kaputt")
+
+    monkeypatch.setattr(recipes_route, "sync_tags", _broken)
+    with pytest.raises(RuntimeError):
+        await db_client.put(
+            f"/api/v1/recipes/{recipe_id}",
+            json={"data": {"imageurl": "https://example.org/a.jpg"}, "tags": ["x"]},
+        )
+
+    assert _files(uploads) == []
+    assert await _photos(db_client, recipe_id) == []
 
 
 def _redirect_to(monkeypatch: pytest.MonkeyPatch, location: str) -> None:
