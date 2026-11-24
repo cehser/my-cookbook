@@ -50,7 +50,7 @@ Rezepte auch ohne Netz anlegen und bearbeiten, Synchronisation beim Wiederverbin
 
 Erledigt (Archiv): 12.1, 12.2, 12.3 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
-- [~] 12.4 Basis im Editor, bedingtes Speichern online, Minimal-Konflikt-Sheet, Entwurf mit Basis (`draftBase`), `lastUpdated`-Fix · M · Opus · nach 13.2 (Überschneidung `recipeStore`) · 2026-11-24 · [Auftrag](docs/tasks/12.4-basis-im-editor.md)
+- [~] 12.4 Basis im Editor, bedingtes Speichern online, Minimal-Konflikt-Sheet, Entwurf mit Basis (`draftBase`), `lastUpdated`-Fix · M · Opus · 2026-11-24 · [Auftrag](docs/tasks/12.4-basis-im-editor.md)
 - [ ] 12.5 Vormerkung und Übertragung von Änderungen (`pendingUpdates`, `navigator.locks`, `sentChangeIds`, Fehlerfälle), noch inaktiv · M · Opus · nach 12.4
 - [ ] 12.6 Offline speichern aktivieren: Überlagerung, Kennzeichen, Uploads nach PUT, Texte und Glossar · M · Opus · nach 12.5
 - [ ] 12.7 Abgleich je Block (`recipeMerge`), Voll-Sheet, Kopie behalten · L · Opus · nach 12.6
@@ -61,9 +61,8 @@ Erledigt (Archiv): 12.1, 12.2, 12.3 → [roadmap-archiv.md](docs/roadmap-archiv.
 ## 13 — Nährwerte
 Nährwerte je Portion aus den Zutaten ermitteln, in Ansicht und PDF, mit dem Portionsrechner skaliert. Idee: [IDEAS.md](docs/IDEAS.md#6-nährwerte-aus-den-zutaten). Weg: KI-Schätzung statt Nährwert-Datenbank (PO 2026-11-24).
 
-Erledigt (Archiv): 13.1 → [roadmap-archiv.md](docs/roadmap-archiv.md)
+Erledigt (Archiv): 13.1, 13.2 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
-- [~] 13.2 Nährwerte schätzen per KI (Ergebnis samt Annahmen je Zutat gespeichert, neu nur bei geänderten Zutaten, gekennzeichnet als Schätzung, gerundet, je Portion mit Portionsrechner, Ansicht und PDF); Datenbank-Zuordnung nur, falls 13.1 zu große Streuung zeigt · M · Opus · Knopf im ⋮-Menü, Zeile unter der Infozeile aufklappbar (PO 2026-11-24) · nach W.67 · Versuch 13.1: Streuung je Portion 0–8 %, Werte plausibel; Zutatenliste der KI in 4 von 5 Rezepten doppelt so hoch wie ihr Portionswert (Ursache offen) → Summe nicht ungeprüft übernehmen · 2026-11-24 · [Auftrag](docs/tasks/13.2-naehrwerte-schaetzen.md)
 
 ## Später
 - [ ] S.1 Rezept-Tracking serverseitig: „Zuletzt geöffnet“ je User, „Beliebt“ über alle → [IDEAS.md](docs/IDEAS.md#1-rezept-tracking-beliebt--zuletzt-geöffnet)
