@@ -71,6 +71,12 @@ def test_create_recipe_documents_conflict() -> None:
     assert "409" in responses
 
 
+def test_update_recipe_documents_conflict() -> None:
+    # Bedingter PUT (12.2): 409 mit `detail.current`
+    responses = app.openapi()["paths"]["/v1/recipes/{recipe_id}"]["put"]["responses"]
+    assert "409" in responses
+
+
 @pytest.mark.parametrize(("method", "path"), sorted(README_ROUTES))
 def test_readme_route_registered(method: str, path: str) -> None:
     assert (method, path) in set(_registered())
