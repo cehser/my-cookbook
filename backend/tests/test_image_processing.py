@@ -1,10 +1,12 @@
 """``process_image``: Thumbnail und optimiertes Bild (ohne Datenbank, ohne Netz)."""
 
+import uuid
 from pathlib import Path
 
 import pytest
 from PIL import Image
 
+from app.services import images
 from app.services.images import OPTIMISED_MAX, THUMB_SIZE, process_image
 
 
@@ -69,3 +71,29 @@ def test_process_image_applies_exif_orientation(tmp_path: Path) -> None:
         assert optimised.size == (200, 400), "aufrecht gedreht"
     with Image.open(thumb_path) as thumb:
         assert thumb.size[0] < thumb.size[1]
+
+
+def test_pixel_limit_is_explicit() -> None:
+    # Pillows Vorgabe (89 Mio. Warnung, 178 Mio. Fehler) gilt nicht mehr
+    assert images.MAX_PIXELS == 50_000_000
+    assert Image.MAX_IMAGE_PIXELS == images.MAX_PIXELS
+
+
+# Pillow warnt zwischen Grenze und doppelter Grenze; abgelehnt wird trotzdem
+@pytest.mark.filterwarnings("ignore::PIL.Image.DecompressionBombWarning")
+def test_over_pixel_limit_rejected_before_decoding(tmp_path: Path) -> None:
+    # 8000 × 7000 = 56 Mio. Pixel: unter Pillows alter Warnschwelle, jetzt abgelehnt.
+    # Modus "1" hält den Test klein (1 Bit je Pixel, PNG komprimiert fast auf nichts).
+    src = tmp_path / "gross.png"
+    Image.new("1", (8000, 7000)).save(src, "PNG")
+    with pytest.raises(Image.DecompressionBombError):
+        _run(tmp_path, src)
+    with pytest.raises(Image.DecompressionBombError), src.open("rb") as stream:
+        images.store_image_stream(uuid.uuid4(), uuid.uuid4(), stream)
+
+
+def test_pixel_limit_boundary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(images, "MAX_PIXELS", 200)
+    _run(tmp_path, _make_source(tmp_path / "ok.png", (20, 10), "PNG"))
+    with pytest.raises(Image.DecompressionBombError):
+        _run(tmp_path, _make_source(tmp_path / "zu-gross.png", (21, 10), "PNG"))

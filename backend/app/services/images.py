@@ -1,4 +1,6 @@
-"""Bilddateien: Verarbeitung (WebP + Thumbnail), Ablage, Download und Löschen.
+"""Bilddateien: Verarbeitung (WebP + Thumbnail), Ablage und Löschen.
+
+Download einer Bild-URL: ``services/image_download.py``.
 
 Ablage je Rezept unter ``UPLOAD_DIR/<recipe_id>/``: ``originals/<image_id>.<ext>`` (Original),
 ``originals/<image_id>.webp`` (optimiert) und ``thumbnails/<image_id>.webp``. In der DB stehen
@@ -41,15 +43,33 @@ COPY_CHUNK = 1024 * 1024
 THUMB_SIZE = (400, 400)
 OPTIMISED_MAX = 1200
 
+# Höchstens 50 Mio. Pixel je Bild (Upload, Import, Download): deckt 48-MP-Handykameras
+# (8064 × 6048 ≈ 48,8 Mio.) ab; entpackt als RGB ≈ 150 MB. Pillows Vorgabe (Warnung ab
+# 89 Mio., Fehler erst ab 178 Mio. ≈ 0,5 GB) ließe Bomben bis dahin durch. Pillow warnt
+# damit erst jenseits der Grenze und bricht ab 100 Mio. selbst ab; dazwischen lehnt
+# ``_check_pixels`` direkt nach dem Öffnen ab, vor dem Entpacken.
+MAX_PIXELS = 50_000_000
+PILImage.MAX_IMAGE_PIXELS = MAX_PIXELS
+
 
 def upload_path(rel_path: str) -> Path:
     """Absoluter Pfad zu einem in der DB gespeicherten (relativen) Dateipfad."""
     return UPLOAD_DIR / rel_path
 
 
+def _check_pixels(img: PILImage.Image) -> None:
+    """Bild über ``MAX_PIXELS`` ablehnen (Kopfdaten, vor dem Entpacken)."""
+    width, height = img.size
+    if width * height > MAX_PIXELS:
+        raise PILImage.DecompressionBombError(
+            f"Bild hat {width * height} Pixel, höchstens {MAX_PIXELS}"
+        )
+
+
 def process_image(src_path: Path, thumb_path: Path, optimised_path: Path) -> None:
     """Generate thumbnail (400px WebP) and optimised version (1200px WebP)."""
     with PILImage.open(src_path) as img:
+        _check_pixels(img)
         # EXIF-Ausrichtung anwenden, sonst liegen Hochformatfotos von Handys quer
         img = ImageOps.exif_transpose(img).convert("RGB")
 
@@ -109,6 +129,7 @@ def store_image_stream(recipe_id: uuid.UUID, image_id: uuid.UUID, src: BinaryIO)
         with staging.open("wb") as out:
             shutil.copyfileobj(src, out, COPY_CHUNK)
         with PILImage.open(staging) as probe:
+            _check_pixels(probe)
             fmt = (probe.format or "").upper()
         if fmt not in FORMAT_EXTENSIONS:
             raise ValueError(f"Bildformat nicht unterstützt: {fmt or 'unbekannt'}")
