@@ -132,6 +132,26 @@ export const scenarios: Scenario[] = [
     responses: { "GET /recipes/:id": { status: 503 } },
     waitForText: "Rezept konnte nicht geladen werden",
   },
+  // U.22: Bild nur verlinkt, Hinweis unter dem Bild
+  {
+    name: "edit-bild-verlinkt",
+    description:
+      "Editor eines Rezepts mit nur verlinktem Bild (U.22): Hinweis „Bild nur verlinkt“ mit „Bild übernehmen“ unter dem Bild",
+    route: `/edit/${SERVER_ID}`,
+    seed: {
+      user,
+      serverRecipes: [
+        {
+          ...editLasagne,
+          data: {
+            ...editLasagne.data,
+            imageurl: "https://bilder.example/lasagne.jpg",
+          },
+        },
+      ],
+    },
+    waitForText: "Bild nur verlinkt",
+  },
   // U.6: Editor-Zeilen (Zutaten, ⋯-Menü, Löschen, Schritte, leeres Rezept)
   ...editRowScenarios(),
   // U.19: Abschnitte nur bei Bedarf (Aufteilen, Menü, Löschen)
