@@ -1,40 +1,67 @@
-import { ref, type Ref } from "vue";
+import { ref, watch, type Ref } from "vue";
+import {
+  DRAFT_PREFIX,
+  draftUuidOf,
+  draftVisibleTo,
+  parseDraft,
+} from "@/composables/useDraft";
 
-const DRAFT_PREFIX = "draft:";
+/** Entwurf auf Home (Abschnitt „Entwürfe“). */
+export interface DraftInfo {
+  uuid: string;
+  /** Neues, noch nie gespeichertes Rezept (7.1) */
+  isNew: boolean;
+  /** Titel im Entwurf (leer bei neuem Rezept ohne Titel) */
+  name: string;
+}
 
 /**
- * Scans localStorage for draft:* keys and returns a reactive set of UUIDs
- * that have unsaved drafts. Call `refresh()` to re-scan.
+ * Entwürfe in localStorage (`draft:…`), nur die des angemeldeten Nutzers
+ * (`sub`) und Altbestand ohne Nutzer. Je Rezept ein Eintrag. `refresh()`
+ * liest neu; ein später bekannter Nutzer (Kaltstart: `store.userSub` erst nach
+ * `loadAllOnce`) liest ebenfalls neu.
  */
-export function useDraftIndex(): {
-  draftUuids: Ref<Set<string>>;
+export function useDraftIndex(sub: Ref<string | null | undefined>): {
+  drafts: Ref<DraftInfo[]>;
   hasDraft: (uuid: string) => boolean;
   refresh: () => void;
 } {
-  const draftUuids = ref<Set<string>>(scan());
+  const drafts = ref<DraftInfo[]>(scan());
 
-  function scan(): Set<string> {
-    const uuids = new Set<string>();
+  function scan(): DraftInfo[] {
+    const byUuid = new Map<string, DraftInfo>();
     try {
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);
-        if (key?.startsWith(DRAFT_PREFIX)) {
-          uuids.add(key.slice(DRAFT_PREFIX.length));
-        }
+        if (!key?.startsWith(DRAFT_PREFIX)) continue;
+        const uuid = draftUuidOf(key);
+        const stored = localStorage.getItem(key);
+        if (!uuid || stored === null) continue;
+        const entry = parseDraft(stored);
+        if (entry && !draftVisibleTo(entry, sub.value)) continue;
+        // Der eigene Schlüssel geht dem Altschlüssel vor
+        if (byUuid.has(uuid) && !entry?.sub) continue;
+        byUuid.set(uuid, {
+          uuid,
+          isNew: entry?.isNew === true,
+          name: entry?.recipe.recipe_name?.trim() ?? "",
+        });
       }
     } catch {
       // localStorage unavailable
     }
-    return uuids;
+    return [...byUuid.values()];
   }
 
+  watch(sub, refresh);
+
   function hasDraft(uuid: string): boolean {
-    return draftUuids.value.has(uuid);
+    return drafts.value.some((d) => d.uuid === uuid);
   }
 
   function refresh() {
-    draftUuids.value = scan();
+    drafts.value = scan();
   }
 
-  return { draftUuids, hasDraft, refresh };
+  return { drafts, hasDraft, refresh };
 }

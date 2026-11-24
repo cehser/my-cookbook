@@ -3,6 +3,7 @@ import { watchDebounced, useEventListener } from "@vueuse/core";
 import type { Recipe } from "@/types/recipe";
 import { normalizeRecipeTimes } from "@/js/recipeTime";
 import { normalizeForEditor } from "@/js/recipeSections";
+import { sameUser } from "@/auth/userId";
 
 /**
  * Stand des Entwurfs für den Speicherstand im Editor (Konzept 4.4):
@@ -13,11 +14,26 @@ import { normalizeForEditor } from "@/js/recipeSections";
  */
 export type DraftState = "none" | "pending" | "saved";
 
-/** Entwurf in localStorage (`draft:<uuid>`); Altformat: nur das Rezept. */
+/**
+ * Entwurf in localStorage, je Nutzer `draft:<sub>:<uuid>` (seit 7.1), ohne
+ * angemeldeten Nutzer bzw. Altbestand `draft:<uuid>`; Altformat: nur das
+ * Rezept.
+ */
 export interface DraftEntry {
   /** ISO-Zeitpunkt des Schreibens; `null` bei Entwürfen im Altformat */
   savedAt: string | null;
   recipe: Recipe;
+  /** Nutzer, dem der Entwurf gehört; fehlt bei Altbestand (gilt für alle) */
+  sub?: string | null;
+  /** Neues, noch nie gespeichertes Rezept (7.1): öffnet im Modus „neu“ */
+  isNew?: boolean;
+}
+
+export interface DraftOptions {
+  /** `sub` der Sitzung; `undefined`, solange er noch nicht gelesen ist */
+  sub?: Ref<string | null | undefined>;
+  /** Neues Rezept: so im Entwurf vermerken */
+  isNew?: Ref<boolean>;
 }
 
 interface UseDraftReturn {
@@ -42,7 +58,26 @@ interface UseDraftReturn {
   flushDraft: () => boolean;
 }
 
-const DRAFT_PREFIX = "draft:";
+export const DRAFT_PREFIX = "draft:";
+
+/** Schlüssel des Entwurfs: je Nutzer, ohne `sub` der Altschlüssel. */
+export function draftKey(uuid: string, sub?: string | null): string {
+  return sub ? `${DRAFT_PREFIX}${sub}:${uuid}` : DRAFT_PREFIX + uuid;
+}
+
+/** UUID aus einem Entwurfsschlüssel (die UUID enthält keinen Doppelpunkt). */
+export function draftUuidOf(key: string): string | null {
+  if (!key.startsWith(DRAFT_PREFIX)) return null;
+  return key.slice(key.lastIndexOf(":") + 1) || null;
+}
+
+/** Gehört der Entwurf diesem Nutzer? Altbestand ohne `sub` gilt für alle. */
+export function draftVisibleTo(
+  entry: Pick<DraftEntry, "sub">,
+  sub: string | null | undefined,
+): boolean {
+  return !entry.sub || (!!sub && sameUser(entry.sub, sub));
+}
 
 /**
  * Rezept eines Entwurfs wie beim Laden in den Editor: Zeiten älterer
@@ -63,10 +98,13 @@ export function parseDraft(stored: string): DraftEntry | null {
     if (!parsed || typeof parsed !== "object") return null;
     const obj = parsed as Record<string, unknown>;
     if (obj.recipe && typeof obj.recipe === "object") {
-      return {
+      const entry: DraftEntry = {
         savedAt: typeof obj.savedAt === "string" ? obj.savedAt : null,
         recipe: draftRecipe(obj.recipe as Recipe),
       };
+      if (typeof obj.sub === "string") entry.sub = obj.sub;
+      if (obj.isNew === true) entry.isNew = true;
+      return entry;
     }
     return { savedAt: null, recipe: draftRecipe(obj as unknown as Recipe) };
   } catch {
@@ -82,14 +120,45 @@ function readItem(key: string): string | null {
   }
 }
 
+function removeItem(key: string) {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // nicht erreichbar: nichts zu entfernen
+  }
+}
+
+/**
+ * Entwurf des Nutzers für ein Rezept: unter seinem Schlüssel, sonst der
+ * Altschlüssel ohne Nutzer (Entwürfe vor 7.1 bzw. ohne Sitzung). Fremde
+ * Entwürfe bleiben unsichtbar.
+ */
+export function findDraft(
+  uuid: string,
+  sub: string | null | undefined,
+): { key: string; entry: DraftEntry | null } | null {
+  const keys = sub ? [draftKey(uuid, sub), draftKey(uuid)] : [draftKey(uuid)];
+  for (const key of keys) {
+    const stored = readItem(key);
+    if (stored === null) continue;
+    const entry = parseDraft(stored);
+    if (entry && !draftVisibleTo(entry, sub)) continue;
+    return { key, entry };
+  }
+  return null;
+}
+
 export function useDraft(
   recipeUuid: Ref<string> | ComputedRef<string>,
   recipe: Ref<Recipe | null>,
   isDirty: Ref<boolean> | ComputedRef<boolean>,
+  options: DraftOptions = {},
 ): UseDraftReturn {
-  const key = () => DRAFT_PREFIX + recipeUuid.value;
+  const sub = () => options.sub?.value ?? null;
+  const key = () => draftKey(recipeUuid.value, sub());
+  const found = () => findDraft(recipeUuid.value, sub());
 
-  const hasDraft = ref(readItem(key()) !== null);
+  const hasDraft = ref(found() !== null);
   const draftState = ref<DraftState>("none");
   const draftSavedAt = ref<string | null>(null);
   const restoredFrom = ref<string | null>(null);
@@ -103,13 +172,20 @@ export function useDraft(
   /** Schreiben; scheitert es (Speicher voll, privater Modus), bleibt `pending`. */
   function write(entry: DraftEntry): boolean {
     const json = JSON.stringify(entry.recipe);
+    const stored: DraftEntry = { savedAt: entry.savedAt, recipe: entry.recipe };
+    if (sub()) stored.sub = sub();
+    if (options.isNew?.value) stored.isNew = true;
+    const target = key();
     try {
-      localStorage.setItem(key(), JSON.stringify(entry));
+      localStorage.setItem(target, JSON.stringify(stored));
     } catch (e) {
       console.warn("Entwurf konnte nicht gesichert werden", e);
       draftState.value = "pending";
       return false;
     }
+    // Altschlüssel ohne Nutzer geht im Schlüssel des Nutzers auf
+    const legacy = draftKey(recipeUuid.value);
+    if (target !== legacy) removeItem(legacy);
     storedJson = json;
     hasDraft.value = true;
     draftState.value = "saved";
@@ -153,7 +229,7 @@ export function useDraft(
   watch(
     () => recipeUuid.value,
     () => {
-      hasDraft.value = readItem(key()) !== null;
+      hasDraft.value = found() !== null;
       draftState.value = "none";
       draftSavedAt.value = null;
       restoredFrom.value = null;
@@ -162,12 +238,11 @@ export function useDraft(
   );
 
   function peekDraft(): DraftEntry | null {
-    const stored = readItem(key());
-    return stored === null ? null : parseDraft(stored);
+    return found()?.entry ?? null;
   }
 
   function restoreDraft(): boolean {
-    if (!recipe.value || readItem(key()) === null) return false;
+    if (!recipe.value || found() === null) return false;
     const entry = peekDraft();
     if (!entry) {
       discardDraft();
@@ -182,10 +257,13 @@ export function useDraft(
   }
 
   function discardDraft() {
-    try {
-      localStorage.removeItem(key());
-    } catch {
-      // nicht erreichbar: nichts zu entfernen
+    // Eigener Schlüssel und ein sichtbarer Altschlüssel
+    let hit = found();
+    while (hit) {
+      removeItem(hit.key);
+      const next = found();
+      if (next?.key === hit.key) break;
+      hit = next;
     }
     storedJson = null;
     hasDraft.value = false;

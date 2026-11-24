@@ -1,0 +1,511 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { ref } from "vue";
+import type { Recipe } from "@/types/recipe";
+
+// 7.1: Anlegen erst beim Speichern (Modus „neu“) und Fotos im Entwurf
+// (IndexedDB). Echte `useDraft`, `useDraftImages`, `draftImages`; die
+// IndexedDB ist eine Map, die einen „Neustart“ (erneutes Mounten) übersteht.
+
+const { store, toast, choose, confirm, router, route, current, leave, idb } =
+  vi.hoisted(() => ({
+    store: {
+      settings: { role: "editor" },
+      recipes: [] as Recipe[],
+      userSub: "user-a" as string | null,
+      setRecipe: vi.fn(),
+      appendRecipe: vi.fn(),
+      loadCompleteRecipe: vi.fn(),
+      uploadQueuedImages: vi.fn(),
+      localStatus: (() => null) as (id: string) => "pending" | null,
+    },
+    toast: vi.fn(),
+    choose: vi.fn(),
+    confirm: vi.fn(),
+    router: { push: vi.fn(), back: vi.fn(), replace: vi.fn() },
+    route: { query: {} as Record<string, string> },
+    current: { value: null as Recipe | null },
+    leave: { guard: null as null | (() => Promise<boolean> | boolean) },
+    idb: new Map<string, unknown>(),
+  }));
+
+vi.mock("idb-keyval", () => ({
+  get: vi.fn(async (key: string) => structuredClone(idb.get(key))),
+  set: vi.fn(async (key: string, value: unknown) => {
+    idb.set(key, structuredClone(value));
+  }),
+  del: vi.fn(async (key: string) => {
+    idb.delete(key);
+  }),
+  keys: vi.fn(async () => [...idb.keys()]),
+}));
+vi.mock("@/store/recipeStore", () => ({ useRecipeStore: () => store }));
+vi.mock("@/composables/useToast", () => ({ useToast: () => ({ toast }) }));
+vi.mock("@/composables/useConfirm", () => ({
+  useConfirm: () => ({ choose, confirm }),
+}));
+// Wie der echte Helfer: Ein Rezept, das nicht in der Liste steht, lädt er
+// nicht (kein GET); `isLoaded` bleibt dann `false`
+vi.mock("@/composables/useRecipeHelper", () => ({
+  useRecipeHelper: () => ({
+    current_recipe: ref(current.value),
+    isLoaded: ref(current.value !== null),
+    loadFailed: ref(false),
+    do_recalc: ref(false),
+    selected: ref(0),
+    picture_src: ref(""),
+    own_picture_src: ref(""),
+    setYieldsUnit: vi.fn(),
+    setYieldsValue: vi.fn(),
+    loadRecipe: vi.fn(),
+  }),
+}));
+vi.mock("@/composables/useEditHistory", () => ({
+  useEditHistory: (
+    _s: unknown,
+    loaded: { value: boolean },
+    opts: { onLoaded?: () => void },
+  ) => {
+    queueMicrotask(() => loaded.value && opts.onLoaded?.());
+    return {
+      undo: vi.fn(),
+      redo: vi.fn(),
+      canUndo: ref(false),
+      canRedo: ref(false),
+      reset: vi.fn(),
+    };
+  },
+}));
+vi.mock("sortablejs", () => ({
+  default: { create: () => ({ destroy() {} }) },
+}));
+vi.mock("vue-router", () => ({
+  useRouter: () => router,
+  useRoute: () => route,
+  onBeforeRouteLeave: (g: () => Promise<boolean> | boolean) => {
+    leave.guard = g;
+  },
+}));
+
+import { LOCAL_PENDING_TEXT } from "@/js/appendFeedback";
+import { NEW_RECIPE_EMPTY_TEXT, TITLE_MISSING_TEXT } from "@/js/recipeRows";
+import { duplicateRecipe } from "@/js/recipes";
+import { resetStagedRecipes, stageNewRecipe } from "@/composables/useNewRecipe";
+import EditView from "./Edit.vue";
+
+const wrappers: VueWrapper[] = [];
+
+/** Editor öffnen: `id` mit Kennzeichen „neu“ bzw. ein vorhandenes Rezept. */
+async function open(
+  id: string,
+  { flagged = true, existing = null as Recipe | null } = {},
+) {
+  route.query = flagged ? { neu: "1" } : {};
+  current.value = existing ? structuredClone(existing) : null;
+  const w = mount(EditView, {
+    props: { id },
+    attachTo: document.body,
+    global: {
+      stubs: {
+        RecipeDisplay: true,
+        SourceImages: true,
+        BModal: true,
+        TagPicker: true,
+      },
+    },
+  });
+  wrappers.push(w);
+  await flushPromises();
+  return w;
+}
+
+type Vm = { current_recipe: Recipe };
+const recipeOf = (w: VueWrapper) => (w.vm as unknown as Vm).current_recipe;
+const statusText = (w: VueWrapper) =>
+  w.find("[data-testid=edit-status]").text();
+const save = async (w: VueWrapper) => {
+  await w.find(".edit-save").trigger("click");
+  await flushPromises();
+};
+
+async function chooseImage(w: VueWrapper, name = "foto.jpg") {
+  const input = w.find("[data-testid=image-input]");
+  Object.defineProperty(input.element, "files", {
+    value: [new File(["bild"], name, { type: "image/jpeg" })],
+    configurable: true,
+  });
+  await input.trigger("change");
+  await flushPromises();
+}
+
+/** Inhalt eintragen: Titel, eine Zutat */
+async function fill(w: VueWrapper, title = "Zwetschgenkuchen") {
+  recipeOf(w).recipe_name = title;
+  recipeOf(w).ingredients[0].name = "Zwetschgen";
+  await flushPromises();
+}
+
+/** Verlassen über den Route-Guard mit der Wahl im Sheet */
+async function leaveWith(choice: string | null) {
+  choose.mockResolvedValue(choice);
+  const result = await leave.guard!();
+  await flushPromises();
+  return result;
+}
+
+const draftKeys = () =>
+  Object.keys(localStorage).filter((k) => k.startsWith("draft:"));
+const idbKeys = () => [...idb.keys()];
+const draftEntry = (key: string) =>
+  JSON.parse(localStorage.getItem(key)!) as {
+    sub?: string;
+    isNew?: boolean;
+    recipe: Recipe;
+  };
+
+const EXISTING = {
+  recipe_uuid: "r1",
+  recipe_name: "Apfelkuchen",
+  ingredients: [
+    { name: "Äpfel", amounts: [{ amount: 3, unit: "" }], section: "" },
+  ],
+  steps: [],
+  sections: [{ section: "" }],
+  lastUpdated: "",
+} as unknown as Recipe;
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  toast.mockReturnValue({ hide: vi.fn(), closed: new Promise(() => {}) });
+  store.uploadQueuedImages.mockResolvedValue({
+    uploaded: 1,
+    dropped: 0,
+    remaining: 0,
+  });
+  store.userSub = "user-a";
+  store.recipes = [];
+  localStorage.clear();
+  idb.clear();
+  leave.guard = null;
+  resetStagedRecipes();
+});
+afterEach(() => {
+  wrappers.splice(0).forEach((w) => w.unmount());
+  document.body.innerHTML = "";
+});
+
+describe("Edit, Modus „neu“ (FAB)", () => {
+  it("öffnet ohne Laden: leerer Titel mit Fokus, je eine leere Zutat- und Schrittzeile", async () => {
+    const w = await open("n1");
+    expect(store.loadCompleteRecipe).not.toHaveBeenCalled();
+    expect(w.text()).not.toContain("konnte nicht geladen werden");
+    expect(w.find("h1").text()).toBe("Neues Rezept");
+    expect(recipeOf(w).recipe_uuid).toBe("n1");
+    expect(recipeOf(w).recipe_name).toBe("");
+    expect(document.activeElement?.id).toBe("v2-name");
+    expect(w.findAll("[data-field=name]")).toHaveLength(1);
+    expect(
+      w.findAll("textarea[data-field=step], [data-field=step]").length,
+    ).toBe(1);
+    expect(statusText(w)).toBe("Nicht gespeichert");
+  });
+
+  it("nur geöffnet: still verlassen, kein POST, kein Entwurf", async () => {
+    await open("n1");
+    expect(await leave.guard!()).toBe(true);
+    expect(choose).not.toHaveBeenCalled();
+    wrappers.splice(0).forEach((x) => x.unmount());
+    await flushPromises();
+    expect(store.appendRecipe).not.toHaveBeenCalled();
+    expect(draftKeys()).toEqual([]);
+    expect(idbKeys()).toEqual([]);
+  });
+
+  it("Speichern ohne Zutat und Schritt gesperrt, mit Hinweis; ohne Titel ebenso", async () => {
+    const w = await open("n1");
+    recipeOf(w).recipe_name = "Nur Titel";
+    await flushPromises();
+    await save(w);
+    expect(toast).toHaveBeenCalledWith(NEW_RECIPE_EMPTY_TEXT, "warning");
+
+    recipeOf(w).recipe_name = " ";
+    recipeOf(w).steps[0].step = "Backen";
+    await save(w);
+    expect(toast).toHaveBeenCalledWith(TITLE_MISSING_TEXT, "warning");
+    expect(store.appendRecipe).not.toHaveBeenCalled();
+  });
+
+  it("Verwerfen lässt nichts zurück: kein POST, kein Entwurf, keine Fotos", async () => {
+    const w = await open("n1");
+    await fill(w);
+    await chooseImage(w);
+    expect(idbKeys()).toEqual(["draftImages:user-a:n1"]);
+
+    expect(await leaveWith("discard")).toBe(true);
+    wrappers.splice(0).forEach((x) => x.unmount());
+    await flushPromises();
+
+    expect(store.appendRecipe).not.toHaveBeenCalled();
+    expect(store.recipes).toEqual([]);
+    expect(draftKeys()).toEqual([]);
+    expect(idbKeys()).toEqual([]);
+  });
+
+  it("Als Entwurf behalten: samt Foto, je Nutzer, als „neu“; wieder öffnen und speichern legt genau einmal an", async () => {
+    const w = await open("n1");
+    await fill(w);
+    await chooseImage(w);
+    expect(statusText(w)).toBe("Entwurf gesichert");
+
+    const actions = () =>
+      (choose.mock.calls[0][0] as { actions: { key: string }[] }).actions.map(
+        (a) => a.key,
+      );
+    expect(await leaveWith("keep")).toBe(true);
+    expect(actions()).toEqual(["save", "keep", "discard"]);
+    expect((choose.mock.calls[0][0] as { title: string }).title).toBe(
+      "Neues Rezept „Zwetschgenkuchen“ speichern?",
+    );
+    wrappers.splice(0).forEach((x) => x.unmount());
+    expect(draftKeys()).toEqual(["draft:user-a:n1"]);
+    expect(draftEntry("draft:user-a:n1")).toMatchObject({
+      sub: "user-a",
+      isNew: true,
+      recipe: { recipe_name: "Zwetschgenkuchen" },
+    });
+    expect(store.appendRecipe).not.toHaveBeenCalled();
+
+    // Wieder öffnen (Home „Entwürfe“): Rezept und Foto zurück
+    const again = await open("n1");
+    expect(recipeOf(again).recipe_name).toBe("Zwetschgenkuchen");
+    expect(again.text()).toContain("Auswahl aufheben");
+    expect(statusText(again)).toBe("Entwurf gesichert");
+
+    store.appendRecipe.mockResolvedValue({
+      status: "created",
+      detail: { id: "n1" },
+    });
+    await save(again);
+
+    expect(store.appendRecipe).toHaveBeenCalledOnce();
+    expect(store.appendRecipe.mock.calls[0][0]).toMatchObject({
+      recipe_uuid: "n1",
+      recipe_name: "Zwetschgenkuchen",
+      ingredients: [expect.objectContaining({ name: "Zwetschgen" })],
+      // leere Schrittzeile fällt weg
+      steps: [],
+    });
+    expect(toast).toHaveBeenCalledWith("Gespeichert.", "success");
+    // Foto: aus dem Entwurf in die Upload-Vormerkung, Upload angestoßen
+    expect(idbKeys()).toEqual(["imageUploads:user-a:n1"]);
+    expect(store.uploadQueuedImages).toHaveBeenCalledOnce();
+    expect(draftKeys()).toEqual([]);
+    // Danach ein normales Rezept: Route ohne Kennzeichen, Kopf „Gespeichert“
+    expect(router.replace).toHaveBeenCalledWith("/edit/n1/zwetschgenkuchen");
+    expect(statusText(again)).toBe("Gespeichert");
+    expect(again.find("h1").text()).toBe("Rezept bearbeiten");
+
+    // Zweites Speichern: PUT statt zweitem POST
+    store.setRecipe.mockResolvedValue({ status: "saved" });
+    recipeOf(again).subtitle = "wie bei Oma";
+    await flushPromises();
+    await save(again);
+    expect(store.appendRecipe).toHaveBeenCalledOnce();
+    expect(store.setRecipe).toHaveBeenCalledOnce();
+  });
+
+  it("offline speichern: `local`, vorgemerkt, Fotos warten in der Upload-Vormerkung", async () => {
+    store.appendRecipe.mockResolvedValue({ status: "local" });
+    const w = await open("n1");
+    await fill(w);
+    await chooseImage(w);
+
+    await save(w);
+
+    expect(toast).toHaveBeenCalledWith(LOCAL_PENDING_TEXT, "warning");
+    // Kein Upload jetzt: Das Rezept ist noch nicht auf dem Server
+    expect(store.uploadQueuedImages).not.toHaveBeenCalled();
+    expect(idbKeys()).toEqual(["imageUploads:user-a:n1"]);
+    const queued = idb.get("imageUploads:user-a:n1") as {
+      photo: { name: string; type: string };
+    };
+    expect(queued.photo).toMatchObject({
+      name: "foto.jpg",
+      type: "image/jpeg",
+    });
+    expect(router.replace).toHaveBeenCalledWith("/edit/n1/zwetschgenkuchen");
+  });
+
+  it("Speichern scheitert: bleibt neu, Entwurf und Foto bleiben", async () => {
+    store.appendRecipe.mockResolvedValue({
+      status: "failed",
+      error: new Error("x"),
+    });
+    const w = await open("n1");
+    await fill(w);
+    await chooseImage(w);
+    await save(w);
+    expect(toast).toHaveBeenCalledWith(
+      expect.stringContaining("Rezept nicht angelegt"),
+      "danger",
+    );
+    expect(idbKeys()).toEqual(["draftImages:user-a:n1"]);
+    expect(w.find("h1").text()).toBe("Neues Rezept");
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("Schutz: Kennzeichen an einer vorhandenen ID öffnet das Rezept normal", async () => {
+    store.recipes = [EXISTING];
+    const w = await open("r1", { existing: EXISTING });
+    expect(w.find("h1").text()).toBe("Rezept bearbeiten");
+    expect(recipeOf(w).recipe_name).toBe("Apfelkuchen");
+  });
+});
+
+describe("Edit, Modus „neu“: KI-Import und Duplizieren", () => {
+  it("KI-Import: erkanntes Rezept und Vorlage im Entwurf, Verlassen fragt", async () => {
+    const page = new Blob(["seite"], { type: "image/jpeg" });
+    const recipe = {
+      ...EXISTING,
+      recipe_uuid: "k1",
+      recipe_name: "Erkannt",
+    } as Recipe;
+    stageNewRecipe(recipe, { sources: [page], changed: true });
+    const w = await open("k1");
+
+    expect(recipeOf(w).recipe_name).toBe("Erkannt");
+    expect(
+      w.findComponent({ name: "SourceImages" }).props("pages"),
+    ).toHaveLength(1);
+    expect(idbKeys()).toEqual(["draftImages:user-a:k1"]);
+    expect(statusText(w)).not.toBe("Gespeichert");
+    expect(store.appendRecipe).not.toHaveBeenCalled();
+
+    // Speichern: anlegen, dann die Vorlage hochladen (vorgemerkt)
+    store.appendRecipe.mockResolvedValue({
+      status: "created",
+      detail: { id: "k1" },
+    });
+    await save(w);
+    const queued = idb.get("imageUploads:user-a:k1") as { sources: unknown[] };
+    expect(queued.sources).toHaveLength(1);
+    expect(store.uploadQueuedImages).toHaveBeenCalledOnce();
+  });
+
+  it("KI-Import ohne Änderung verlassen: fragt (Ergebnis nicht still verwerfen)", async () => {
+    stageNewRecipe({ ...EXISTING, recipe_uuid: "k2" } as Recipe, {
+      changed: true,
+    });
+    await open("k2");
+    expect(await leaveWith(null)).toBe(false);
+    expect(choose).toHaveBeenCalledOnce();
+  });
+
+  it("Duplizieren: Kopie ohne Bilder, nur geöffnet still verlassen, kein POST", async () => {
+    const copy = duplicateRecipe({
+      ...EXISTING,
+      first_image_id: "img-1",
+      imageurl: "https://example.org/a.jpg",
+      created_by: "user-b",
+    } as Recipe);
+    expect(copy.recipe_uuid).not.toBe("r1");
+    expect(copy.recipe_name).toBe("Apfelkuchen (Kopie)");
+    expect(copy.first_image_id).toBeUndefined();
+    expect(copy.imageurl).toBeNull();
+    expect(copy.created_by).toBeUndefined();
+
+    stageNewRecipe(copy);
+    const w = await open(copy.recipe_uuid);
+    expect(recipeOf(w).recipe_name).toBe("Apfelkuchen (Kopie)");
+    expect(await leave.guard!()).toBe(true);
+    expect(store.appendRecipe).not.toHaveBeenCalled();
+  });
+});
+
+describe("Edit: Fotos im Entwurf eines bestehenden Rezepts", () => {
+  beforeEach(() => {
+    store.recipes = [EXISTING];
+  });
+
+  it("nur Foto gewählt: Entwurf gesichert, behalten möglich, bleibt über das Schließen", async () => {
+    const w = await open("r1", { flagged: false, existing: EXISTING });
+    await chooseImage(w);
+    expect(statusText(w)).toBe("Entwurf gesichert");
+    expect(idbKeys()).toEqual(["draftImages:user-a:r1"]);
+
+    expect(await leaveWith("keep")).toBe(true);
+    const sheet = choose.mock.calls[0][0] as {
+      actions: { key: string }[];
+      text?: string;
+    };
+    expect(sheet.actions.map((a) => a.key)).toContain("keep");
+    expect(sheet.text).toBeUndefined();
+    wrappers.splice(0).forEach((x) => x.unmount());
+    expect(draftKeys()).toEqual(["draft:user-a:r1"]);
+
+    const again = await open("r1", { flagged: false, existing: EXISTING });
+    expect(again.text()).toContain("Auswahl aufheben");
+    expect(statusText(again)).toBe("Entwurf gesichert");
+  });
+
+  it("Foto entfernen liegt ebenso im Entwurf", async () => {
+    const w = await open("r1", { flagged: false, existing: EXISTING });
+    // Entfernen braucht ein Bild: Zustand direkt setzen wie der Knopf
+    (w.vm as unknown as { delete_image: boolean }).delete_image = true;
+    await flushPromises();
+    expect(idb.get("draftImages:user-a:r1")).toMatchObject({ photo: null });
+  });
+
+  it("IndexedDB nicht verfügbar: ehrlicher Hinweis, Status „Nicht gespeichert“, kein „Als Entwurf behalten“ nur fürs Foto", async () => {
+    const { set } = await import("idb-keyval");
+    vi.mocked(set).mockRejectedValue(new Error("QuotaExceeded"));
+    const w = await open("r1", { flagged: false, existing: EXISTING });
+    await chooseImage(w);
+    expect(statusText(w)).toBe("Nicht gespeichert");
+    expect(toast).toHaveBeenCalledWith(
+      expect.stringContaining("Foto nicht im Entwurf gesichert"),
+      "warning",
+    );
+    await leaveWith(null);
+    const sheet = choose.mock.calls[0][0] as { actions: { key: string }[] };
+    expect(sheet.actions.map((a) => a.key)).toEqual(["save", "discard"]);
+  });
+
+  it("über der Obergrenze: nicht im Entwurf, Hinweis", async () => {
+    const w = await open("r1", { flagged: false, existing: EXISTING });
+    const input = w.find("[data-testid=image-input]");
+    const big = new File(["x"], "gross.jpg", { type: "image/jpeg" });
+    Object.defineProperty(big, "size", { value: 26 * 1024 * 1024 });
+    Object.defineProperty(input.element, "files", {
+      value: [big],
+      configurable: true,
+    });
+    await input.trigger("change");
+    await flushPromises();
+    expect(idbKeys()).toEqual([]);
+    expect(toast).toHaveBeenCalledWith(
+      expect.stringContaining("höchstens 25 MB"),
+      "warning",
+    );
+    expect(statusText(w)).toBe("Nicht gespeichert");
+  });
+
+  it("Nutzerwechsel: Entwurf und Fotos eines anderen Nutzers bleiben unsichtbar", async () => {
+    // user-b hat einen Entwurf samt Foto
+    store.userSub = "user-b";
+    const b = await open("r1", { flagged: false, existing: EXISTING });
+    recipeOf(b).recipe_name = "Fremd";
+    await chooseImage(b);
+    expect(await leaveWith("keep")).toBe(true);
+    wrappers.splice(0).forEach((x) => x.unmount());
+
+    store.userSub = "user-a";
+    const a = await open("r1", { flagged: false, existing: EXISTING });
+    expect(recipeOf(a).recipe_name).toBe("Apfelkuchen");
+    expect(a.text()).not.toContain("Auswahl aufheben");
+    expect(statusText(a)).toBe("Gespeichert");
+    // Der fremde Entwurf bleibt unangetastet
+    expect(draftKeys()).toEqual(["draft:user-b:r1"]);
+    expect(idbKeys()).toEqual(["draftImages:user-b:r1"]);
+  });
+});

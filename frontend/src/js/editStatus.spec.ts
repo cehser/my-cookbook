@@ -26,7 +26,7 @@ describe("editStatus", () => {
     [{ draftState: "saved" }, "Gespeichert"],
     // geändert hat Vorrang vor „nur auf diesem Gerät“
     [{ dirty: true, local: true }, "Nicht gespeichert"],
-    // Foto gewählt: nie im Entwurf, auch wenn der Rest gesichert ist
+    // Foto-Änderung nicht im Entwurf (Schreiben läuft oder scheiterte, 7.1)
     [{ imagePending: true }, "Nicht gespeichert"],
     [{ imagePending: true, local: true }, "Nicht gespeichert"],
     [
@@ -34,6 +34,10 @@ describe("editStatus", () => {
       "Nicht gespeichert",
     ],
     [{ imagePending: true, saving: true }, "Speichert …"],
+    // Neues Rezept (7.1): nie „Gespeichert“, auch nicht „Nur auf diesem Gerät“
+    [{ isNew: true }, "Nicht gespeichert"],
+    [{ isNew: true, local: true }, "Nicht gespeichert"],
+    [{ isNew: true, dirty: true, draftState: "saved" }, "Entwurf gesichert"],
   ])("%o → „%s“", (over, text) => {
     expect(EDIT_STATUS_TEXT[editStatus({ ...base, ...over })]).toBe(text);
   });

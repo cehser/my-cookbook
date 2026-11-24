@@ -1,0 +1,251 @@
+/**
+ * Fotos im Entwurf (7.1, Entscheidung „Fotos A“) und vorgemerkte Uploads.
+ *
+ * Ein im Editor gewähltes Titelfoto, das Entfernen des Fotos und die Seiten
+ * eines KI-Imports (Vorlage) liegen bis zum Speichern in der IndexedDB, je
+ * Nutzer (`sub`) und Rezept: `draftImages:<sub>:<uuid>`. Nach dem Speichern
+ * wandern sie in die Upload-Vormerkung `imageUploads:<sub>:<uuid>`; die
+ * Übertragung (`store/imageUploads.ts`) lädt sie hoch, sobald das Rezept auf
+ * dem Server ist.
+ *
+ * Blobs werden als `ArrayBuffer` mit Typ gespeichert, nicht als `Blob`
+ * (ältere WebKit-Versionen konnten Blobs in IndexedDB nicht ablegen; ob das
+ * heute noch gilt, ist unbestätigt). Je Eintrag höchstens
+ * `MAX_DRAFT_IMAGE_BYTES`; darüber `DraftImagesTooLargeError`, nichts wird
+ * geschrieben. Lesefehler (privater Modus, keine IndexedDB) ergeben `null`,
+ * Schreibfehler werden geworfen: Der Aufrufer meldet ehrlich, dass das Foto
+ * nicht im Entwurf liegt.
+ */
+
+import { del, get, keys, set } from "idb-keyval";
+import { sameUser } from "@/auth/userId";
+
+/** Obergrenze je Entwurf (Foto plus Vorlagenseiten). */
+export const MAX_DRAFT_IMAGE_BYTES = 25 * 1024 * 1024;
+
+/** Bildänderungen eines Entwurfs bzw. eines gespeicherten Rezepts. */
+export interface DraftImages {
+  /** Neues Titelfoto; `null`: vorhandenes Foto entfernen; fehlt: unverändert */
+  photo?: Blob | null;
+  /** Seiten des KI-Imports (Vorlage, `kind=source`) in Seitenreihenfolge */
+  sources?: Blob[];
+}
+
+interface StoredBlob {
+  type: string;
+  name?: string;
+  data: ArrayBuffer;
+}
+
+interface StoredEntry {
+  sub: string;
+  uuid: string;
+  photo?: StoredBlob | null;
+  sources?: StoredBlob[];
+}
+
+export class DraftImagesTooLargeError extends Error {
+  constructor(public readonly bytes: number) {
+    super("Fotos zu groß für den Entwurf");
+    this.name = "DraftImagesTooLargeError";
+  }
+}
+
+const DRAFT_PREFIX = "draftImages:";
+const UPLOAD_PREFIX = "imageUploads:";
+const draftKey = (sub: string, uuid: string) => `${DRAFT_PREFIX}${sub}:${uuid}`;
+const uploadKey = (sub: string, uuid: string) =>
+  `${UPLOAD_PREFIX}${sub}:${uuid}`;
+
+/** Keine Änderung: kein Foto gewählt, nichts entfernt, keine Vorlage. */
+export function isEmptyImages(images: DraftImages | null | undefined): boolean {
+  return (
+    !images || (images.photo === undefined && !(images.sources?.length ?? 0))
+  );
+}
+
+/** Gesamtgröße in Bytes. */
+export function imagesSize(images: DraftImages): number {
+  return (
+    (images.photo?.size ?? 0) +
+    (images.sources ?? []).reduce((sum, b) => sum + b.size, 0)
+  );
+}
+
+async function toStored(blob: Blob): Promise<StoredBlob> {
+  const stored: StoredBlob = {
+    type: blob.type,
+    data: await blob.arrayBuffer(),
+  };
+  if (blob instanceof File) stored.name = blob.name;
+  return stored;
+}
+
+function fromStored(stored: StoredBlob): Blob {
+  return stored.name
+    ? new File([stored.data], stored.name, { type: stored.type })
+    : new Blob([stored.data], { type: stored.type });
+}
+
+async function toEntry(
+  sub: string,
+  uuid: string,
+  images: DraftImages,
+): Promise<StoredEntry> {
+  const entry: StoredEntry = { sub, uuid };
+  if (images.photo !== undefined) {
+    entry.photo = images.photo ? await toStored(images.photo) : null;
+  }
+  if (images.sources?.length) {
+    entry.sources = await Promise.all(images.sources.map(toStored));
+  }
+  return entry;
+}
+
+function fromEntry(entry: StoredEntry): DraftImages {
+  const images: DraftImages = {};
+  if (entry.photo !== undefined) {
+    images.photo = entry.photo ? fromStored(entry.photo) : null;
+  }
+  if (entry.sources?.length) images.sources = entry.sources.map(fromStored);
+  return images;
+}
+
+/** Eintrag lesen, nur für denselben Nutzer; Lesefehler → `null`. */
+async function readEntry(
+  key: string,
+  sub: string,
+): Promise<StoredEntry | null> {
+  try {
+    const entry = (await get(key)) as StoredEntry | undefined;
+    if (!entry || !sameUser(entry.sub, sub)) return null;
+    return entry;
+  } catch (e) {
+    console.warn(`[DraftImages] Lesen von "${key}" fehlgeschlagen`, e);
+    return null;
+  }
+}
+
+async function remove(key: string): Promise<void> {
+  try {
+    await del(key);
+  } catch (e) {
+    console.warn(`[DraftImages] Löschen von "${key}" fehlgeschlagen`, e);
+  }
+}
+
+// --- Entwurf ---
+
+/** Fotos im Entwurf; `null` ohne Eintrag, für einen anderen Nutzer oder bei Lesefehler. */
+export async function readDraftImages(
+  sub: string,
+  uuid: string,
+): Promise<DraftImages | null> {
+  const entry = await readEntry(draftKey(sub, uuid), sub);
+  return entry ? fromEntry(entry) : null;
+}
+
+/**
+ * Fotos im Entwurf ablegen; ohne Änderung wird der Eintrag entfernt. Wirft
+ * `DraftImagesTooLargeError` über der Obergrenze (nichts geschrieben) und
+ * Fehler der IndexedDB.
+ */
+export async function writeDraftImages(
+  sub: string,
+  uuid: string,
+  images: DraftImages,
+): Promise<void> {
+  if (isEmptyImages(images)) {
+    await deleteDraftImages(sub, uuid);
+    return;
+  }
+  const bytes = imagesSize(images);
+  if (bytes > MAX_DRAFT_IMAGE_BYTES) throw new DraftImagesTooLargeError(bytes);
+  await set(draftKey(sub, uuid), await toEntry(sub, uuid, images));
+}
+
+/** Fotos des Entwurfs löschen (Verwerfen, nach dem Speichern). */
+export function deleteDraftImages(sub: string, uuid: string): Promise<void> {
+  return remove(draftKey(sub, uuid));
+}
+
+// --- Upload-Vormerkung ---
+
+/**
+ * Bildänderungen eines gespeicherten Rezepts zum Hochladen vormerken. Eine
+ * schon vorgemerkte Änderung wird ergänzt: ein neueres Foto bzw. Entfernen
+ * ersetzt das ältere, Vorlagenseiten kommen hinzu. Wirft bei Fehlern der
+ * IndexedDB (dann ist nichts vorgemerkt).
+ */
+export async function queueImageUploads(
+  sub: string,
+  uuid: string,
+  images: DraftImages,
+): Promise<void> {
+  if (isEmptyImages(images)) return;
+  const key = uploadKey(sub, uuid);
+  const before = (await get(key)) as StoredEntry | undefined;
+  const added = await toEntry(sub, uuid, images);
+  const entry: StoredEntry =
+    before && sameUser(before.sub, sub) ? { ...before } : { sub, uuid };
+  if (added.photo !== undefined) entry.photo = added.photo;
+  if (added.sources)
+    entry.sources = [...(entry.sources ?? []), ...added.sources];
+  await set(key, entry);
+}
+
+/** Vorgemerkte Uploads eines Nutzers; Lesefehler → leere Liste. */
+export async function listQueuedUploads(
+  sub: string,
+): Promise<{ uuid: string; images: DraftImages }[]> {
+  let all: IDBValidKey[];
+  try {
+    all = await keys();
+  } catch (e) {
+    console.warn("[DraftImages] Upload-Vormerkung nicht lesbar", e);
+    return [];
+  }
+  const result: { uuid: string; images: DraftImages }[] = [];
+  for (const key of all) {
+    if (typeof key !== "string" || !key.startsWith(UPLOAD_PREFIX)) continue;
+    const entry = await readEntry(key, sub);
+    if (entry) result.push({ uuid: entry.uuid, images: fromEntry(entry) });
+  }
+  return result;
+}
+
+/**
+ * Rest eines vorgemerkten Uploads speichern (nach Teilerfolg), ohne Rest den
+ * Eintrag entfernen. Fehler werden nur protokolliert: Schlimmstenfalls wird
+ * ein Teil erneut hochgeladen.
+ */
+export async function updateQueuedUpload(
+  sub: string,
+  uuid: string,
+  rest: DraftImages,
+): Promise<void> {
+  const key = uploadKey(sub, uuid);
+  if (isEmptyImages(rest)) {
+    await remove(key);
+    return;
+  }
+  try {
+    await set(key, await toEntry(sub, uuid, rest));
+  } catch (e) {
+    console.warn(`[DraftImages] Schreiben von "${key}" fehlgeschlagen`, e);
+  }
+}
+
+/**
+ * Rezept gelöscht: Fotos im Entwurf und vorgemerkte Uploads des Nutzers
+ * entfernen (sonst blieben sie verwaist in der IndexedDB).
+ */
+export async function forgetRecipeImages(
+  sub: string,
+  uuid: string,
+): Promise<void> {
+  await Promise.all([
+    remove(draftKey(sub, uuid)),
+    remove(uploadKey(sub, uuid)),
+  ]);
+}

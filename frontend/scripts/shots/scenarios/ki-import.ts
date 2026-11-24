@@ -1,4 +1,4 @@
-/** KI-Import als AppSheet (U.7): FAB → „KI-Import“, drei erzeugte Seiten, Erkennen. */
+/** KI-Import als AppSheet (U.7): FAB → „KI-Import“, drei erzeugte Seiten, Erkennen → Editor (7.1). */
 
 import type { Scenario, Step } from "../types.ts";
 import { apfelkuchen, user } from "./common.ts";
@@ -56,9 +56,9 @@ export const scenarios: Scenario[] = [
     ],
   },
   {
-    name: "ki-import-ergebnis",
+    name: "ki-import-editor",
     description:
-      "KI-Import (U.7): Rezept erkannt, „Rezept importieren“ und „Verwerfen“",
+      "KI-Import (7.1): nach dem Erkennen direkt im Editor (Modus „neu“), Vorlage aufgeklappt",
     route: "/",
     seed: { user, serverRecipes: [apfelkuchen] },
     responses: {
@@ -69,7 +69,8 @@ export const scenarios: Scenario[] = [
       ...openImport,
       threePages,
       recognizeButton,
-      { scrollTo: "[role=dialog] .recipe-preview" },
+      ".source-images summary",
+      { scrollTo: ".source-images" },
     ],
   },
 ];

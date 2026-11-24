@@ -48,6 +48,11 @@ import {
   type TransferReport,
 } from "@/store/pendingCreates";
 import { heldDeletions } from "@/store/pendingDeletes";
+import { forgetRecipeImages } from "@/js/draftImages";
+import {
+  uploadQueuedImages,
+  type ImageUploadReport,
+} from "@/store/imageUploads";
 import {
   commitDelete,
   flushDueDeletes,
@@ -145,6 +150,8 @@ export const useRecipeStore = defineStore("recipe", {
     userSub: null as string | null,
     /** Zuletzt abgelehnte verzögerte Löschung (für Toasts) */
     deleteRejected: null as DeleteRejected | null,
+    /** Letzter Upload vorgemerkter Fotos mit verworfenen Einträgen (für Toasts, 7.1) */
+    imageUploadReport: null as ImageUploadReport | null,
   }),
 
   getters: {
@@ -228,6 +235,39 @@ export const useRecipeStore = defineStore("recipe", {
       }
       // Ablehnungen kennzeichnen (die Vormerkung kennt die IDs)
       if (report.rejected.length > 0) this.notePending(await listPending());
+      // Danach Fotos der inzwischen angelegten Rezepte (7.1); verworfene melden
+      const uploads = await this.uploadQueuedImages();
+      if (uploads.dropped > 0) this.imageUploadReport = { ...uploads };
+    },
+
+    /**
+     * Vorgemerkte Bildänderungen hochladen (`store/imageUploads.ts`), nur für
+     * Rezepte, die der Server hat. Nur mit gültiger Sitzung aufrufen; ohne
+     * `sub` geschieht nichts.
+     */
+    async uploadQueuedImages(): Promise<ImageUploadReport> {
+      const none: ImageUploadReport = { uploaded: 0, dropped: 0, remaining: 0 };
+      const sub = this.userSub ?? (await currentUserSub().catch(() => null));
+      if (!sub) return none;
+      // Vorgemerkte (noch nicht angelegte) und gelöschte Rezepte warten
+      const { pending, deleted } = await readPending();
+      const skip = new Set([
+        ...deleted,
+        ...pending.map((p) => p.recipe.recipe_uuid),
+      ]);
+      try {
+        return await uploadQueuedImages({
+          sub,
+          skip,
+          onPhoto: (uuid, imageId) => {
+            const recipe = this.recipes.find((r) => r.recipe_uuid === uuid);
+            if (recipe) recipe.first_image_id = imageId;
+          },
+        });
+      } catch (e) {
+        console.warn("Upload of queued images failed", e);
+        return none;
+      }
     },
 
     async loadAllOnce() {
@@ -420,9 +460,12 @@ export const useRecipeStore = defineStore("recipe", {
       }
       if (wasPending !== "none") {
         this.forgetRecipe(uuid);
-        if (wasPending === "marked" && (await isAuthenticated())) {
-          await deleteOnServer(uuid);
-        }
+        // Fotos erst, wenn die Löschung erledigt ist (Ausfall: bleibt
+        // vorgemerkt; die Upload-Vormerkung verwirft sich später per 404)
+        const done =
+          wasPending === "removed" ||
+          ((await isAuthenticated()) && (await deleteOnServer(uuid)));
+        if (done) await this.forgetImages(uuid);
         return { status: "deleted" };
       }
 
@@ -438,7 +481,17 @@ export const useRecipeStore = defineStore("recipe", {
         }
       }
       this.forgetRecipe(uuid);
+      await this.forgetImages(uuid);
       return { status: "deleted" };
+    },
+
+    /**
+     * Fotos im Entwurf und vorgemerkte Uploads eines gelöschten Rezepts (7.1).
+     * Vor `loadAllOnce` ist `userSub` noch `null`: dann die Sitzung lesen.
+     */
+    async forgetImages(uuid: string): Promise<void> {
+      const sub = this.userSub ?? (await currentUserSub().catch(() => null));
+      if (sub) await forgetRecipeImages(sub, uuid);
     },
 
     /** Gelöschtes Rezept aus Liste, Vormerk-IDs und Listen-Abgleich tilgen. */
@@ -491,9 +544,14 @@ export const useRecipeStore = defineStore("recipe", {
      * siehe `AppendResult`. Nach dem Anlegen kommt das Rezept aus der Antwort
      * direkt in die Liste (kein Neuladen). Nur Ausfälle (offline, Timeout,
      * 5xx) merken das Rezept zur Übertragung vor; eine Ablehnung (4xx) oder
-     * eine abgelaufene Sitzung (Login folgt) speichert nichts.
+     * eine abgelaufene Sitzung (Login folgt) speichert nichts. `onlyNew`
+     * (neues Rezept im Editor, 7.1): ein 409 überschreibt nie ein vorhandenes
+     * Rezept, auch nicht bei der späteren Übertragung.
      */
-    async appendRecipe(recipe: Recipe): Promise<AppendResult> {
+    async appendRecipe(
+      recipe: Recipe,
+      { onlyNew = false }: { onlyNew?: boolean } = {},
+    ): Promise<AppendResult> {
       // Kopie einer Listenzeile (Duplizieren, Export) wäre ein leeres Rezept
       if (recipe.listOnly) {
         return { status: "failed", error: new IncompleteRecipeError() };
@@ -505,7 +563,7 @@ export const useRecipeStore = defineStore("recipe", {
       if (loginFollows(auth)) return sessionExpired();
       if (auth === "valid") {
         try {
-          const outcome = await createWithClientId(recipeCopy);
+          const outcome = await createWithClientId(recipeCopy, { onlyNew });
           if (outcome.status === "rejected") {
             console.warn("Recipe rejected by API, not saved", outcome.error);
             return { status: "failed", error: outcome.error };
@@ -525,7 +583,7 @@ export const useRecipeStore = defineStore("recipe", {
         }
       }
       try {
-        await addPending(recipeCopy);
+        await addPending(recipeCopy, { onlyNew });
       } catch (e) {
         // Ohne Nutzer oder IndexedDB gescheitert: nicht als „gespeichert“
         return { status: "failed", error: e };

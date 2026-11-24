@@ -2,6 +2,7 @@
  * Image API service – upload, list, delete recipe images.
  */
 
+import { ApiError } from "@/api/client";
 import { getAccessToken } from "@/auth/session";
 
 const API_BASE = "/api/v1";
@@ -53,7 +54,7 @@ export const imageApi = {
 
     if (!response.ok) {
       const detail = await response.text().catch(() => response.statusText);
-      throw new Error(`Upload fehlgeschlagen: ${detail}`);
+      throw new ApiError(response.status, detail);
     }
 
     return response.json();
@@ -69,7 +70,7 @@ export const imageApi = {
     );
 
     if (!response.ok) {
-      throw new Error(`Bilder laden fehlgeschlagen: ${response.status}`);
+      throw new ApiError(response.status, response.statusText);
     }
 
     return response.json();
@@ -85,7 +86,7 @@ export const imageApi = {
 
     if (!response.ok) {
       const detail = await response.text().catch(() => response.statusText);
-      throw new Error(`Löschen fehlgeschlagen: ${detail}`);
+      throw new ApiError(response.status, detail);
     }
   },
 

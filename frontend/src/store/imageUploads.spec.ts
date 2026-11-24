@@ -1,0 +1,169 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// Upload-Vormerkung der Fotos (7.1) über eine IndexedDB als Map
+const idb = vi.hoisted(() => new Map<string, unknown>());
+vi.mock("idb-keyval", () => ({
+  get: vi.fn(async (key: string) => structuredClone(idb.get(key))),
+  set: vi.fn(async (key: string, value: unknown) => {
+    idb.set(key, structuredClone(value));
+  }),
+  del: vi.fn(async (key: string) => {
+    idb.delete(key);
+  }),
+  keys: vi.fn(async () => [...idb.keys()]),
+}));
+vi.mock("@/api/images", () => ({
+  imageApi: {
+    list: vi.fn(async () => []),
+    delete: vi.fn(async () => undefined),
+    upload: vi.fn(async () => ({ id: "img-new" })),
+  },
+}));
+
+import { ApiError } from "@/api/client";
+import { imageApi } from "@/api/images";
+import {
+  forgetRecipeImages,
+  queueImageUploads,
+  readDraftImages,
+  writeDraftImages,
+  DraftImagesTooLargeError,
+  MAX_DRAFT_IMAGE_BYTES,
+} from "@/js/draftImages";
+import { uploadQueuedImages } from "@/store/imageUploads";
+
+const jpeg = (text: string, name?: string) =>
+  name
+    ? new File([text], name, { type: "image/jpeg" })
+    : new Blob([text], { type: "image/jpeg" });
+const textOf = (b: unknown) => (b as Blob).text();
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  idb.clear();
+  vi.mocked(imageApi.list).mockResolvedValue([]);
+  vi.mocked(imageApi.upload).mockResolvedValue({ id: "img-new" } as never);
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+});
+
+describe("draftImages", () => {
+  it("Fotos im Entwurf: je Nutzer, Foto mit Namen, Vorlagen in Reihenfolge", async () => {
+    await writeDraftImages("user-a", "r1", {
+      photo: jpeg("foto", "foto.jpg"),
+      sources: [jpeg("s1"), jpeg("s2")],
+    });
+    const back = await readDraftImages("user-a", "r1");
+    expect((back!.photo as File).name).toBe("foto.jpg");
+    expect(await textOf(back!.photo)).toBe("foto");
+    expect(await Promise.all(back!.sources!.map(textOf))).toEqual(["s1", "s2"]);
+    // anderer Nutzer sieht nichts
+    expect(await readDraftImages("user-b", "r1")).toBeNull();
+  });
+
+  it("ohne Änderung: Eintrag entfällt; über der Grenze: nichts geschrieben", async () => {
+    await writeDraftImages("user-a", "r1", { photo: null });
+    expect([...idb.keys()]).toEqual(["draftImages:user-a:r1"]);
+    await writeDraftImages("user-a", "r1", {});
+    expect([...idb.keys()]).toEqual([]);
+
+    const big = jpeg("x");
+    Object.defineProperty(big, "size", { value: MAX_DRAFT_IMAGE_BYTES + 1 });
+    await expect(
+      writeDraftImages("user-a", "r1", { photo: big }),
+    ).rejects.toBeInstanceOf(DraftImagesTooLargeError);
+    expect([...idb.keys()]).toEqual([]);
+  });
+});
+
+describe("forgetRecipeImages", () => {
+  it("entfernt Entwurfsfotos und Upload-Vormerkung des Rezepts, andere bleiben", async () => {
+    await writeDraftImages("user-a", "r1", { photo: jpeg("a") });
+    await queueImageUploads("user-a", "r1", { photo: jpeg("b") });
+    await queueImageUploads("user-a", "r2", { photo: jpeg("c") });
+    await forgetRecipeImages("user-a", "r1");
+    expect([...idb.keys()]).toEqual(["imageUploads:user-a:r2"]);
+  });
+});
+
+describe("uploadQueuedImages", () => {
+  const onPhoto = vi.fn();
+  const run = (skip: string[] = []) =>
+    uploadQueuedImages({ sub: "user-a", skip: new Set(skip), onPhoto });
+
+  it("vorgemerktes (noch nicht angelegtes) Rezept wartet, danach Upload: Foto ersetzt, Vorlagen als source", async () => {
+    await queueImageUploads("user-a", "n1", {
+      photo: jpeg("foto", "foto.jpg"),
+      sources: [jpeg("s1")],
+    });
+
+    expect(await run(["n1"])).toEqual({
+      uploaded: 0,
+      dropped: 0,
+      remaining: 0,
+    });
+    expect(imageApi.upload).not.toHaveBeenCalled();
+
+    vi.mocked(imageApi.list).mockResolvedValue([{ id: "alt" }] as never);
+    expect(await run()).toMatchObject({ uploaded: 1 });
+    expect(imageApi.delete).toHaveBeenCalledWith("n1", "alt");
+    const calls = vi.mocked(imageApi.upload).mock.calls;
+    expect(calls.map((c) => [c[0], c[2]])).toEqual([
+      ["n1", undefined],
+      ["n1", "source"],
+    ]);
+    expect(onPhoto).toHaveBeenCalledWith("n1", "img-new");
+    expect([...idb.keys()]).toEqual([]);
+  });
+
+  it("fremde Vormerkungen bleiben unberührt", async () => {
+    await queueImageUploads("user-b", "r9", { photo: jpeg("b") });
+    await run();
+    expect(imageApi.upload).not.toHaveBeenCalled();
+    expect([...idb.keys()]).toEqual(["imageUploads:user-b:r9"]);
+  });
+
+  it("Ausfall nach dem Foto: Rest bleibt vorgemerkt, nächster Lauf lädt nur den Rest", async () => {
+    await queueImageUploads("user-a", "r1", {
+      photo: jpeg("foto"),
+      sources: [jpeg("s1"), jpeg("s2")],
+    });
+    vi.mocked(imageApi.upload)
+      .mockResolvedValueOnce({ id: "img-new" } as never)
+      .mockResolvedValueOnce({ id: "s-1" } as never)
+      .mockRejectedValueOnce(new TypeError("offline"));
+    expect(await run()).toMatchObject({ uploaded: 0, remaining: 1 });
+
+    vi.mocked(imageApi.upload).mockResolvedValue({ id: "s-2" } as never);
+    vi.mocked(imageApi.upload).mockClear();
+    expect(await run()).toMatchObject({ uploaded: 1, remaining: 0 });
+    const calls = vi.mocked(imageApi.upload).mock.calls;
+    expect(calls).toHaveLength(1);
+    expect(await textOf(calls[0][1])).toBe("s2");
+    expect(calls[0][2]).toBe("source");
+  });
+
+  it("Rezept gelöscht (404): Vormerkung entfällt", async () => {
+    await queueImageUploads("user-a", "weg", { photo: jpeg("foto") });
+    vi.mocked(imageApi.list).mockRejectedValue(new ApiError(404, ""));
+    expect(await run()).toMatchObject({ dropped: 1 });
+    expect([...idb.keys()]).toEqual([]);
+  });
+
+  it("weitere Vormerkung ergänzt: neueres Foto ersetzt, Vorlagen kommen hinzu", async () => {
+    await queueImageUploads("user-a", "r1", {
+      photo: jpeg("alt"),
+      sources: [jpeg("s1")],
+    });
+    await queueImageUploads("user-a", "r1", {
+      photo: jpeg("neu"),
+      sources: [jpeg("s2")],
+    });
+    await run();
+    const calls = vi.mocked(imageApi.upload).mock.calls;
+    expect(await Promise.all(calls.map((c) => textOf(c[1])))).toEqual([
+      "neu",
+      "s1",
+      "s2",
+    ]);
+  });
+});

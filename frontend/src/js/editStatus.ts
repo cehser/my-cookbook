@@ -11,8 +11,14 @@ export interface EditStatusInput {
   saving: boolean;
   /** Rezept weicht vom gespeicherten Stand ab (das, was in den Entwurf geht) */
   dirty: boolean;
-  /** Foto gewählt bzw. zum Entfernen vorgemerkt: geht nur mit Speichern, nie in den Entwurf */
+  /**
+   * Foto-Änderung (gewählt, Entfernen, Vorlage) liegt nicht im Entwurf: Schreiben
+   * läuft noch oder scheiterte (IndexedDB fehlt, voll, zu groß). Seit 7.1 liegen
+   * Fotos sonst im Entwurf.
+   */
   imagePending: boolean;
+  /** Neues, noch nie gespeichertes Rezept (7.1): nie „Gespeichert“ */
+  isNew?: boolean;
   draftState: DraftState;
   /** Rezept ist vorgemerkt bzw. abgelehnt: nur auf diesem Gerät (`store.localStatus`) */
   local: boolean;
@@ -28,8 +34,11 @@ export const EDIT_STATUS_TEXT: Record<EditStatusKey, string> = {
 
 export function editStatus(input: EditStatusInput): EditStatusKey {
   if (input.saving) return "saving";
-  // Ein Foto liegt nie im Entwurf: „Entwurf gesichert“ wäre gelogen
+  // Foto nicht im Entwurf: „Entwurf gesichert“ wäre gelogen
   if (input.imagePending) return "unsaved";
-  if (!input.dirty) return input.local ? "local" : "saved";
+  if (!input.dirty) {
+    if (input.isNew) return "unsaved";
+    return input.local ? "local" : "saved";
+  }
   return input.draftState === "saved" ? "draft" : "unsaved";
 }

@@ -19,6 +19,8 @@ const { store, push, toast, current, view, recent } = vi.hoisted(() => ({
     undoDelete: vi.fn(),
     addFavorite: vi.fn(),
     removeFavorite: vi.fn(),
+    appendRecipe: vi.fn(),
+    loadCompleteRecipe: vi.fn(),
   },
   push: vi.fn(),
   toast: vi.fn(),
@@ -454,5 +456,46 @@ describe("Recipe: unbekanntes Rezept (R-09)", () => {
     expect(w.find(".recipe-missing").exists()).toBe(false);
     expect(w.find(".spinner-border").exists()).toBe(true);
     expect(recent.forgetRecipe).not.toHaveBeenCalled();
+  });
+});
+
+describe("Recipe: Duplizieren (R-15, 7.1)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    push.mockResolvedValue(undefined);
+  });
+
+  it("öffnet die Kopie im Editor (Modus „neu“), legt nichts an", async () => {
+    const complete = {
+      ...current,
+      ingredients: [{ name: "Äpfel", amounts: [], section: "" }],
+      steps: [],
+      sections: [{ section: "" }],
+      first_image_id: "img-1",
+    } as Recipe;
+    store.loadCompleteRecipe.mockResolvedValue(complete);
+    const w = render({ role: "editor" });
+    await openMenu(w);
+    await button(w, "Duplizieren")!.trigger("click");
+    await flushPromises();
+
+    expect(store.appendRecipe).not.toHaveBeenCalled();
+    expect(push).toHaveBeenCalledOnce();
+    expect(push.mock.calls[0][0]).toMatch(
+      /^\/edit\/[0-9a-f-]{36}\/apfelkuchen-kopie\?neu=1$/,
+    );
+  });
+
+  it("nicht vollständig ladbar: Meldung, keine Navigation", async () => {
+    store.loadCompleteRecipe.mockResolvedValue(null);
+    const w = render({ role: "editor" });
+    await openMenu(w);
+    await button(w, "Duplizieren")!.trigger("click");
+    await flushPromises();
+    expect(push).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith(
+      expect.stringContaining("nicht dupliziert"),
+      "danger",
+    );
   });
 });

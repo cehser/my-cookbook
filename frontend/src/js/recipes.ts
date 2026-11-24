@@ -2,19 +2,8 @@ import * as yaml from "js-yaml";
 import { generateUUID } from "./uuid";
 import { normalizeRecipeTimes } from "./recipeTime";
 import { normalizeSections } from "./recipeSections";
+import { deepCopyJSON } from "./deepCopy";
 import type { Recipe } from "@/types/recipe";
-
-const new_recipe_de = `
-ingredients: []
-steps: []
-sections: []
-recipe_name: Neues Rezept
-imageurl: 
-yields:
-  - unit: Portionen
-    value: 4
-recalc_exp: 1
-`;
 
 const sample_recipe = `
 sections: []
@@ -135,6 +124,25 @@ export function initRecipe(recipe: Partial<Recipe>): Recipe {
 }
 
 /**
+ * Kopie zum Duplizieren (R-15, 7.1): frische UUID, Titel „… (Kopie)“, ohne
+ * Ersteller und ohne Bilder. Das Titelfoto liegt am Original auf dem Server;
+ * kopieren hieße herunter- und wieder hochladen (offline nicht möglich), und
+ * eine Kopie ist meist eine Variante mit eigenem Foto. Eine externe
+ * `imageurl` entfällt aus demselben Grund (das Backend lüde sie herunter).
+ */
+export function duplicateRecipe(recipe: Recipe): Recipe {
+  const copy = deepCopyJSON(recipe);
+  copy.recipe_uuid = generateUUID();
+  copy.recipe_name = `${recipe.recipe_name} (Kopie)`;
+  copy.lastUpdated = new Date().toISOString();
+  delete copy.created_by;
+  delete copy.first_image_id;
+  delete copy.listOnly;
+  copy.imageurl = null;
+  return copy;
+}
+
+/**
  * Load multiple recipes from YAML content
  */
 export function loadYamlCookbook(content: string): Recipe[] {
@@ -148,13 +156,6 @@ export function loadYamlCookbook(content: string): Recipe[] {
  */
 export function loadSample(): Recipe {
   return loadYamlRecipe(sample_recipe);
-}
-
-/**
- * Load a new empty recipe
- */
-export function loadNewRecipe(): Recipe {
-  return loadYamlRecipe(new_recipe_de);
 }
 
 /**

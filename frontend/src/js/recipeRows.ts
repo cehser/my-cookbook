@@ -72,3 +72,26 @@ export function dropEmptyRows(recipe: Rows): void {
 
 export const EMPTY_RECIPE_TEXT =
   "Ein Rezept braucht mindestens eine Zutat oder einen Schritt. Zum Entfernen das Rezept löschen.";
+
+/** Neues Rezept ohne Inhalt (7.1): wird erst mit Zutat oder Schritt angelegt. */
+export const NEW_RECIPE_EMPTY_TEXT =
+  "Ein Rezept braucht mindestens eine Zutat oder einen Schritt.";
+
+/** Ohne Titel lehnte das Backend ab (`min_length=1`). */
+export const TITLE_MISSING_TEXT = "Bitte einen Titel eingeben.";
+
+/**
+ * Grund, nicht zu speichern, sonst `null`: ohne Titel (422); neues Rezept
+ * ohne Zutat und Schritt (7.1); bliebe nach `dropEmptyRows` nichts übrig, wo
+ * der gespeicherte Stand Zeilen hatte (W.40, „schon leer darf leer bleiben“).
+ */
+export function saveBlockedText(
+  recipe: Recipe,
+  saved: Recipe | null,
+  isNew: boolean,
+): string | null {
+  if (!recipe.recipe_name?.trim()) return TITLE_MISSING_TEXT;
+  if (keepsRows(recipe)) return null;
+  if (isNew) return NEW_RECIPE_EMPTY_TEXT;
+  return saved && hasRows(saved) ? EMPTY_RECIPE_TEXT : null;
+}

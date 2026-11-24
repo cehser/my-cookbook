@@ -188,6 +188,11 @@ export interface PendingCreate {
   foreign?: true;
   /** Gelöscht; bleibt vorgemerkt, bis der Server das `DELETE` bestätigt. */
   deleted?: true;
+  /**
+   * Neues Rezept aus dem Editor (7.1): Ein 409 überschreibt nie ein
+   * vorhandenes Rezept (`createWithClientId` mit `onlyNew`).
+   */
+  onlyNew?: true;
 }
 
 /**

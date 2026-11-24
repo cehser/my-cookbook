@@ -8,6 +8,7 @@ import { ApiError, ApiTimeoutError, OfflineError } from "@/api/client";
 import { IncompleteRecipeError } from "@/js/recipeMapping";
 import type { AppendResult } from "@/store/recipeStore";
 import {
+  ExistingRecipeError,
   LocalReadError,
   LocalSaveError,
   NotSignedInError,
@@ -49,6 +50,9 @@ function rejectReason(error: unknown): string {
     return "auf diesem Gerät nicht lesbar";
   }
   if (error instanceof NotSignedInError) return "Bitte anmelden";
+  if (error instanceof ExistingRecipeError) {
+    return "ein Rezept mit dieser ID gibt es schon, es wurde inzwischen bearbeitet";
+  }
   if (error instanceof IncompleteRecipeError) {
     return "Rezept nicht vollständig geladen";
   }
