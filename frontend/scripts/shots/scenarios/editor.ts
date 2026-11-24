@@ -217,11 +217,14 @@ function editExtraScenarios(): Scenario[] {
       ...base,
       name: "edit-zusatz-zutaten",
       description:
-        "Editor (W.63): Zutat mit Verarbeitung und langer Notiz, beschriftet und eingerückt",
-      clicks: [{ scrollTo: ".section-ingredients .row-add" }],
+        "Editor (W.63): Zutat mit Verarbeitung und langer Notiz, beschriftet und eingerückt; am Desktop auch die Schritte",
+      // Zeile 2 mittig: Zeile 1 samt „VERARBEITUNG“ bleibt unter dem Kopf frei
+      clicks: [{ scrollTo: ".ingredient-list > .ingredient-row:nth-child(2)" }],
     },
     {
       ...base,
+      // Desktop zeigt Schritte schon in edit-zusatz-zutaten (zweispaltig)
+      devices: ["iphone-se"],
       name: "edit-zusatz-schritte",
       description:
         "Editor (W.63): Schritt mit langer Notiz, beschriftet, wächst mit",
