@@ -50,7 +50,7 @@ Rezepte auch ohne Netz anlegen und bearbeiten, Synchronisation beim Wiederverbin
 
 Erledigt (Archiv): 12.1, 12.2, 12.3 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
-- [ ] 12.4 Basis im Editor, bedingtes Speichern online, Minimal-Konflikt-Sheet, Entwurf mit Basis (`draftBase`), `lastUpdated`-Fix · M · Opus · nach 12.3
+- [~] 12.4 Basis im Editor, bedingtes Speichern online, Minimal-Konflikt-Sheet, Entwurf mit Basis (`draftBase`), `lastUpdated`-Fix · M · Opus · nach 13.2 (Überschneidung `recipeStore`) · 2026-11-24 · [Auftrag](docs/tasks/12.4-basis-im-editor.md)
 - [ ] 12.5 Vormerkung und Übertragung von Änderungen (`pendingUpdates`, `navigator.locks`, `sentChangeIds`, Fehlerfälle), noch inaktiv · M · Opus · nach 12.4
 - [ ] 12.6 Offline speichern aktivieren: Überlagerung, Kennzeichen, Uploads nach PUT, Texte und Glossar · M · Opus · nach 12.5
 - [ ] 12.7 Abgleich je Block (`recipeMerge`), Voll-Sheet, Kopie behalten · L · Opus · nach 12.6
