@@ -5,23 +5,18 @@ import {
   detailToRecipe,
   IncompleteRecipeError,
   listItemToRecipe,
-  looksLikeListRow,
   recipeToPayload,
-  withoutListOnly,
 } from "@/js/recipeMapping";
 import {
   readFavorites,
-  readRecipeDetail,
   readRecipes,
   readSettings,
-  writeFavorites,
   writeRecipeDetail,
   writeRecipes,
   writeSettings,
 } from "@/js/offlineCache";
 import { api, ApiError, isClientError } from "@/api/client";
 import { recipeApi, type RecipeDetail } from "@/api/recipes";
-import { favoritesApi } from "@/api/favorites";
 import { canDeleteRecipe, canEdit } from "@/auth/role";
 import {
   currentUserSub,
@@ -37,25 +32,35 @@ import {
   LocalReadError,
   markDeleted,
   readPending,
-  transferPending,
   type TransferReport,
 } from "@/store/pendingCreates";
 import { heldDeletions } from "@/store/pendingDeletes";
 import {
-  noteFavorite,
-  readPendingFavorites,
-  sendFavorite,
-  transferFavorites,
   withPendingFavorites,
   type FavoriteAction,
+  type PendingFavorite,
 } from "@/store/pendingFavorites";
+import {
+  loadFavorites,
+  ownPendingFavorites,
+  saveFavorite,
+  type FavoriteHost,
+} from "@/store/favorites";
 import { withTransferLock } from "@/store/transferLock";
+import {
+  runTransfer,
+  transferOwnFavorites,
+  uploadOwnImages,
+  type TransferHost,
+} from "@/store/transferRun";
+import {
+  loadCompleteRecipe,
+  loadRecipeDetailFromApi,
+  prefetchRecipeDetails,
+} from "@/store/recipeDetails";
 import { scheduleIdbCleanup } from "@/store/idbCleanup";
 import { forgetRecipeImages } from "@/js/draftImages";
-import {
-  uploadQueuedImages,
-  type ImageUploadReport,
-} from "@/store/imageUploads";
+import type { ImageUploadReport } from "@/store/imageUploads";
 import {
   commitDelete,
   flushDueDeletes,
@@ -230,47 +235,37 @@ export const useRecipeStore = defineStore("recipe", {
       await withTransferLock(() => this.transferPendingLocked());
     },
 
-    /** Lauf von `transferPending`, nur unter dem Lock aufrufen. */
-    async transferPendingLocked(): Promise<void> {
-      await this.flushDueDeletes();
-      const report = await transferPending({
+    /**
+     * Lauf von `transferPending`, nur unter dem Lock aufrufen. Ablauf in
+     * `store/transferRun.ts` (`runTransfer`).
+     */
+    transferPendingLocked(): Promise<void> {
+      return runTransfer(this.transferHost());
+    },
+
+    /** Zustand und Rückrufe für `store/transferRun.ts` */
+    transferHost(): TransferHost {
+      return {
+        flushDueDeletes: () => this.flushDueDeletes(),
         onCreated: (detail) => this.insertCreated(detailToRecipe(detail)),
-        held: await heldDeletions(),
-      });
-      // Mit `navigator.locks` kehrt ein paralleler Aufruf ohne Lauf zurück
-      // (`withTransferLock`). Ohne Locks teilen parallele Aufrufer den Lauf
-      // der Anlagen (Single-Flight) und damit dasselbe Objekt: Die zweite
-      // Zuweisung ändert nichts, der Toast erscheint einmal.
-      if (report.transferred > 0 || report.rejected.length > 0) {
-        this.transferReport = report;
-      }
-      // Ablehnungen kennzeichnen (die Vormerkung kennt die IDs)
-      if (report.rejected.length > 0) this.notePending(await listPending());
-      await this.transferFavorites();
-      // Danach Fotos der inzwischen angelegten Rezepte (7.1); verworfene melden
-      const uploads = await this.uploadQueuedImages();
-      if (uploads.dropped > 0) this.imageUploadReport = { ...uploads };
+        onTransferReport: (report) => {
+          this.transferReport = report;
+        },
+        notePending: (pending) => this.notePending(pending),
+        transferFavorites: () => this.transferFavorites(),
+        uploadQueuedImages: () => this.uploadQueuedImages(),
+        onImageUploadReport: (report) => {
+          this.imageUploadReport = report;
+        },
+      };
     },
 
     /**
-     * Vorgemerkte Favoriten übertragen (`store/pendingFavorites.ts`), nach
-     * den Anlagen. Favoriten noch vorgemerkter bzw. gelöschter Rezepte
-     * warten. Fehler bleiben still (Vormerkung bleibt).
+     * Vorgemerkte Favoriten übertragen (`transferOwnFavorites`), nach den
+     * Anlagen. Fehler bleiben still (Vormerkung bleibt).
      */
     async transferFavorites(): Promise<void> {
-      const sub = await this.knownSub();
-      if (!sub) return;
-      const { pending, deleted } = await readPending();
-      const wait = new Set([
-        ...deleted,
-        ...pending.map((p) => p.recipe.recipe_uuid),
-        ...this.pendingIds,
-      ]);
-      try {
-        await transferFavorites(sub, wait);
-      } catch (e) {
-        console.warn("Transfer of pending favorites failed", e);
-      }
+      await transferOwnFavorites(await this.knownSub(), () => this.pendingIds);
     },
 
     /** `sub` aus dem Store, vor `loadAllOnce` aus der Sitzung. */
@@ -284,28 +279,10 @@ export const useRecipeStore = defineStore("recipe", {
      * `sub` geschieht nichts.
      */
     async uploadQueuedImages(): Promise<ImageUploadReport> {
-      const none: ImageUploadReport = { uploaded: 0, dropped: 0, remaining: 0 };
-      const sub = this.userSub ?? (await currentUserSub().catch(() => null));
-      if (!sub) return none;
-      // Vorgemerkte (noch nicht angelegte) und gelöschte Rezepte warten
-      const { pending, deleted } = await readPending();
-      const skip = new Set([
-        ...deleted,
-        ...pending.map((p) => p.recipe.recipe_uuid),
-      ]);
-      try {
-        return await uploadQueuedImages({
-          sub,
-          skip,
-          onPhoto: (uuid, imageId) => {
-            const recipe = this.recipes.find((r) => r.recipe_uuid === uuid);
-            if (recipe) recipe.first_image_id = imageId;
-          },
-        });
-      } catch (e) {
-        console.warn("Upload of queued images failed", e);
-        return none;
-      }
+      return uploadOwnImages(await this.knownSub(), (uuid, imageId) => {
+        const recipe = this.recipes.find((r) => r.recipe_uuid === uuid);
+        if (recipe) recipe.first_image_id = imageId;
+      });
     },
 
     async loadAllOnce() {
@@ -541,7 +518,7 @@ export const useRecipeStore = defineStore("recipe", {
      * Vor `loadAllOnce` ist `userSub` noch `null`: dann die Sitzung lesen.
      */
     async forgetImages(uuid: string): Promise<void> {
-      const sub = this.userSub ?? (await currentUserSub().catch(() => null));
+      const sub = await this.knownSub();
       if (sub) await forgetRecipeImages(sub, uuid);
     },
 
@@ -772,50 +749,29 @@ export const useRecipeStore = defineStore("recipe", {
       this.saveRecipes();
     },
 
-    // --- Favoriten (Vormerkung in `store/pendingFavorites.ts`, W.54) ---
+    // --- Favoriten (Ablauf in `store/favorites.ts`, Vormerkung in
+    // `store/pendingFavorites.ts`, W.54) ---
 
-    /**
-     * Favoriten aus API bzw. Cache, überlagert mit den offenen Vormerkungen
-     * des Nutzers: Ein noch nicht übertragener Stern bleibt sichtbar.
-     */
-    async loadFavorites(useApi: boolean): Promise<DataSource> {
-      if (useApi) {
-        try {
-          const favorites = await favoritesApi.list();
-          const pending = await this.ownPendingFavorites();
-          this.favorites = withPendingFavorites(favorites, pending);
-          void writeFavorites([...this.favorites]);
-          return "api";
-        } catch (e) {
-          if (isClientError(e)) {
-            this.favorites = [];
-            return "api";
-          }
-          console.warn(
-            "Failed to load favorites from API, falling back to IDB",
-            e,
-          );
-        }
-      }
-      const val = await readFavorites();
-      if (!val) return "none";
-      this.favorites = withPendingFavorites(
-        val,
-        await this.ownPendingFavorites(),
-      );
-      return "cache";
+    /** Zustand und Rückrufe für `store/favorites.ts` */
+    favoriteHost(): FavoriteHost {
+      return {
+        favorites: () => this.favorites,
+        setFavorites: (favorites) => {
+          this.favorites = favorites;
+        },
+        knownSub: () => this.knownSub(),
+        isPending: (uuid) => this.pendingIds.includes(uuid),
+      };
+    },
+
+    /** Favoriten aus API bzw. Cache samt offener Vormerkungen. */
+    loadFavorites(useApi: boolean): Promise<DataSource> {
+      return loadFavorites(this.favoriteHost(), useApi);
     },
 
     /** Vorgemerkte Favoriten des Nutzers; ohne `sub` oder nicht lesbar: leer. */
-    async ownPendingFavorites() {
-      const sub = await this.knownSub();
-      if (!sub) return [];
-      try {
-        return await readPendingFavorites(sub);
-      } catch (e) {
-        console.warn("Pending favorites not readable", e);
-        return [];
-      }
+    ownPendingFavorites(): Promise<PendingFavorite[]> {
+      return ownPendingFavorites(this.favoriteHost());
     },
 
     addFavorite(uuid: string): Promise<void> {
@@ -829,29 +785,9 @@ export const useRecipeStore = defineStore("recipe", {
       return this.saveFavorite(uuid, "remove");
     },
 
-    /**
-     * Stern (schon im Store gesetzt) vormerken und mit gültiger Sitzung
-     * senden. Ein vorgemerktes (nicht angelegtes) Rezept wartet auf die
-     * Übertragung. Fehler bleiben still: Ohne `sub` bzw. IndexedDB gilt der
-     * Stern nur, bis die nächste Serverliste kommt (wie vor W.54).
-     */
-    async saveFavorite(uuid: string, action: FavoriteAction): Promise<void> {
-      // Aus dem Store, nicht aus dem Cache: Der kann fremd oder leer sein
-      void writeFavorites([...this.favorites]);
-      const sub = await this.knownSub();
-      if (sub) {
-        try {
-          await noteFavorite(sub, uuid, action);
-        } catch (e) {
-          console.warn("Favorite not persisted", e);
-        }
-      }
-      if (this.pendingIds.includes(uuid) || !(await isAuthenticated())) return;
-      try {
-        await sendFavorite(sub, uuid, action);
-      } catch (e) {
-        console.warn("Sent favorite not cleared", e);
-      }
+    /** Stern (schon im Store gesetzt) vormerken und senden, Fehler still. */
+    saveFavorite(uuid: string, action: FavoriteAction): Promise<void> {
+      return saveFavorite(this.favoriteHost(), uuid, action);
     },
 
     // --- API-backed actions ---
@@ -874,69 +810,19 @@ export const useRecipeStore = defineStore("recipe", {
       this.prefetchRecipeDetails(fromApi);
     },
 
-    /**
-     * Vollständige Fassung zum Bearbeiten, Duplizieren oder Exportieren:
-     * Listenzeile (`listOnly`, ohne Zutaten) → Detail von der API, sonst aus
-     * dem Detail-Cache. `null`, wenn eine Listenzeile nicht vervollständigt
-     * werden kann; nie die Listenzeile selbst.
-     */
-    async loadCompleteRecipe(recipe: Recipe): Promise<Recipe | null> {
-      if (!recipe.listOnly && recipe.ingredients?.length) return recipe;
-      if (navigator.onLine && (await isAuthenticated())) {
-        try {
-          return await this.loadRecipeDetailFromApi(recipe.recipe_uuid);
-        } catch {
-          // API nicht erreichbar: Detail-Cache
-        }
-      }
-      const cached = await readRecipeDetail(recipe.recipe_uuid);
-      // Ein leerer Cache-Eintrag kann eine früher gespeicherte Listenzeile
-      // sein (Tag-Fehler vor W.37): nicht als vollständig nehmen
-      if (cached && !(recipe.listOnly && looksLikeListRow(cached))) {
-        return withoutListOnly(cached);
-      }
-      // Vorgemerkt bzw. neu ohne Zutaten: ist bereits vollständig
-      return recipe.listOnly ? null : recipe;
+    // --- Detail (Ablauf in `store/recipeDetails.ts`) ---
+
+    /** Vollständige Fassung oder `null`, siehe `loadCompleteRecipe`. */
+    loadCompleteRecipe(recipe: Recipe): Promise<Recipe | null> {
+      return loadCompleteRecipe(recipe);
     },
 
-    async loadRecipeDetailFromApi(id: string) {
-      const recipe = detailToRecipe(await recipeApi.get(id));
-      void writeRecipeDetail(recipe);
-      return recipe;
+    loadRecipeDetailFromApi(id: string): Promise<Recipe> {
+      return loadRecipeDetailFromApi(id);
     },
 
-    async prefetchRecipeDetails(recipes: Recipe[]) {
-      let fetched = 0;
-      const batchSize = 5;
-      for (let i = 0; i < recipes.length; i += batchSize) {
-        const batch = recipes.slice(i, i + batchSize);
-        await Promise.allSettled(
-          batch.map(async (r) => {
-            try {
-              const cached = await readRecipeDetail(r.recipe_uuid);
-              const isComplete = cached?.ingredients?.some(
-                (i) => i.amounts?.length > 0,
-              );
-              if (
-                cached &&
-                cached.lastUpdated === r.lastUpdated &&
-                isComplete
-              ) {
-                fetched++;
-                return;
-              }
-              const full = detailToRecipe(await recipeApi.get(r.recipe_uuid));
-              await writeRecipeDetail(full);
-              fetched++;
-            } catch {
-              // Best-effort — skip on error
-            }
-          }),
-        );
-      }
-      console.warn(
-        `Prefetched ${fetched}/${recipes.length} recipe details for offline use`,
-      );
+    prefetchRecipeDetails(recipes: Recipe[]): Promise<void> {
+      return prefetchRecipeDetails(recipes);
     },
   },
 });

@@ -1,0 +1,125 @@
+/**
+ * Lauf der Übertragung vorgemerkter Daten (`recipeStore.transferPending`).
+ *
+ * Reihenfolge: fällige Löschungen, Anlagen (ohne die zum Löschen
+ * vorgemerkten), Favoriten, Fotos. Der Lauf steht unter dem
+ * Übertragungs-Lock (`store/transferLock.ts`); das sichert der Store
+ * (`transferPending` → `withTransferLock` → `transferPendingLocked`), nicht
+ * dieses Modul. Neue Übertragungsschritte gehören in `runTransfer`.
+ *
+ * Der Store reicht Zustand und Rückrufe über `TransferHost` herein (wie
+ * `DeleteHost` in `store/scheduledDeletes.ts`); Favoriten und Fotos laufen
+ * über seine Aktionen, damit sie auch einzeln aufrufbar bleiben.
+ */
+
+import type { RecipeDetail } from "@/api/recipes";
+import {
+  listPending,
+  readPending,
+  transferPending,
+  type TransferReport,
+} from "@/store/pendingCreates";
+import { heldDeletions } from "@/store/pendingDeletes";
+import { transferFavorites } from "@/store/pendingFavorites";
+import {
+  uploadQueuedImages,
+  type ImageUploadHandlers,
+  type ImageUploadReport,
+} from "@/store/imageUploads";
+import type { Recipe } from "@/types/recipe";
+
+export interface TransferHost {
+  /** Abgelaufene Löschungen senden (`recipeStore.flushDueDeletes`) */
+  flushDueDeletes: () => Promise<void>;
+  /** Vom Backend angelegtes Rezept übernehmen */
+  onCreated: (detail: RecipeDetail) => void;
+  /** Etwas übertragen oder abgelehnt: Bericht für den Toast */
+  onTransferReport: (report: TransferReport) => void;
+  /** Vormerk-IDs neu setzen (nach Ablehnungen) */
+  notePending: (
+    pending: readonly { recipe: Recipe; rejected?: number }[],
+  ) => void;
+  /** `recipeStore.transferFavorites` */
+  transferFavorites: () => Promise<void>;
+  /** `recipeStore.uploadQueuedImages` */
+  uploadQueuedImages: () => Promise<ImageUploadReport>;
+  /** Fotos verworfen: Bericht für den Toast */
+  onImageUploadReport: (report: ImageUploadReport) => void;
+}
+
+/** Ein Lauf der Übertragung; nur unter dem Übertragungs-Lock aufrufen. */
+export async function runTransfer(host: TransferHost): Promise<void> {
+  await host.flushDueDeletes();
+  const report = await transferPending({
+    onCreated: host.onCreated,
+    held: await heldDeletions(),
+  });
+  // Mit `navigator.locks` kehrt ein paralleler Aufruf ohne Lauf zurück
+  // (`withTransferLock`). Ohne Locks teilen parallele Aufrufer den Lauf
+  // der Anlagen (Single-Flight) und damit dasselbe Objekt: Die zweite
+  // Zuweisung ändert nichts, der Toast erscheint einmal.
+  if (report.transferred > 0 || report.rejected.length > 0) {
+    host.onTransferReport(report);
+  }
+  // Ablehnungen kennzeichnen (die Vormerkung kennt die IDs)
+  if (report.rejected.length > 0) host.notePending(await listPending());
+  await host.transferFavorites();
+  // Danach Fotos der inzwischen angelegten Rezepte (7.1); verworfene melden
+  const uploads = await host.uploadQueuedImages();
+  if (uploads.dropped > 0) host.onImageUploadReport({ ...uploads });
+}
+
+/**
+ * Rezepte, deren Favoriten bzw. Fotos warten: vorgemerkte (noch nicht
+ * angelegte) und gelöschte, dazu `extra` (erst nach dem Lesen der
+ * Vormerkung abgefragt, die IDs können sich währenddessen ändern).
+ */
+export async function waitingRecipes(
+  extra: () => readonly string[] = () => [],
+): Promise<Set<string>> {
+  const { pending, deleted } = await readPending();
+  return new Set([
+    ...deleted,
+    ...pending.map((p) => p.recipe.recipe_uuid),
+    ...extra(),
+  ]);
+}
+
+/**
+ * Vorgemerkte Favoriten von `sub` übertragen (`store/pendingFavorites.ts`).
+ * Favoriten noch vorgemerkter bzw. gelöschter Rezepte warten, dazu die der
+ * Vormerk-IDs des Stores (`pendingIds`). Fehler der Übertragung bleiben
+ * still (Vormerkung bleibt).
+ */
+export async function transferOwnFavorites(
+  sub: string | null,
+  pendingIds: () => readonly string[],
+): Promise<void> {
+  if (!sub) return;
+  const wait = await waitingRecipes(pendingIds);
+  try {
+    await transferFavorites(sub, wait);
+  } catch (e) {
+    console.warn("Transfer of pending favorites failed", e);
+  }
+}
+
+/**
+ * Vorgemerkte Bildänderungen von `sub` hochladen (`store/imageUploads.ts`),
+ * nur für Rezepte, die der Server hat. Ohne `sub` geschieht nichts; Fehler
+ * des Uploads bleiben still.
+ */
+export async function uploadOwnImages(
+  sub: string | null,
+  onPhoto: ImageUploadHandlers["onPhoto"],
+): Promise<ImageUploadReport> {
+  const none: ImageUploadReport = { uploaded: 0, dropped: 0, remaining: 0 };
+  if (!sub) return none;
+  const skip = await waitingRecipes();
+  try {
+    return await uploadQueuedImages({ sub, skip, onPhoto });
+  } catch (e) {
+    console.warn("Upload of queued images failed", e);
+    return none;
+  }
+}
