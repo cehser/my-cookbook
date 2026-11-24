@@ -92,7 +92,15 @@ const isDirty = computed(
     currentJson.value !== loadedSnapshot.value,
 );
 // Basis (Revision) neben dem Rezept, bedingtes Speichern, Konflikt (12.4)
-const base = useEditBase({ uuid: idRef, sub: userSub, loadedSnapshot });
+const base = useEditBase({
+  uuid: idRef,
+  sub: userSub,
+  loadedSnapshot,
+  // Entwurf samt `draftBase:` auf die neue Basis bringen (Nacharbeit 1)
+  onBaseChanged: () => {
+    if (hasDraft.value) flushDraft();
+  },
+});
 // Fotos: Felder, Entwurf in der IndexedDB, Upload nach dem Speichern
 const images = useEditImages({
   uuid: idRef,
@@ -110,6 +118,7 @@ const showPreview = ref(false);
 
 // --- Entwurf ---
 const {
+  hasDraft,
   draftState,
   restoredFrom,
   restoredBaseRevision,
@@ -272,7 +281,9 @@ async function saveRecipe(): Promise<boolean> {
     saving.value = false;
     // Konflikt: Rückfrage erst nach dem Speichern (aus dem Verlassen-Sheet
     // ist die Navigation dann abgebrochen, das Sheet übernimmt)
-    if (answer.conflict) void resolveConflict(answer.conflict);
+    if (answer.conflict) {
+      void resolveConflict(answer.conflict, answer.unknownBase);
+    }
   }
 }
 
@@ -280,6 +291,8 @@ async function saveRecipe(): Promise<boolean> {
 interface SaveAnswer {
   revision?: string | null;
   conflict?: RecipeDetail;
+  /** Abweichung bei Basis ohne Revision (O17), kein 409 des Servers */
+  unknownBase?: boolean;
 }
 
 /**
@@ -291,6 +304,7 @@ async function saveExisting(recipe: Recipe, answer: SaveAnswer) {
   if (result.status === "failed") {
     if (result.error instanceof ConflictError) {
       answer.conflict = result.error.current;
+      answer.unknownBase = result.error.unknownBase;
     } else toast(saveFailedMessage(result.error), "danger");
     return null;
   }
@@ -311,9 +325,9 @@ async function saveExisting(recipe: Recipe, answer: SaveAnswer) {
  * Speichern fragt wieder). Gespeicherter Stand und Basis gehören danach
  * zusammen, sonst gälte der Editor als geändert, wo er es nicht ist.
  */
-async function resolveConflict(current: RecipeDetail) {
+async function resolveConflict(current: RecipeDetail, unknownBase = false) {
   const name = current_recipe.value?.recipe_name || current.recipe_name;
-  const choice = await base.askConflict(name);
+  const choice = await base.askConflict(name, { unknownBase });
   if (!choice || current_recipe.value?.recipe_uuid !== current.id) return;
   const theirs = editorRecipe(current);
   base.setLoaded(current.revision, JSON.stringify(theirs));

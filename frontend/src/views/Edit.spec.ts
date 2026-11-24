@@ -1460,6 +1460,100 @@ describe("12.4: Basis im Editor und Konflikt", () => {
     expect(statusText(w)).toBe("Gespeichert");
   });
 
+  it("Nacharbeit 1: dreimal eigene Revision im 409 → kein Sheet, Meldung, Basis = Server; nächstes Speichern normal", async () => {
+    const own: string[] = [];
+    store.setRecipe.mockImplementation(
+      async (_r: Recipe, c: { revision: string }) => {
+        own.push(c.revision);
+        if (own.length === 1) {
+          return { status: "failed", error: new ApiTimeoutError(15_000) };
+        }
+        if (own.length <= 4) {
+          // Server meldet jedes Mal den eben gesendeten, eigenen Stand
+          // (praktisch nur bei wiederholt verlorenen Antworten; Grenze)
+          return conflict(current({ revision: c.revision }));
+        }
+        return {
+          status: "saved",
+          detail: { ...current(), revision: "rev-ok" },
+        };
+      },
+    );
+    const w = await render();
+    await editAndSave(w);
+    await saveButton(w).trigger("click");
+    await flushPromises();
+
+    expect(store.setRecipe).toHaveBeenCalledTimes(4); // 1 + höchstens 3
+    expect(conflictSheets()).toEqual([]);
+    expect(toast).toHaveBeenCalledWith(
+      "Rezept nicht gespeichert: die Antwort des Servers ging wiederholt verloren, bitte erneut speichern.",
+      "danger",
+    );
+
+    await saveButton(w).trigger("click");
+    await flushPromises();
+    expect(condition(4).baseRevision).toBe(own[3]);
+    expect(toast).toHaveBeenCalledWith("Gespeichert.", "success");
+  });
+
+  it("Nacharbeit 1: neue Basis zieht einen vorhandenen Entwurf nach", async () => {
+    const own: string[] = [];
+    store.setRecipe.mockImplementation(
+      async (_r: Recipe, c: { revision: string }) => {
+        own.push(c.revision);
+        if (own.length === 1) {
+          return { status: "failed", error: new ApiTimeoutError(15_000) };
+        }
+        if (own.length === 2) return conflict(current({ revision: own[0]! }));
+        return { status: "failed", error: new OfflineError() };
+      },
+    );
+    const w = await render();
+    await edit(w);
+    w.unmount(); // Entwurf mit Basis rev-1
+    expect(JSON.parse(localStorage.getItem("draft:r1")!).baseRevision).toBe(
+      "rev-1",
+    );
+    const w2 = await render();
+    await saveButton(w2).trigger("click"); // Timeout
+    await flushPromises();
+    await saveButton(w2).trigger("click"); // eigene Revision, dann offline
+    await flushPromises();
+
+    // Der Entwurf beruht jetzt auf dem eigenen Stand des Servers
+    expect(JSON.parse(localStorage.getItem("draft:r1")!).baseRevision).toBe(
+      own[0],
+    );
+    expect(conflictSheets()).toEqual([]);
+  });
+
+  it("Nacharbeit 1: Sheet-Texte, normal und bei Basis ohne Revision (O17)", async () => {
+    choose.mockResolvedValue(null);
+    store.setRecipe.mockResolvedValue(conflict());
+    const w = await render();
+    await editAndSave(w);
+    const normal = choose.mock.calls.at(-1)![0] as {
+      title: string;
+      text: string;
+    };
+    expect(normal.title).toBe("„Birnenkuchen“ wurde inzwischen geändert");
+    expect(normal.text).toContain("Seit du es geöffnet hast");
+    expect(normal.text).toContain("überschreibt den neueren Stand");
+
+    store.setRecipe.mockResolvedValue({
+      status: "failed",
+      error: new ConflictError(null, current(), true),
+    });
+    await edit(w, "Altentwurf");
+    await saveButton(w).trigger("click");
+    await flushPromises();
+    const o17 = choose.mock.calls.at(-1)![0] as { title: string; text: string };
+    expect(o17.title).toBe("„Altentwurf“: Stand auf dem Server weicht ab");
+    expect(o17.text).toContain("weicht von deinem Entwurf ab");
+    expect(o17.text).not.toContain("anderswo gespeichert");
+  });
+
   it("fremde Revision trotz früher gesendeter: Sheet", async () => {
     store.setRecipe
       .mockResolvedValueOnce({

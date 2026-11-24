@@ -20,6 +20,7 @@ import {
   NotSignedInError,
   type TransferReport,
 } from "@/store/pendingCreates";
+import { LostAnswerError } from "@/store/saveRecipe";
 import type { Recipe } from "@/types/recipe";
 import type { ConfirmOptions } from "@/composables/useConfirm";
 
@@ -58,6 +59,9 @@ function rejectReason(error: unknown): string {
   }
   if (error instanceof IncompleteRecipeError) {
     return "Rezept nicht vollständig geladen";
+  }
+  if (error instanceof LostAnswerError) {
+    return "die Antwort des Servers ging wiederholt verloren, bitte erneut speichern";
   }
   if (
     error instanceof OfflineError ||
@@ -119,6 +123,14 @@ export function saveFailedMessage(error: unknown): string {
     );
   }
   return `Rezept nicht gespeichert: ${rejectReason(error)}.`;
+}
+
+/**
+ * Toast-Variante zu `saveFailedMessage`: „inzwischen geändert“ ist kein
+ * Fehler, sondern ein Hinweis (`warning`), sonst `danger`.
+ */
+export function saveFailedVariant(error: unknown): "warning" | "danger" {
+  return error instanceof ConflictError ? "warning" : "danger";
 }
 
 /**

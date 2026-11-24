@@ -263,7 +263,7 @@ describe("RecipeCard", () => {
 
     expect(toast).toHaveBeenCalledWith(
       "Rezept nicht gespeichert: Es wurde inzwischen geändert, angezeigt ist jetzt der aktuelle Stand.",
-      "danger",
+      "warning",
     );
     expect(store.setRecipeTags).toHaveBeenCalledTimes(1);
     expect(shownChips(w)).toEqual(["Sommer"]);

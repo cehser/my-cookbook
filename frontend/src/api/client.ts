@@ -217,9 +217,15 @@ export class ApiError extends Error {
  * aktuelle Fassung des Servers samt `revision`; nichts wurde geändert.
  */
 export class ConflictError extends ApiError {
+  /**
+   * `unknownBase`: kein 409 des Servers, sondern Abweichung bei „Basis ohne
+   * Revision“ (O17, Client-seitig festgestellt): Ob jemand anders
+   * gespeichert hat, ist nicht bekannt.
+   */
   constructor(
     body: unknown,
     public current: RecipeDetail,
+    public unknownBase = false,
   ) {
     super(409, body);
     this.name = "ConflictError";

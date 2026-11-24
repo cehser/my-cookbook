@@ -26,7 +26,7 @@ import { detailToRecipe } from "@/js/recipeMapping";
 import { normalizeForEditor } from "@/js/recipeSections";
 import { generateUUID } from "@/js/uuid";
 import { useRecipeStore } from "@/store/recipeStore";
-import type { SaveResult } from "@/store/saveRecipe";
+import { LostAnswerError, type SaveResult } from "@/store/saveRecipe";
 import type { Recipe } from "@/types/recipe";
 
 /** Höchstens so viele PUTs je Speichern (eigene Revision im 409). */
@@ -38,6 +38,12 @@ export interface EditBaseOptions {
   sub: Ref<string | null | undefined>;
   /** Gespeicherter Stand des Editors (JSON), gehört zu `loadedRevision` */
   loadedSnapshot: Ref<string>;
+  /**
+   * Basis-Revision hat gewechselt (Nacharbeit 1): Ein noch vorhandener
+   * Entwurf muss sie nachziehen, sonst fragt er nach dem Neuladen gegen die
+   * eigene Fassung.
+   */
+  onBaseChanged?: () => void;
 }
 
 /** Zustand der Basis, für Rückgängig nach „Entwurf verworfen“. */
@@ -78,9 +84,11 @@ export function useEditBase(o: EditBaseOptions) {
   }
 
   function setBase(revision: string | null, json: string | null) {
-    if (revision !== baseRevision.value) sent = [];
+    const changed = revision !== baseRevision.value;
+    if (changed) sent = [];
     baseRevision.value = revision;
     baseJson = json;
+    if (changed) o.onBaseChanged?.();
   }
 
   /**
@@ -150,13 +158,15 @@ export function useEditBase(o: EditBaseOptions) {
       if (
         result.status === "failed" &&
         result.error instanceof ConflictError &&
-        sent.includes(result.error.current.revision) &&
-        attempt < MAX_ATTEMPTS
+        sent.includes(result.error.current.revision)
       ) {
         // Eigener früherer Stand: kein Konflikt, er wird Basis
         const current = result.error.current;
         setLoaded(current.revision, JSON.stringify(editorRecipe(current)));
-        continue;
+        if (attempt < MAX_ATTEMPTS) continue;
+        // Grenze erreicht: kein Sheet (es gibt keine fremde Änderung); die
+        // Basis steht schon richtig, erneutes Speichern gelingt normal
+        return { status: "failed", error: new LostAnswerError() };
       }
       return result;
     }
@@ -165,19 +175,32 @@ export function useEditBase(o: EditBaseOptions) {
   /**
    * Minimal-Sheet (bis 12.7): „Meine übernehmen“ (überschreibt bewusst),
    * „Meine verwerfen“, Abbrechen (`null`). Läuft über die Reihe von
-   * `useConfirm`: keine zwei Rückfragen übereinander.
+   * `useConfirm`: keine zwei Rückfragen übereinander. `unknownBase`
+   * (Altentwurf ohne Revision, O17): Ob jemand anders gespeichert hat, ist
+   * nicht bekannt, der Text behauptet es deshalb nicht.
    */
-  function askConflict(name: string): Promise<ConflictChoice | null> {
-    const title = name.trim()
-      ? `„${name.trim()}“ wurde inzwischen geändert`
-      : "Rezept wurde inzwischen geändert";
+  function askConflict(
+    name: string,
+    { unknownBase = false } = {},
+  ): Promise<ConflictChoice | null> {
+    const quoted = name.trim() ? `„${name.trim()}“` : "Rezept";
+    const title = unknownBase
+      ? `${quoted}: Stand auf dem Server weicht ab`
+      : `${quoted} wurde inzwischen geändert`;
+    const text = unknownBase
+      ? "Der Stand auf dem Server weicht von deinem Entwurf ab. Der Entwurf " +
+        "ist älter und weiß nicht, auf welchem Stand er beruht; ob jemand " +
+        "anders gespeichert hat, ist nicht erkennbar. „Meine übernehmen“ " +
+        "überschreibt den Stand auf dem Server mit deinem Entwurf. „Meine " +
+        "verwerfen“ lädt den Stand vom Server; deine Änderungen und der " +
+        "Entwurf gehen verloren."
+      : "Seit du es geöffnet hast, wurde es anderswo gespeichert (anderes " +
+        "Gerät, Tab oder Person). „Meine übernehmen“ überschreibt den " +
+        "neueren Stand mit deinen Änderungen. „Meine verwerfen“ lädt den " +
+        "neueren Stand; deine Änderungen und der Entwurf gehen verloren.";
     return choose<ConflictChoice>({
       title,
-      text:
-        "Auf einem anderen Gerät, in einem anderen Tab oder von jemand " +
-        "anderem gespeichert. „Meine übernehmen“ ersetzt diese Fassung " +
-        "durch deine, „Meine verwerfen“ zeigt sie und verwirft deine " +
-        "Änderungen samt Entwurf.",
+      text,
       actions: [
         { key: "mine", label: "Meine übernehmen", variant: "primary" },
         { key: "theirs", label: "Meine verwerfen", variant: "danger" },

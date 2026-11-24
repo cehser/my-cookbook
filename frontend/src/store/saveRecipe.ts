@@ -52,6 +52,17 @@ export interface SaveCondition {
   revision: string;
 }
 
+/**
+ * Speichern abgebrochen: Auch der letzte von drei PUTs traf auf
+ * die eigene, früher gesendete Revision (Antworten gingen wiederholt
+ * verloren). Kein Konflikt; die Basis ist danach der Stand des Servers.
+ */
+export class LostAnswerError extends Error {
+  constructor() {
+    super("Antwort des Servers wiederholt verloren");
+    this.name = "LostAnswerError";
+  }
+}
 /** Fehler ohne gültige Sitzung: Login folgt → 401, sonst offline. */
 export function sessionError(auth: AuthState): Error {
   return loginFollows(auth)
@@ -102,7 +113,10 @@ export async function saveChange(
       if (base === null) {
         const server = await recipeApi.get(uuid);
         if (!sameRecipeContent(detailToRecipe(server), recipe)) {
-          return { status: "failed", error: new ConflictError(null, server) };
+          return {
+            status: "failed",
+            error: new ConflictError(null, server, true),
+          };
         }
         base = server.revision;
       }
