@@ -340,8 +340,9 @@ async def update_recipe(
         },
         409: {
             "description": (
-                "Rezept hat schon ein Foto (auch durch eine gleichzeitige Anfrage); nichts "
-                "geladen, `imageurl` bleibt. `detail` als Klartext."
+                "Rezept hat schon ein Foto (auch durch eine gleichzeitige Anfrage) oder der "
+                "Link wurde während des Downloads geändert; nichts abgelegt, `imageurl` "
+                "bleibt bzw. wie geändert. `detail` als Klartext."
             )
         },
         502: {"description": "Bild nicht erreichbar; `detail` als Klartext, `imageurl` bleibt."},
@@ -359,7 +360,12 @@ async def adopt_recipe_image(
     except ImageDownloadError as e:
         await db.rollback()
         log.info("Bild-Link von Rezept %s nicht übernommen: %s", recipe_id, e)
-        status = {"unreachable": 502, "has_photo": 409}.get(e.kind, 422)
+        status = {
+            "unreachable": 502,
+            "has_photo": 409,
+            "link_changed": 409,
+            "gone": 404,
+        }.get(e.kind, 422)
         raise HTTPException(status_code=status, detail=str(e)) from e
 
     recipe.updated_by = user.oidc_sub

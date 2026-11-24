@@ -325,6 +325,72 @@ async def test_concurrent_adoption_yields_one_photo(
         assert first in (200, 409)
 
 
+@pytest.mark.parametrize("keep_link", [False, True])
+async def test_put_during_download_wins(
+    db_client: httpx.AsyncClient,
+    as_db_user,
+    uploads: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    keep_link: bool,
+) -> None:
+    # Ein PUT committet, während die Übernahme lädt: Dessen Inhalt bleibt, ein entfernter
+    # Link wird nicht doch übernommen (kein Lost Update)
+    await as_db_user("editor")
+    link = "https://example.org/a.jpg"
+    recipe_id = await _create(db_client, "Während des Downloads", link)
+    new_data = {"subtitle": "vom PUT", "imageurl": link if keep_link else None}
+    calls: list[str] = []
+
+    async def _fetch(url: str) -> bytes:
+        calls.append(url)
+        if len(calls) > 1:
+            # Download des PUT selbst (Link behalten): scheitert, der Link bleibt
+            raise image_download.ImageDownloadError("unreachable", "Bild nicht erreichbar")
+        r = await db_client.put(f"/api/v1/recipes/{recipe_id}", json={"data": new_data})
+        assert r.status_code == 200, r.text
+        return _png()
+
+    monkeypatch.setattr(image_download, "fetch_image_bytes", _fetch)
+
+    r = await db_client.post(f"/api/v1/recipes/{recipe_id}/image-from-url")
+
+    detail = (await db_client.get(f"/api/v1/recipes/{recipe_id}")).json()
+    assert detail["data"]["subtitle"] == "vom PUT"
+    assert detail["data"]["imageurl"] is None
+    if keep_link:
+        assert r.status_code == 200, r.text
+        assert len(await _photos(db_client, recipe_id)) == 1
+    else:
+        assert r.status_code == 409
+        assert r.json()["detail"] == "Bild-Link wurde inzwischen geändert."
+        assert await _photos(db_client, recipe_id) == []
+        assert _files(uploads) == []
+
+
+async def test_failed_commit_leaves_no_files(
+    db_client: httpx.AsyncClient, as_db_user, uploads: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Nach dem Ablegen des Fotos scheitert das Speichern noch (hier sync_tags)
+    from app.routes import recipes as recipes_route
+
+    await as_db_user("editor")
+    recipe_id = await _create(db_client, "Scheitert spät", None)
+    _serve(monkeypatch, _png())
+
+    async def _broken(*_args, **_kwargs) -> None:
+        raise RuntimeError("Tags kaputt")
+
+    monkeypatch.setattr(recipes_route, "sync_tags", _broken)
+    with pytest.raises(RuntimeError):
+        await db_client.put(
+            f"/api/v1/recipes/{recipe_id}",
+            json={"data": {"imageurl": "https://example.org/a.jpg"}, "tags": ["x"]},
+        )
+
+    assert _files(uploads) == []
+    assert await _photos(db_client, recipe_id) == []
+
+
 def _redirect_to(monkeypatch: pytest.MonkeyPatch, location: str) -> None:
     """Echter Download-Pfad ohne Netz: jeder Abruf antwortet 302 auf ``location``."""
 
