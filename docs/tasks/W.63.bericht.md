@@ -1,9 +1,9 @@
 # Bericht W.63: Zusatzzeilen im Editor erkennbar, Einzelzeiten in der Ansicht
 
-> Branch `W.63-zusatzzeilen-erkennbar` · Basis `d296338` (HEAD-Start `94f8375`, dazwischen nur `docs(roadmap)`) · Stand `b305fd9` (Bericht) · 2026-11-24 · Dauer: 13:50 – 14:13 (23 min, davon Warten an Checkpoints 0 min) · Status: fertig
+> Branch `W.63-zusatzzeilen-erkennbar` · Basis `d296338` (HEAD-Start `94f8375`, dazwischen nur `docs(roadmap)`) · Stand: dieser Bericht (Nacharbeit 1) · 2026-11-24 · Dauer: 13:50 – 14:13 und Nacharbeit 1 14:19 – 14:35 (39 min, davon Warten an Checkpoints 0 min) · Status: fertig
 
 ## Ergebnis
-Notiz und Verarbeitung haben im Editor eine sichtbare Beschriftung („NOTIZ“ mit `bi-chat-left-text`, „VERARBEITUNG“ mit `bi-scissors`) als echtes `<label>`, eine Linie links und bleiben auch ausgefüllt erkennbar. Notizen wachsen mit dem Text, ohne Scrollbalken. Rezeptansicht und PDF zeigen neben der Gesamtzeit die vorhandenen Einzelzeiten („🕐 1 Std. 40 Min. · Backen 45 Min.“). Die Platzhalter der Zeitfelder lauten jetzt „z. B. 15“ usw.
+Notiz und Verarbeitung haben im Editor eine sichtbare Beschriftung („NOTIZ“ mit `bi-chat-left-text`, „VERARBEITUNG“ mit `bi-scissors`) als echtes `<label>`, eine Linie links und bleiben auch ausgefüllt erkennbar. Notizen wachsen mit dem Text, ohne Scrollbalken. Rezeptansicht und PDF zeigen neben der Gesamtzeit die vorhandenen Einzelzeiten. In der Ansicht sind die Zeiten eine Gruppe mit einer Uhr, getrennt durch „·“ („🕐 1 Std. 40 Min. · Backen 45 Min.“). Die Platzhalter der Zeitfelder lauten jetzt „z. B. 15“ usw.
 
 ## Commits
 - `fa22247` chore(frontend): Shots mit 375-px-Gerät und Szenarien für W.63/W.64
@@ -12,13 +12,20 @@ Notiz und Verarbeitung haben im Editor eine sichtbare Beschriftung („NOTIZ“ 
 - `d12ad48` fix(frontend): Platzhalter der Zeitfelder als Beispiel kennzeichnen
 - `e0106c1` docs(frontend): Zusatzzeilen und Infozeile in Konzept und Rules nachziehen
 - `b305fd9` docs(frontend): Bericht und Screenshots W.63
+- `8d9b83e` docs(frontend): Bericht W.63 mit Commit-Stand ergänzen
+- `11ba0f1` fix(frontend): SHOTS_DEVICES aus den definierten Geräten ableiten (Nacharbeit 1.1)
+- `46b0182` feat(frontend): Zeiten der Infozeile als Gruppe mit Trennpunkt (Nacharbeit 1.4)
+- `dc28977` chore(frontend): Shot-Szenarien der Zusatzzeilen ohne Doppel (Nacharbeit 1.2, 1.3)
+- `64be944` docs(frontend): Nacharbeit 1 W.63 in Bericht, Rule und Screenshots (enthält nur Screenshots und Rule; der Bericht kam erst im nächsten Commit, weil eine Ersetzung im Skript scheiterte)
+- (folgt) docs(frontend): Bericht W.63 um Nacharbeit 1 ergänzen
 
 ## Verifikation
 - `npm run lint:check` → 0 Befunde
 - `npm run typecheck` → fehlerfrei
 - `npm test` → 87 Dateien, 1173 Tests grün (Seed 1795525596492), 22,7 s
 - `npm run build` → erfolgreich
-- Shots: `npm run shots -- editor` / `-- rezept` gibt es so nicht (der Harness kennt nur Szenarionamen oder `all`). Stattdessen alle 43 Szenarien aus `scenarios/editor.ts` und `scenarios/rezept.ts` einzeln: alle erfolgreich, 92 Bilder (Scratchpad, nicht committet). Stichprobe des Bestandsszenarios `edit-zeilen-zutaten`: passt.
+- Nach Nacharbeit 1 erneut vollständig: `lint:check` 0, `typecheck` 0, `npm test` 87 Dateien / 1173 Tests grün (Seed 1795526770993, 14,7 s), `build` 0 (65 s gesamt)
+- Shots: `npm run shots -- editor` / `-- rezept` gibt es so nicht (der Harness kennt nur Szenarionamen oder `all`). Stattdessen alle 43 Szenarien aus `scenarios/editor.ts` und `scenarios/rezept.ts` einzeln: alle erfolgreich, 92 Bilder (Scratchpad, nicht committet). Nach Nacharbeit 1 (Namen aus `--list`) erneut alle 43 erfolgreich, 90 Bilder in 256 s (die Desktop-Aufnahmen von `edit-zusatz-schritte` entfallen). Stichprobe des Bestandsszenarios `edit-zeilen-zutaten`: passt.
 - Sichtprüfung der Vorher/Nachher-Bilder (375 px und Desktop, hell und dunkel): kein horizontaler Rollbalken, Beschriftung und ✕ ohne Umbruch, Einrückung passt ab 768 px zu den Griffen, Notiztext im Dunkelmodus lesbar.
 - Prüfzeit: ~6 min; größter Posten: Shots (247 s)
 - Tests: +17 / −0 (`RowExtra.spec.ts` 10, `formatRecipeTime.spec.ts` 5, `MoreDetails.spec.ts` 1, `recipePdf.spec.ts` 1; ein Test in `RecipeDisplay.spec.ts` auf das neue Verhalten umgestellt). Suite vorher nicht gemessen, nachher 22,7 s; langsamste: `useToast.spec.ts › Hover hält den Countdown an …` 0,30 s, `useToast.spec.ts › zeigt die Meldung an …` 0,26 s, `EditLeave.spec.ts › zweite Navigation bei offenem Sheet …` 0,18 s
@@ -26,11 +33,11 @@ Notiz und Verarbeitung haben im Editor eine sichtbare Beschriftung („NOTIZ“ 
 
 ### Screenshots (Vorher/Nachher)
 Unter `docs/plans/W.63/vorher/` und `docs/plans/W.63/nachher/`, je `iphone-se-*` (375 px) und `desktop-*`, hell und dunkel:
-- `*-edit-zusatz-zutaten.png`: Verarbeitung und lange Zutat-Notiz. Vorher: `↳` + Feld, ausgefüllt ohne Kennzeichnung. Nachher: Beschriftung, Linie ab der Mengenspalte.
-- `*-edit-zusatz-schritte.png`: lange Schritt-Notiz. Vorher: einzeilig, abgeschnitten. Nachher: ganz lesbar, wächst mit.
+- `*-edit-zusatz-zutaten.png`: Verarbeitung und lange Zutat-Notiz, am Desktop zweispaltig auch die Schritt-Notiz. Vorher: `↳` + Feld, ausgefüllt ohne Kennzeichnung, Notizen abgeschnitten. Nachher: Beschriftung („VERARBEITUNG“, „NOTIZ“), Linie ab der Mengenspalte. Bei 375 px mit der ersten Zutatzeile samt Verarbeitung (seit Nacharbeit 1).
+- `iphone-se-*-edit-zusatz-schritte.png`: lange Schritt-Notiz. Vorher: einzeilig, abgeschnitten. Nachher: ganz lesbar, wächst mit. Nur 375 px; am Desktop zeigt `edit-zusatz-zutaten` die Schritte schon.
 - `*-edit-zeitfelder.png`: Backzeit 45 eingetragen, übrige Felder „z. B. …“
-- `*-rezept-gesamt-und-backzeit.png`: Vorher nur „1 Std. 40 Min.“, nachher „1 Std. 40 Min. · Backen 45 Min.“
-- `iphone-se-*-rezept-alle-zeiten.png`: alle vier Zeiten, Portionen, Schwierigkeit bei 375 px. Bricht sauber in drei Zeilen um, nichts abgeschnitten.
+- `*-rezept-gesamt-und-backzeit.png`: Vorher nur „1 Std. 40 Min.“, nachher „🕐 1 Std. 40 Min. · Backen 45 Min.“
+- `iphone-se-*-rezept-alle-zeiten.png`: alle vier Zeiten, Portionen und Schwierigkeit bei 375 px. Die Zeitgruppe läuft über zwei Zeilen, die zweite beginnt mit „·“. Portionen und Schwierigkeit stehen mit eigenem Symbol in der dritten Zeile. Nichts abgeschnitten.
 
 ## Struktur und Doku
 - Neues Modul `frontend/src/components/edit/RowExtra.vue` (≈150 Zeilen inkl. Styles) für alle drei Zusatzzeilen. Die `.row-extra*`-Styles wandern aus `editRows.css` in die Komponente, dort bleibt nur die Einrückung je Zeilentyp und Breite. `StepRow`/`IngredientRow` werden kürzer.
@@ -43,7 +50,23 @@ Unter `docs/plans/W.63/vorher/` und `docs/plans/W.63/nachher/`, je `iphone-se-*`
 - keine
 
 ## Nacharbeit
-- keine
+- **Runde 1.1** `SHOTS_DEVICES` kannte `iphone-se` nicht → `11ba0f1`
+  - Ursache: Die Liste der erlaubten Geräte war fest auf `iphone` und `desktop` gesetzt.
+  - Behoben: Die erlaubten Werte kommen jetzt aus `Object.keys(DEVICES)`, der Doc-Kommentar in `run.ts` ist nachgezogen.
+  - Belegt mit `SHOTS_DEVICES=iphone-se npm run shots -- edit-zusatz-zutaten`: Exit 0, nur die zwei `iphone-se`-Bilder entstehen.
+- **Runde 1.2** Bei 375 px lag die Verarbeitung unter dem Kopf → `dc28977`, Bilder in `64be944`
+  - `edit-zusatz-zutaten` scrollt jetzt auf die zweite Zutatzeile (mittig), damit die erste samt „VERARBEITUNG“ sichtbar bleibt.
+  - Vorher-Bilder neu aufgenommen mit einem Build aus dem alten `src`-Stand `94f8375`, Nachher-Bilder ebenfalls neu.
+- **Runde 1.3** Desktop-Duplikate → `dc28977`, `64be944`
+  - Desktop zeigt zweispaltig Zutaten und Schritte zugleich, daher waren beide Szenarien byte-gleich.
+  - `edit-zusatz-schritte` läuft nur noch bei `iphone-se`, die vier Desktop-Duplikate sind gelöscht.
+- **Runde 1.4** Infozeile entsprach nicht dem Mockup → `46b0182`, Rule und Shots in `64be944`
+  - Die Zeiten sind ein Eintrag mit einer Uhr, getrennt durch „ · “.
+  - Der Punkt ist `aria-hidden`, Screenreader hören stattdessen ein verborgenes Komma.
+  - Portionen und Schwierigkeit bleiben unverändert mit eigenem Symbol.
+  - `RecipeDisplay.spec.ts` prüft sichtbaren Text und Screenreader-Text getrennt.
+  - Rule `frontend.md` nachgezogen.
+- **Nebenbefund:** Der Ausgabeordner von `npm run shots` gilt relativ zum Repo, nicht zum Aufrufort. `../docs/…` aus `frontend/` landete deshalb neben dem Worktree; ich habe die Dateien verschoben und den Ordner entfernt. `screenshots.md` beschreibt das bereits so, keine Änderung.
 
 ## Abweichungen vom Auftrag
 - **Tests über `getByLabelText`:** `@testing-library` ist keine Abhängigkeit im Projekt. Ich habe keine neue hinzugefügt. Ein Helfer `byLabel` in `RowExtra.spec.ts` macht dasselbe: sichtbares, nicht `visually-hidden` `<label>` mit dem Text → `for` → Feld.
@@ -76,5 +99,5 @@ Unter `docs/plans/W.63/vorher/` und `docs/plans/W.63/nachher/`, je `iphone-se-*`
 - `W.64` fertig
 
 ## Vorschlag Roadmap-Zeilen
-`- [x] W.63 Editor: Notiz und Verarbeitung als beschriftete, eingerückte Zusatzzeile mit Linie (Option A), Notizfelder wachsen mit · 2026-11-24 · b305fd9`
-`- [x] W.64 Ansicht/PDF: Einzelzeiten neben der Gesamtzeit, Platzhalter der Zeitfelder „z. B. …“ · 2026-11-24 · b305fd9`
+`- [x] W.63 Editor: Notiz und Verarbeitung als beschriftete, eingerückte Zusatzzeile mit Linie (Option A), Notizfelder wachsen mit · 2026-11-24 · 64be944`
+`- [x] W.64 Ansicht/PDF: Einzelzeiten neben der Gesamtzeit, Platzhalter der Zeitfelder „z. B. …“ · 2026-11-24 · 64be944`
