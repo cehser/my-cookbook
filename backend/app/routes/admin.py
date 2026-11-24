@@ -231,6 +231,29 @@ async def update_user_role(
     if user is None:
         raise HTTPException(status_code=404, detail="Nutzer nicht gefunden")
 
+    if body.role != "admin":
+        # Sperre auf alle Admin-Zeilen bis zum Commit: Zwei Admins, die sich gleichzeitig
+        # gegenseitig herabstufen, laufen nacheinander; der zweite sieht (READ COMMITTED,
+        # Neuprüfung der gesperrten Zeilen) nur noch einen Admin. Spalten statt ORM-Objekten,
+        # damit die Identity Map (expire_on_commit=False) keinen veralteten Stand liefert.
+        admins = (
+            (
+                await db.execute(
+                    select(AppUser.oidc_sub)
+                    .where(AppUser.role == "admin")
+                    .order_by(AppUser.oidc_sub)
+                    .with_for_update()
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if user_id in admins and len(admins) <= 1:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Mindestens ein Nutzer muss die Rolle „Verwalten“ behalten.",
+            )
+
     user.role = body.role
     await db.commit()
     await db.refresh(user)
