@@ -6,7 +6,7 @@ Aufwand: XS ≲ 30 min · S ≲ 1 h · M ≈ 2–4 h · L ≈ 1 Tag+
 Erledigt (Archiv): Sprints 0–3, UX-1 bis UX-7, Sprint 9 (Design-System) → [ui-roadmap-2025-26.md](docs/plans/ui-roadmap-2025-26.md)
 
 ## W — Wartung 🔜
-Projektstandard, Altlasten, Qualitätssicherung und Zuverlässigkeit. Reihenfolge der offenen Punkte: W.62 in Arbeit (vor 12.3); W.56 + W.59, W.58; W.57 + W.60 in Arbeit (Sonnet); W.21 nach Release von PostgreSQL 19.1 (vor dem Umzug Gesamtexport ziehen).
+Projektstandard, Altlasten, Qualitätssicherung und Zuverlässigkeit. Reihenfolge der offenen Punkte: W.62, W.63 in Arbeit (W.62 vor 12.3); W.56 + W.59, W.58; W.57 + W.60 in Arbeit (Sonnet); W.21 nach Release von PostgreSQL 19.1 (vor dem Umzug Gesamtexport ziehen).
 Erledigt (Archiv): W.1, W.2, W.3, W.4, W.5, W.6, W.7, W.8, W.9, W.10, W.11, W.12, W.13, W.14, W.15, W.16, W.17, W.18, W.19, W.20, W.22, W.23, W.25, W.26, W.27, W.28, W.29, W.30, W.31, W.32, W.33, W.34, W.35, W.36, W.37, W.38, W.40, W.41, W.42, W.43, W.45, W.46, W.47, W.48, W.49, W.50, W.52, W.53 · verworfen: W.39, W.51 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
 - [ ] W.21 PostgreSQL 16 → 19: Dump/Restore als Skript mit Zielversion als Parameter (`scripts/pg-major-upgrade.sh`: Backup, Stopp, neues Volume an `/var/lib/postgresql` – ab 18 liegt PGDATA unter `/<major>/docker`, Restore, Gegenprüfung; altes Volume als Rückweg), CI, DB-Tests, Compose-Beispiel und Doku auf 19, Probelauf mit Kopie der Produktivdaten, Checkpoint vor dem Live-Schritt · M · Opus · nach Release von 19.1 (voraussichtlich 2027-02; PG 16 hat Support bis 2028-11) · Server ohne Git-Checkout (Skript per `scp`), vorher Backup laut README
@@ -16,6 +16,7 @@ Erledigt (Archiv): W.1, W.2, W.3, W.4, W.5, W.6, W.7, W.8, W.9, W.10, W.11, W.12
 - [ ] W.59 Foto-Upload nimmt die Rezeptsperre (Wettlauf Upload gegen Übernahme verlinkter Bilder) · XS–S · Opus · Bericht U.25
 - [~] W.60 Lock-Fakes zusammenführen: `session.spec.ts` auf `store/transferLock.fake.ts` umstellen (Fake braucht `signal`) · XS–S · Sonnet · Bericht W.54 · 2026-11-24 · [Auftrag](docs/tasks/W.60-testhelfer-zusammenfuehren.md)
 - [~] W.62 `recipeStore.ts` schneiden (~940 Zeilen): Übertragung samt `knownSub`/Wartelisten in eigenes Modul, Duplikate mit Uploads auflösen · S · Opus · Bericht W.54 · vor 12.5 · 2026-11-24 · [Auftrag](docs/tasks/W.62-recipestore-schneiden.md)
+- [~] W.63 Editor: Notiz und Verarbeitung als beschriftete, eingerückte Zusatzzeile mit Linie (Option A, PO 2026-11-24), Notizfelder wachsen mit · S · Opus · 2026-11-24 · [Auftrag](docs/tasks/W.63-zusatzzeilen-erkennbar.md)
 
 ## U — UX-2
 Bewertung und Verbesserung der Bedienung in Rezeptansicht, Bearbeitung, Profil und Verwaltung. Grundlage: [Audit](docs/plans/ux-audit.md) (61 Befunde, IDs in Klammern), Editor nach [Konzept](docs/plans/konzept-editor.md) (D1–D15 entschieden 2026-11-23). Reihenfolge: keine offenen Punkte. Touch-Ziele (X-03) je Ansicht im jeweiligen Punkt.
