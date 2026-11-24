@@ -339,7 +339,6 @@ async function jump(id: string) {
   flex-shrink: 0;
   background-color: var(--color-surface);
   color: var(--color-text);
-  border-color: var(--color-border);
 }
 
 #administration .admin-select-primary {

@@ -220,13 +220,9 @@ onMounted(() => {
   padding-left: 42px;
   padding-right: 42px;
   border-radius: var(--radius-md);
-  border: 2px solid var(--color-border);
+  /* Farbe aus der Bootstrap-Abbildung (--color-border-strong) */
+  border-width: 2px;
   transition: border-color var(--transition-fast);
-}
-
-.search-input:focus {
-  border-color: var(--color-primary);
-  box-shadow: none;
 }
 
 .btn-clear {
