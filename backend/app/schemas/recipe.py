@@ -121,6 +121,18 @@ class RecipeData(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
+    def drop_derived_fields(cls, data: Any) -> Any:
+        """Felder neben dem Rezept nie ins JSONB (``extra: "allow"`` nähme sie sonst an).
+
+        ``revision`` ist eine eigene Spalte (12.2); Clients, die alle übrigen Felder in
+        ``data`` packen, dürfen sie nicht mitspeichern.
+        """
+        if isinstance(data, dict) and "revision" in data:
+            data = {k: v for k, v in data.items() if k != "revision"}
+        return data
+
+    @model_validator(mode="before")
+    @classmethod
     def ensure_sections(cls, data: Any) -> Any:
         if not isinstance(data, dict):
             return data
@@ -239,6 +251,31 @@ class RecipeUpdate(BaseModel):
     recipe_name: str | None = Field(None, min_length=1, max_length=500)
     data: RecipeData | None = None
     tags: list[str] | None = None
+    base_revision: uuid.UUID | None = Field(
+        None,
+        description=(
+            "Revision, auf der die Änderung beruht. Weicht die gespeicherte ab: 409 mit "
+            "`detail.current`. Ohne: unbedingt wie bisher."
+        ),
+    )
+    revision: uuid.UUID | None = Field(
+        None,
+        description=(
+            "Neue Revision (vom Client vergeben, je Änderung neu), Pflicht mit "
+            "`base_revision`. Steht der Server schon darauf, ist es eine Wiederholung: 200 "
+            "ohne zweite Änderung. Ohne `base_revision` ignoriert."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _check_revisions(self) -> RecipeUpdate:
+        if self.base_revision is None:
+            return self
+        if self.revision is None:
+            raise ValueError("`base_revision` erfordert `revision`")
+        if self.revision == self.base_revision:
+            raise ValueError("`revision` muss sich von `base_revision` unterscheiden")
+        return self
 
 
 # --- Response schemas ---
@@ -256,6 +293,7 @@ class RecipeListItem(BaseModel):
     first_image_id: uuid.UUID | None = None
     updated_at: datetime
     created_by: uuid.UUID | None = None
+    revision: uuid.UUID
 
     model_config = {"from_attributes": True}
 
@@ -272,6 +310,7 @@ class RecipeResponse(BaseModel):
     updated_by: uuid.UUID | None = None
     created_at: datetime
     updated_at: datetime
+    revision: uuid.UUID
 
     model_config = {"from_attributes": True}
 

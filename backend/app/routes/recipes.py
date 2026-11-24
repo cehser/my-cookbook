@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import can_delete_recipe, require_editor, require_readonly
 from app.database import get_db
 from app.models.image import IMAGE_KIND_PHOTO, RecipeImage
-from app.models.recipe import Recipe
+from app.models.recipe import Recipe, pin_revision, unpin_revision
 from app.models.tag import RecipeTag, Tag
 from app.models.user import AppUser
 from app.schemas.recipe import (
@@ -90,6 +90,7 @@ def _recipe_to_list_item(
         first_image_id=first_image_id,
         updated_at=recipe.updated_at,
         created_by=recipe.created_by,
+        revision=recipe.revision,
     )
 
 
@@ -106,7 +107,32 @@ def _recipe_to_response(
         updated_by=recipe.updated_by,
         created_at=recipe.created_at,
         updated_at=recipe.updated_at,
+        revision=recipe.revision,
     )
+
+
+async def _recipe_response(recipe: Recipe, db: AsyncSession) -> RecipeResponse:
+    tags = await _get_tags_for_recipe(recipe.id, db)
+    first_image_id = await _get_first_image_id(recipe.id, db)
+    return _recipe_to_response(recipe, tags, first_image_id)
+
+
+async def _lock_recipe_or_404(recipe_id: uuid.UUID, db: AsyncSession) -> Recipe:
+    """Rezeptzeile bis zum Ende der Transaktion sperren und frisch aus der DB lesen.
+
+    ``populate_existing``: Die Identity Map (``expire_on_commit=False``) hielte sonst einen
+    älteren Stand, gegen den die Revision verglichen würde.
+    """
+    result = await db.execute(
+        select(Recipe)
+        .where(Recipe.id == recipe_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    recipe = result.scalar_one_or_none()
+    if recipe is None:
+        raise HTTPException(status_code=404, detail="Rezept nicht gefunden")
+    return recipe
 
 
 # ---------------------------------------------------------------------------
@@ -282,9 +308,17 @@ async def create_recipe(
             "description": (
                 "Validierungsfehler, oder `data` nähme einem Rezept mit Inhalt sowohl "
                 "Zutaten als auch Schritte (z. B. eine Listenzeile zurückgeschrieben). "
-                "Rezept, Tags und `updated_at` bleiben unverändert."
+                "Rezept, Tags und `updated_at` bleiben unverändert. Ebenso `base_revision` "
+                "ohne `revision` oder beide gleich."
             )
-        }
+        },
+        409: {
+            "description": (
+                "Nur mit `base_revision`: Das Rezept steht inzwischen auf einer anderen "
+                "Revision (weder `base_revision` noch `revision`). Nichts geändert. `detail`: "
+                '`{"code": "conflict", "current": <RecipeResponse>}` mit der aktuellen Fassung.'
+            )
+        },
     },
 )
 async def update_recipe(
@@ -293,33 +327,55 @@ async def update_recipe(
     user: AppUser = Depends(require_editor),
     db: AsyncSession = Depends(get_db),
 ):
-    recipe = await _get_recipe_or_404(recipe_id, db)
+    if body.base_revision is None:
+        # Unbedingt wie vor 12.2 (alte PWA-Stände); die neue Revision setzt `before_update`
+        recipe = await _get_recipe_or_404(recipe_id, db)
+    else:
+        # Bedingt (K-B): unter Sperre bis zum Commit, vor jeder Änderung und jedem Download
+        recipe = await _lock_recipe_or_404(recipe_id, db)
+        if recipe.revision == body.revision:
+            # Wiederholung (Antwort ging verloren): aktueller Stand, keine zweite Änderung
+            response = await _recipe_response(recipe, db)
+            await db.rollback()
+            return response
+        if recipe.revision != body.base_revision:
+            current = await _recipe_response(recipe, db)
+            await db.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "conflict", "current": current.model_dump(mode="json")},
+            )
 
     # Vor jeder Änderung am Objekt prüfen: PUT ersetzt `data`, ein Merge gibt es nicht
     new_data = normalize_recipe_data(body.data.model_dump()) if body.data is not None else None
     if new_data is not None and would_empty_recipe(recipe.data, new_data):
         raise HTTPException(status_code=422, detail=EMPTYING_UPDATE_DETAIL)
 
-    if body.recipe_name is not None:
-        recipe.recipe_name = body.recipe_name
-    if new_data is not None:
-        recipe.data = new_data
+    try:
+        if body.base_revision is not None and body.revision is not None:
+            # Auch ohne inhaltliche Änderung: Die Wiederholung erkennt der Server daran
+            pin_revision(recipe, body.revision)
 
-    recipe.updated_by = user.oidc_sub
-    recipe.updated_at = func.now()
+        if body.recipe_name is not None:
+            recipe.recipe_name = body.recipe_name
+        if new_data is not None:
+            recipe.data = new_data
 
-    # Verlinktes Bild übernehmen (mit Foto: Link leeren, kein Download)
-    await adopt_linked_image_on_save(recipe, db, user.oidc_sub)
+        recipe.updated_by = user.oidc_sub
+        recipe.updated_at = func.now()
 
-    if body.tags is not None:
-        await sync_tags(recipe_id, body.tags, db)
+        # Verlinktes Bild übernehmen (mit Foto: Link leeren, kein Download)
+        await adopt_linked_image_on_save(recipe, db, user.oidc_sub)
 
-    await db.commit()
+        if body.tags is not None:
+            await sync_tags(recipe_id, body.tags, db)
+
+        await db.commit()
+    finally:
+        unpin_revision(recipe)
     await db.refresh(recipe)
 
-    tags = await _get_tags_for_recipe(recipe_id, db)
-    first_image_id = await _get_first_image_id(recipe_id, db)
-    return _recipe_to_response(recipe, tags, first_image_id)
+    return await _recipe_response(recipe, db)
 
 
 # ---------------------------------------------------------------------------
