@@ -16,10 +16,11 @@
  * Settings (Rolle) und Favoriten gehören einem Nutzer: Sie tragen dessen
  * `sub` und gelten beim Lesen nur für denselben angemeldeten Nutzer, sonst
  * wie „kein Cache“; `logout()` verwirft sie (`clearUserData`). Rezeptliste
- * und Details sind für alle Rollen gleich und bleiben.
+ * und Details sind für alle Rollen gleich und bleiben. Details tragen seit
+ * 12.3 die Revision des Servers daneben (`RecipeDetailEntry`).
  */
 
-import { delMany, get, set, update } from "idb-keyval";
+import { del, delMany, get, keys, set, update } from "idb-keyval";
 import { sameUser } from "@/auth/userId";
 import { currentUserSub } from "@/auth/userManager";
 import { withoutListOnly } from "@/js/recipeMapping";
@@ -71,16 +72,94 @@ export async function hasCachedRecipes(): Promise<boolean> {
   return knownRecipes;
 }
 
+/**
+ * Detail-Eintrag (seit 12.3): Rezept und daneben die Revision des Servers,
+ * zu der dieser Inhalt gehört (Konzept 12, O16: nie am `Recipe`). Ohne
+ * Revision gilt der Eintrag als veraltet (der Prefetch holt ihn neu).
+ * Altformat vor 12.3: das nackte `Recipe` unter demselben Schlüssel, gelesen
+ * als Eintrag ohne Revision.
+ */
+export interface RecipeDetailEntry {
+  recipe: Recipe;
+  revision?: string;
+}
+
+function isDetailEntry(value: unknown): value is RecipeDetailEntry {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !("recipe_uuid" in value) &&
+    typeof (value as { recipe?: unknown }).recipe === "object" &&
+    (value as { recipe?: unknown }).recipe !== null
+  );
+}
+
+/** Rezept ohne ein angehängtes `revision` (Schutz für O16). */
+function withoutRevision(recipe: Recipe): Recipe {
+  if (!("revision" in recipe)) return recipe;
+  const { revision: _rev, ...rest } = recipe as Recipe & { revision?: unknown };
+  return rest;
+}
+
+/** Detail-Eintrag samt Revision; Altformat ohne Revision. */
+export async function readRecipeDetailEntry(
+  uuid: string,
+): Promise<RecipeDetailEntry | undefined> {
+  const value = await read<unknown>(recipeDetailKey(uuid));
+  if (!value || typeof value !== "object") return undefined;
+  const entry: RecipeDetailEntry = isDetailEntry(value)
+    ? value
+    : { recipe: value as Recipe };
+  normalizeRecipeTimes(entry.recipe);
+  return entry.revision === undefined
+    ? { recipe: entry.recipe }
+    : { recipe: entry.recipe, revision: entry.revision };
+}
+
 /** Vollständiges Rezept (Zutaten, Schritte) für die Offline-Anzeige. */
 export async function readRecipeDetail(
   uuid: string,
 ): Promise<Recipe | undefined> {
-  const recipe = await read<Recipe>(recipeDetailKey(uuid));
-  return recipe ? normalizeRecipeTimes(recipe) : recipe;
+  return (await readRecipeDetailEntry(uuid))?.recipe;
 }
 
-export function writeRecipeDetail(recipe: Recipe): Promise<void> {
-  return write(recipeDetailKey(recipe.recipe_uuid), withoutListOnly(recipe));
+/**
+ * Detail schreiben, nur aus einer Serverantwort: `revision` ist deren
+ * Revision, zu der genau dieser Inhalt gehört. Einträge ohne Revision gibt
+ * es nur im Altformat vor 12.3.
+ */
+export function writeRecipeDetail(
+  recipe: Recipe,
+  revision: string,
+): Promise<void> {
+  const entry: RecipeDetailEntry = {
+    recipe: withoutRevision(withoutListOnly(recipe)),
+    revision,
+  };
+  return write(recipeDetailKey(recipe.recipe_uuid), entry);
+}
+
+/**
+ * IDs aller Detail-Einträge (Aufräumen). Wirft bei Fehlern der IndexedDB,
+ * dann bleibt alles liegen.
+ */
+export async function listRecipeDetailIds(): Promise<string[]> {
+  const prefix = recipeDetailKey("");
+  return (await keys())
+    .filter((k): k is string => typeof k === "string" && k.startsWith(prefix))
+    .map((k) => k.slice(prefix.length));
+}
+
+/** Detail-Eintrag löschen (Fehler nur protokolliert). */
+export async function deleteRecipeDetail(uuid: string): Promise<void> {
+  try {
+    await del(recipeDetailKey(uuid));
+  } catch (e) {
+    console.warn(
+      `[OfflineCache] Löschen von "${recipeDetailKey(uuid)}" fehlgeschlagen`,
+      e,
+    );
+  }
 }
 
 // --- Je Nutzer: Settings (Rolle) und Favoriten ---

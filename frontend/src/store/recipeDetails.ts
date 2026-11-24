@@ -15,7 +15,11 @@ import {
   looksLikeListRow,
   withoutListOnly,
 } from "@/js/recipeMapping";
-import { readRecipeDetail, writeRecipeDetail } from "@/js/offlineCache";
+import {
+  readRecipeDetail,
+  readRecipeDetailEntry,
+  writeRecipeDetail,
+} from "@/js/offlineCache";
 import type { Recipe } from "@/types/recipe";
 
 /**
@@ -45,43 +49,49 @@ export async function loadCompleteRecipe(
   return recipe.listOnly ? null : recipe;
 }
 
-/** Detail von der API holen und in den Detail-Cache schreiben. */
+/** Detail von der API holen und samt Revision in den Detail-Cache schreiben. */
 export async function loadRecipeDetailFromApi(id: string): Promise<Recipe> {
-  const recipe = detailToRecipe(await recipeApi.get(id));
-  void writeRecipeDetail(recipe);
+  const detail = await recipeApi.get(id);
+  const recipe = detailToRecipe(detail);
+  void writeRecipeDetail(recipe, detail.revision);
   return recipe;
 }
 
 /**
- * Details der Liste für offline holen (best effort, 5 parallel); übersprungen,
- * wenn der Cache denselben Stand (`lastUpdated`) mit Zutatmengen hat.
+ * Details der Liste für offline holen (best effort, 5 parallel).
+ * `revisions`: Rezept-ID → Revision der Listenzeile aus der API (nie über
+ * das `Recipe`, O16). Übersprungen, wenn der Detail-Eintrag dieselbe
+ * Revision trägt; fehlt sie (Eintrag vor 12.3 oder lokal geschrieben) oder
+ * weicht sie ab, wird geholt.
  */
-export async function prefetchRecipeDetails(recipes: Recipe[]): Promise<void> {
+export async function prefetchRecipeDetails(
+  revisions: ReadonlyMap<string, string>,
+): Promise<void> {
+  const ids = [...revisions.keys()];
+  let current = 0;
   let fetched = 0;
   const batchSize = 5;
-  for (let i = 0; i < recipes.length; i += batchSize) {
-    const batch = recipes.slice(i, i + batchSize);
+  for (let i = 0; i < ids.length; i += batchSize) {
+    const batch = ids.slice(i, i + batchSize);
     await Promise.allSettled(
-      batch.map(async (r) => {
+      batch.map(async (uuid) => {
         try {
-          const cached = await readRecipeDetail(r.recipe_uuid);
-          const isComplete = cached?.ingredients?.some(
-            (i) => i.amounts?.length > 0,
-          );
-          if (cached && cached.lastUpdated === r.lastUpdated && isComplete) {
-            fetched++;
+          const cached = await readRecipeDetailEntry(uuid);
+          const revision = revisions.get(uuid);
+          if (revision && cached?.revision === revision) {
+            current++;
             return;
           }
-          const full = detailToRecipe(await recipeApi.get(r.recipe_uuid));
-          await writeRecipeDetail(full);
+          const detail = await recipeApi.get(uuid);
+          await writeRecipeDetail(detailToRecipe(detail), detail.revision);
           fetched++;
         } catch {
-          // Best-effort — skip on error
+          // Best effort: beim nächsten Listenabruf erneut
         }
       }),
     );
   }
   console.warn(
-    `Prefetched ${fetched}/${recipes.length} recipe details for offline use`,
+    `Prefetch: ${fetched} recipe details fetched, ${current} current, ${ids.length} total`,
   );
 }

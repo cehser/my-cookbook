@@ -24,6 +24,7 @@ vi.mock("idb-keyval", () => ({
 vi.mock("@/js/offlineCache", () => ({
   readFavorites: vi.fn(),
   readRecipeDetail: vi.fn(),
+  readRecipeDetailEntry: vi.fn(),
   readRecipes: vi.fn(),
   readSettings: vi.fn(),
   writeFavorites: vi.fn(),

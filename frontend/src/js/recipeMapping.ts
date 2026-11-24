@@ -39,12 +39,16 @@ export function listItemToRecipe(item: RecipeListItem): Recipe {
   };
 }
 
-/** Detailantwort der API als vollständiges Rezept. */
+/**
+ * Detailantwort der API als vollständiges Rezept. Die Revision bleibt
+ * draußen (O16), auch ein `revision` in `data` aus Altbestand.
+ */
 export function detailToRecipe(detail: RecipeDetail): Recipe {
   const {
     first_image_id: _fii,
     created_by: _cb,
     listOnly: _lo,
+    revision: _rev,
     ...data
   } = (detail.data ?? {}) as Record<string, unknown>;
   return normalizeRecipeTimes({
@@ -80,8 +84,9 @@ export function withoutListOnly(recipe: Recipe): Recipe {
 
 /**
  * Rezept als Nutzlast für `POST`/`PUT`: ID, Zeitstempel, Titelbild,
- * Ersteller und das Kennzeichen `listOnly` sind keine Rezeptdaten (die ID
- * schickt `recipeApi.create` getrennt mit).
+ * Ersteller, Revision und das Kennzeichen `listOnly` sind keine Rezeptdaten
+ * (die ID schickt `recipeApi.create` getrennt mit). `revision` gehört nie
+ * ans `Recipe` (O16) und wird hier nur zum Schutz zusätzlich verworfen.
  */
 export function recipeToPayload(recipe: Recipe): RecipeCreatePayload {
   const {
@@ -91,12 +96,13 @@ export function recipeToPayload(recipe: Recipe): RecipeCreatePayload {
     first_image_id: _fii,
     created_by: _cb,
     listOnly: _lo,
+    revision: _rev,
     ingredients,
     steps,
     sections,
     tags,
     ...rest
-  } = recipe;
+  } = recipe as Recipe & { revision?: unknown };
   return {
     recipe_name,
     data: { ingredients, steps, sections, ...rest },

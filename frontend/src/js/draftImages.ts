@@ -287,6 +287,23 @@ export async function listStoredImages(
   return result;
 }
 
+/**
+ * Rezept-IDs aller Entwurfsfotos und Upload-Vormerkungen, gleich welches
+ * Nutzers (nur aus den Schlüsseln, ohne die Einträge zu lesen). Wirft bei
+ * Fehlern der IndexedDB.
+ */
+export async function storedImageRecipeIds(): Promise<Set<string>> {
+  const ids = new Set<string>();
+  for (const key of await keys()) {
+    if (typeof key !== "string") continue;
+    if (!key.startsWith(DRAFT_PREFIX) && !key.startsWith(UPLOAD_PREFIX)) {
+      continue;
+    }
+    ids.add(key.slice(key.lastIndexOf(":") + 1));
+  }
+  return ids;
+}
+
 /** Von `listStoredImages` gefundenen Eintrag löschen (Fehler nur protokolliert). */
 export function deleteStoredImages(info: StoredImagesInfo): Promise<void> {
   return remove(info.key);

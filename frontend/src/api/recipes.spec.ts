@@ -18,6 +18,7 @@ function item(id: string): RecipeListItem {
     first_image_id: null,
     updated_at: "2026-01-01T00:00:00Z",
     created_by: null,
+    revision: `rev-${id}`,
   };
 }
 

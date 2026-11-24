@@ -247,7 +247,7 @@ export const useRecipeStore = defineStore("recipe", {
     transferHost(): TransferHost {
       return {
         flushDueDeletes: () => this.flushDueDeletes(),
-        onCreated: (detail) => this.insertCreated(detailToRecipe(detail)),
+        onCreated: (detail) => this.insertCreated(detail),
         onTransferReport: (report) => {
           this.transferReport = report;
         },
@@ -596,7 +596,7 @@ export const useRecipeStore = defineStore("recipe", {
             console.warn("Recipe rejected by API, not saved", outcome.error);
             return { status: "failed", error: outcome.error };
           }
-          this.insertCreated(detailToRecipe(outcome.detail));
+          this.insertCreated(outcome.detail);
           return outcome;
         } catch (e) {
           // 401 nach gescheiterter Erneuerung: neu anmelden statt vormerken
@@ -627,14 +627,15 @@ export const useRecipeStore = defineStore("recipe", {
     },
 
     /** Vom Backend angelegtes Rezept in Liste und Cache übernehmen. */
-    insertCreated(recipe: Recipe) {
+    insertCreated(detail: RecipeDetail) {
+      const recipe = detailToRecipe(detail);
       this.pendingIds = this.pendingIds.filter(
         (id) => id !== recipe.recipe_uuid,
       );
       this.rejectedIds = this.rejectedIds.filter(
         (id) => id !== recipe.recipe_uuid,
       );
-      void writeRecipeDetail(recipe);
+      void writeRecipeDetail(recipe, detail.revision);
       noteCreated(recipe);
       const index = this.recipes.findIndex(
         (r) => r.recipe_uuid === recipe.recipe_uuid,
@@ -664,7 +665,13 @@ export const useRecipeStore = defineStore("recipe", {
         this.pendingIds.includes(copy.recipe_uuid),
       );
       if (result.status === "failed") return result;
-      if (result.status === "saved") void writeRecipeDetail(copy);
+      // Detail-Cache aus der Antwort: Inhalt und Revision gehören zusammen
+      if (result.status === "saved") {
+        void writeRecipeDetail(
+          detailToRecipe(result.detail),
+          result.detail.revision,
+        );
+      }
       this.applySaved(copy.recipe_uuid, () => copy, result);
       return result;
     },
@@ -686,8 +693,11 @@ export const useRecipeStore = defineStore("recipe", {
         this.pendingIds.includes(uuid),
       );
       if (result.status === "failed") return result;
-      if (result.status === "saved" && result.detail) {
-        void writeRecipeDetail(detailToRecipe(result.detail));
+      if (result.status === "saved") {
+        void writeRecipeDetail(
+          detailToRecipe(result.detail),
+          result.detail.revision,
+        );
       }
       this.applySaved(uuid, (r) => ({ ...r, tags: [...tags] }), result);
       return result;
@@ -710,8 +720,9 @@ export const useRecipeStore = defineStore("recipe", {
       let recipe: Recipe | null;
       let conflict: ApiError | null = null;
       try {
-        recipe = detailToRecipe(await recipeApi.adoptImage(uuid));
-        void writeRecipeDetail(recipe);
+        const detail = await recipeApi.adoptImage(uuid);
+        recipe = detailToRecipe(detail);
+        void writeRecipeDetail(recipe, detail.revision);
       } catch (e) {
         if (!(e instanceof ApiError && e.status === 409)) throw e;
         conflict = e;
@@ -799,15 +810,17 @@ export const useRecipeStore = defineStore("recipe", {
       // zuletzt gelesen, danach läuft alles ohne `await` bis zur Zuweisung
       const held = await heldDeletions();
       // Gelöschte Vorgemerkte, deren `DELETE` aussteht, nicht wieder zeigen
-      const fromApi = items
-        .map(listItemToRecipe)
-        .filter((r) => !deleted.has(r.recipe_uuid));
+      const listed = items.filter((item) => !deleted.has(item.id));
+      const fromApi = listed.map(listItemToRecipe);
       const merged = mergeFetched(seq, fromApi);
       if (!merged) return;
       // Vorgemerkte (noch nicht übertragene) Rezepte bleiben sichtbar.
       this.recipes = withoutHeld(this.withPendingIds(merged, pending), held);
       void writeRecipes(deepCopyJSON(this.recipes));
-      this.prefetchRecipeDetails(fromApi);
+      // Revision direkt aus der API-Liste, nie über das `Recipe` (O16)
+      void this.prefetchRecipeDetails(
+        new Map(listed.map((item) => [item.id, item.revision])),
+      );
     },
 
     // --- Detail (Ablauf in `store/recipeDetails.ts`) ---
@@ -821,8 +834,11 @@ export const useRecipeStore = defineStore("recipe", {
       return loadRecipeDetailFromApi(id);
     },
 
-    prefetchRecipeDetails(recipes: Recipe[]): Promise<void> {
-      return prefetchRecipeDetails(recipes);
+    /** Details für offline holen; `revisions`: ID → Revision der Listenzeile. */
+    prefetchRecipeDetails(
+      revisions: ReadonlyMap<string, string>,
+    ): Promise<void> {
+      return prefetchRecipeDetails(revisions);
     },
   },
 });

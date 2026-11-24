@@ -17,6 +17,7 @@ vi.mock("@/js/offlineCache", () => {
   return {
     readFavorites: vi.fn(),
     readRecipeDetail: vi.fn(),
+    readRecipeDetailEntry: vi.fn(),
     readRecipes: vi.fn(),
     readSettings: vi.fn(),
     writeFavorites: vi.fn(),
@@ -84,6 +85,7 @@ import {
 import {
   readFavorites,
   readRecipeDetail,
+  readRecipeDetailEntry,
   readRecipes,
   readPendingCreates,
   readSettings,
@@ -220,6 +222,7 @@ const detail = (
     tags: [],
     first_image_id: null,
     updated_at: "2026-11-16T12:00:00Z",
+    revision: `rev-${id}`,
   }) as unknown as RecipeDetail;
 /**
  * Server-Detail, wie das Backend es nach `normalize_recipe_data` liefert:
@@ -260,12 +263,13 @@ const normalizedDetail = (
       ? "2026-11-24T01:00:00.000000Z"
       : "2026-11-24T00:00:00.123456Z",
   }) as unknown as RecipeDetail;
-const listItem = (id: string): RecipeListItem =>
+const listItem = (id: string, revision = `rev-${id}`): RecipeListItem =>
   ({
     id,
     recipe_name: id,
     tags: [],
     updated_at: "2026-11-16T12:00:00Z",
+    revision,
   }) as unknown as RecipeListItem;
 const newRecipe = () =>
   ({
@@ -1409,8 +1413,10 @@ describe("recipeStore.setRecipe: ehrliches Ergebnis", () => {
 
     expect((await saving).status).toBe("saved");
     expect(store.recipes[0].recipe_name).toBe("Neu");
+    // Inhalt und Revision aus der Antwort (12.3)
     expect(writeRecipeDetail).toHaveBeenCalledWith(
       expect.objectContaining({ recipe_name: "Neu" }),
+      "rev-r1",
     );
     expect(writeRecipes).toHaveBeenCalled();
   });
@@ -1510,6 +1516,7 @@ describe("recipeStore.setRecipe: ehrliches Ergebnis", () => {
     // Detail-Cache aus der Serverantwort, nicht aus der Listenzeile
     expect(writeRecipeDetail).toHaveBeenCalledWith(
       expect.objectContaining({ recipe_uuid: "r1", recipe_name: "Neu" }),
+      "rev-r1",
     );
   });
 
@@ -1850,6 +1857,139 @@ describe("W.38: Listenzeile nie als data speichern", () => {
   });
 });
 
+describe("12.3: Prefetch der Details nach Revision", () => {
+  // Detail-Cache als Map: Rezept und Revision nebeneinander
+  let cache: Map<string, { recipe: Recipe; revision?: string }>;
+  const withoutAmounts = (id: string) =>
+    ({
+      ...newRecipe(),
+      recipe_uuid: id,
+      ingredients: [{ name: "Salz", amounts: [], section: "" }],
+    }) as unknown as Recipe;
+
+  beforeEach(() => {
+    cache = new Map();
+    session("valid");
+    vi.mocked(writeRecipes).mockResolvedValue(undefined);
+    vi.mocked(writeRecipeDetail).mockImplementation(
+      async (recipe, revision) => {
+        cache.set(recipe.recipe_uuid, { recipe, revision });
+      },
+    );
+    vi.mocked(readRecipeDetailEntry).mockImplementation(async (uuid) =>
+      cache.get(uuid),
+    );
+    vi.mocked(recipeApi.get).mockImplementation(async (id) => detail(id));
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+
+  it("Eintrag ohne Revision (Altformat) wird neu geholt und trägt danach die Revision", async () => {
+    cache.set("r1", { recipe: withoutAmounts("r1") });
+    const store = useRecipeStore();
+
+    await store.prefetchRecipeDetails(new Map([["r1", "rev-r1"]]));
+
+    expect(recipeApi.get).toHaveBeenCalledWith("r1");
+    expect(cache.get("r1")?.revision).toBe("rev-r1");
+  });
+
+  it("gleiche Revision: nicht geholt, auch ein Rezept ohne Mengen", async () => {
+    cache.set("r1", { recipe: withoutAmounts("r1"), revision: "rev-r1" });
+    const store = useRecipeStore();
+
+    await store.prefetchRecipeDetails(new Map([["r1", "rev-r1"]]));
+    await store.prefetchRecipeDetails(new Map([["r1", "rev-r1"]]));
+
+    expect(recipeApi.get).not.toHaveBeenCalled();
+  });
+
+  it("abweichende Revision bzw. kein Eintrag: geholt", async () => {
+    cache.set("r1", { recipe: withoutAmounts("r1"), revision: "rev-alt" });
+    const store = useRecipeStore();
+
+    await store.prefetchRecipeDetails(
+      new Map([
+        ["r1", "rev-r1"],
+        ["r2", "rev-r2"],
+      ]),
+    );
+
+    expect(
+      vi
+        .mocked(recipeApi.get)
+        .mock.calls.map(([id]) => id)
+        .sort(),
+    ).toEqual(["r1", "r2"]);
+    expect(cache.get("r1")?.revision).toBe("rev-r1");
+    expect(cache.get("r2")?.revision).toBe("rev-r2");
+  });
+
+  it("Revision der Listenzeile kommt aus der API-Liste", async () => {
+    cache.set("r1", { recipe: withoutAmounts("r1"), revision: "rev-r1" });
+    vi.mocked(recipeApi.listAll).mockResolvedValue([
+      listItem("r1"),
+      listItem("r2", "rev-r2"),
+    ]);
+    const store = useRecipeStore();
+
+    await store.loadRecipesFromApi();
+
+    await vi.waitFor(() => expect(cache.get("r2")?.revision).toBe("rev-r2"));
+    expect(recipeApi.get).toHaveBeenCalledTimes(1);
+    expect(recipeApi.get).toHaveBeenCalledWith("r2");
+    // Nie am Rezept der Liste (O16)
+    for (const r of store.recipes) expect(r).not.toHaveProperty("revision");
+  });
+
+  it("nach erfolgreichem PUT trägt der Eintrag die Revision der Antwort, der nächste Prefetch holt nicht", async () => {
+    const full = { ...withoutAmounts("r1"), recipe_name: "Neu" };
+    vi.mocked(recipeApi.update).mockResolvedValue({
+      ...detail("r1", "Neu"),
+      revision: "rev-nach-put",
+    });
+    const store = useRecipeStore();
+    store.recipes = [withoutAmounts("r1")];
+
+    expect((await store.setRecipe(full)).status).toBe("saved");
+    expect(cache.get("r1")?.revision).toBe("rev-nach-put");
+
+    await store.prefetchRecipeDetails(new Map([["r1", "rev-nach-put"]]));
+    expect(recipeApi.get).not.toHaveBeenCalled();
+  });
+
+  it("lokal gespeichert (vorgemerkt, ohne Antwort): kein Detail-Eintrag, also keine Revision zu neuem Inhalt", async () => {
+    idb.pending = [{ recipe: withoutAmounts("lokal-1"), sub: "user-a" }];
+    const store = useRecipeStore();
+    store.recipes = [withoutAmounts("lokal-1")];
+    store.pendingIds = ["lokal-1"];
+
+    const result = await store.setRecipe({
+      ...withoutAmounts("lokal-1"),
+      recipe_name: "Neu",
+    });
+
+    expect(result).toEqual({ status: "local" });
+    expect(writeRecipeDetail).not.toHaveBeenCalled();
+    expect(cache.has("lokal-1")).toBe(false);
+  });
+
+  it("angelegtes Rezept: Detail mit Revision aus der POST-Antwort", async () => {
+    vi.mocked(recipeApi.create).mockResolvedValue({
+      ...detail("neu", "Apfelkuchen"),
+      revision: "rev-post",
+    });
+    const store = useRecipeStore();
+
+    const result = await store.appendRecipe({
+      ...withoutAmounts("neu"),
+      steps: [{ step: "Backen", section: "" }],
+    });
+
+    expect(result.status).toBe("created");
+    expect(cache.get("neu")?.revision).toBe("rev-post");
+  });
+});
+
 describe("W.38: Löschen während der Übertragung", () => {
   const entries = () => (idb.pending ?? []) as PendingCreate[];
   const other = () => ({ ...newRecipe(), recipe_uuid: "lokal-0" });
@@ -2155,6 +2295,7 @@ describe("recipeStore.adoptLinkedImage (U.22)", () => {
     });
     expect(writeRecipeDetail).toHaveBeenCalledWith(
       expect.objectContaining({ recipe_uuid: "r1", first_image_id: "img-neu" }),
+      "rev-r1",
     );
     expect(store.recipes[0]).toMatchObject({
       listOnly: true,
@@ -2194,6 +2335,7 @@ describe("recipeStore.adoptLinkedImage (U.22)", () => {
     expect(recipe?.first_image_id).toBe("img-alt");
     expect(writeRecipeDetail).toHaveBeenCalledWith(
       expect.objectContaining({ recipe_uuid: "r1", first_image_id: "img-alt" }),
+      "rev-r1",
     );
     expect(store.recipes[0]).toMatchObject({
       listOnly: true,

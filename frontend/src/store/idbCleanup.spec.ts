@@ -17,6 +17,17 @@ vi.mock("idb-keyval", () => ({
 }));
 vi.mock("@/js/offlineCache", () => ({
   readPendingCreates: vi.fn(async () => []),
+  // Wie das Original über die (gemockte) idb-keyval
+  listRecipeDetailIds: vi.fn(async () => {
+    const { keys } = await import("idb-keyval");
+    return (await keys())
+      .filter((k) => typeof k === "string" && k.startsWith("recipe:"))
+      .map((k) => (k as string).slice("recipe:".length));
+  }),
+  deleteRecipeDetail: vi.fn(async (uuid: string) => {
+    const { del } = await import("idb-keyval");
+    await del(`recipe:${uuid}`);
+  }),
 }));
 vi.mock("@/store/pendingDeletes", () => ({
   heldDeletions: vi.fn(async () => new Set<string>()),
@@ -177,7 +188,12 @@ describe("cleanupIdb: Upload-Vormerkung", () => {
       { now: NOW },
     );
 
-    expect(report).toEqual({ draftImages: 1, uploads: 1, favorites: 0 });
+    expect(report).toEqual({
+      draftImages: 1,
+      uploads: 1,
+      favorites: 0,
+      details: 0,
+    });
     expect(stored()).toEqual([]);
   });
 
@@ -198,7 +214,12 @@ describe("cleanupIdb: Upload-Vormerkung", () => {
 
     const report = await cleanupIdb(ctx(), { now: NOW });
 
-    expect(report).toEqual({ draftImages: 0, uploads: 0, favorites: 0 });
+    expect(report).toEqual({
+      draftImages: 0,
+      uploads: 0,
+      favorites: 0,
+      details: 0,
+    });
     expect(stored()).toEqual([
       "draftImages:user-b:orphan",
       "imageUploads:user-b:gone",
@@ -259,6 +280,85 @@ describe("cleanupIdb: Favoriten-Vormerkung (W.54)", () => {
   });
 });
 
+describe("cleanupIdb: Detail-Cache (12.3)", () => {
+  const putDetail = (uuid: string) =>
+    idb.set(`recipe:${uuid}`, {
+      recipe: { recipe_uuid: uuid },
+      revision: `rev-${uuid}`,
+    });
+  const details = () =>
+    stored()
+      .filter((k) => k.startsWith("recipe:"))
+      .map((k) => k.slice("recipe:".length));
+
+  it("verwaistes Detail entfällt; Liste, Vormerkungen, Entwürfe und Fotos halten es", async () => {
+    for (const uuid of [
+      "listed",
+      "pending",
+      "pending-other-user",
+      "held",
+      "deleted",
+      "draft-other-user",
+      "draft-images",
+      "upload-other-user",
+      "gone",
+      "on-server",
+      "outage",
+    ]) {
+      putDetail(uuid);
+    }
+    vi.mocked(readPendingCreates).mockResolvedValue([
+      pending("pending"),
+      pending("pending-other-user", { sub: "user-b" }),
+      pending("deleted", { deleted: true }),
+    ] as PendingCreate[]);
+    vi.mocked(heldDeletions).mockResolvedValue(new Set(["held"]));
+    localStorage.setItem("draft:user-b:draft-other-user", "{}");
+    putDraftImages("user-a", "draft-images", NOW - 60_000);
+    putUpload("user-b", "upload-other-user");
+    vi.mocked(serverCreator).mockImplementation(async (uuid) => {
+      if (uuid === "outage") throw new Error("offline");
+      return uuid === "gone" ? "missing" : "own";
+    });
+
+    const report = await cleanupIdb(ctx(["listed"]), { now: NOW });
+
+    expect(report.details).toBe(2);
+    expect(details()).toEqual([
+      "draft-images",
+      "draft-other-user",
+      "held",
+      "listed",
+      "on-server",
+      "outage",
+      "pending",
+      "pending-other-user",
+      "upload-other-user",
+    ]);
+  });
+
+  it("nur nach einer Liste aus der API (Liste aus dem Cache räumt nie auf)", async () => {
+    putDetail("gone");
+    vi.mocked(serverCreator).mockResolvedValue("missing");
+
+    const report = await cleanupIdb(ctx([], false), { now: NOW });
+
+    expect(report.details).toBe(0);
+    expect(details()).toEqual(["gone"]);
+    expect(serverCreator).not.toHaveBeenCalled();
+  });
+
+  it("Vormerkung nicht lesbar: alle Details bleiben", async () => {
+    putDetail("maybe-pending");
+    vi.mocked(readPendingCreates).mockRejectedValue(new Error("IDB"));
+    vi.mocked(serverCreator).mockResolvedValue("missing");
+
+    await cleanupIdb(ctx(), { now: NOW });
+
+    expect(details()).toEqual(["maybe-pending"]);
+  });
+});
+
 describe("cleanupIdb: Altbestand und Fehler", () => {
   it("recipe_pictures wird gelöscht", async () => {
     idb.set("recipe_pictures", { r1: [] });
@@ -274,6 +374,7 @@ describe("cleanupIdb: Altbestand und Fehler", () => {
       draftImages: 0,
       uploads: 0,
       favorites: 0,
+      details: 0,
     });
     expect(idb.has("draftImages:user-a:orphan")).toBe(true);
   });
