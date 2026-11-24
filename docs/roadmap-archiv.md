@@ -63,6 +63,10 @@ Erledigte und verworfene Punkte aus [ROADMAP.md](../ROADMAP.md), wörtlich über
 - [x] W.64 Infozeile und PDF: Gesamtzeit plus Einzelzeiten als Gruppe mit „ · “, Platzhalter der Zeitfelder „z. B. …“ · 2026-11-24 · 8f4f3d1 · [Bericht](docs/tasks/W.63.bericht.md)
 - [x] W.65 KI-Import einer URL bringt das Foto mit: eigener Seitenabruf (SSRF-geschützt, parallel, 3 MB/10 s), Rangfolge JSON-LD (inkl. `@id`) → `og:image` → KI-Link nur wenn im HTML, Auswertung im Thread, Herkunftshinweis an der Vorschau; echter Lauf Chefkoch `jsonld` · 2026-11-24 · 5a670eb · [Bericht](docs/tasks/W.65.bericht.md)
 - [x] W.66 KI-Import bei geschlossenem Dialog: Ergebnis sofort als neuer Entwurf (gemeinsamer Schreibweg `storeDraft`), Toast „Rezept erkannt“ mit „Öffnen“ bzw. Fehler 15 s mit „Erneut versuchen“, Herkunftshinweis im selben Tab; „1 Entwurf“ · 2026-11-24 · de2361d · [Bericht](docs/tasks/W.66.bericht.md)
+- [x] W.67 Trennpunkt „ · “ hängt am vorherigen Eintrag (Infozeile `nowrap` je Zeit, PDF geschützte Leerzeichen auch in Tag- und Fußzeile) · 2026-11-24 · a4fb3a0 · [Bericht](docs/tasks/W.67.bericht.md)
+- [x] W.68 Toasts über Bottom Nav und FAB (Klassen `toasts-clear-nav`/`-fab` an `body`, auch Desktop) · 2026-11-24 · a4fb3a0 · [Bericht](docs/tasks/W.67.bericht.md)
+- [x] W.69 KI-Bildhinweis auch bei Text- und HTML-Import, Link nur wenn wörtlich in der Eingabe und absolut http(s) · 2026-11-24 · a4fb3a0 · [Bericht](docs/tasks/W.67.bericht.md)
+- [x] W.70 Service Worker: kein SPA-Rückfall für Navigationen unter `/api/` (`navigateFallbackDenylist`), Bild-URL im neuen Tab zeigt das Bild · 2026-11-24 · a4fb3a0 · [Bericht](docs/tasks/W.67.bericht.md)
 - ~~W.51 `name: my-cookbook` in `docker-compose.yml.example`~~ verworfen 2026-11-24: nicht benötigt (PO)
 - [x] W.34 Karten kennzeichnen „Nur auf diesem Gerät“ / „Vom Server abgelehnt“ (`store.localStatus`), auch kompakt · 2026-11-18 · `957605a`
 - [x] W.36 Frontend-Kleinkram: `no-footer`, `views/Settings.vue` entfernt, `manifest.webmanifest` als `application/manifest+json` · 2026-11-18 · `9b5720c`
