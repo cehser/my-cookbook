@@ -14,6 +14,7 @@ const { store } = vi.hoisted(() => ({
   store: {
     settings: { role: "editor" },
     recipes: [],
+    listRevisions: {} as Record<string, string>,
     setRecipe: vi.fn(),
     localStatus: () => null,
   },
@@ -34,6 +35,7 @@ vi.mock("@/composables/useRecipeHelper", () => ({
       lastUpdated: "",
     }),
     isLoaded: ref(true),
+    loadedRevision: ref("rev-1"),
     loadFailed: ref(false),
     do_recalc: ref(false),
     selected: ref(0),
@@ -64,6 +66,8 @@ vi.mock("sortablejs", () => ({
   default: { create: () => ({ destroy() {} }) },
 }));
 
+import { ConflictError } from "@/api/client";
+import type { RecipeDetail } from "@/api/recipes";
 import AppConfirmHost from "@/components/common/AppConfirmHost.vue";
 import EditView from "./Edit.vue";
 
@@ -163,6 +167,37 @@ describe("Edit: Verlassen mit echtem Router", () => {
     expect(store.setRecipe).toHaveBeenCalledOnce();
     expect(router.currentRoute.value.path).toBe("/");
     expect(dialogs()).toBe(0);
+  });
+
+  it("Speichern mit 409 (12.4): bleibt im Editor, das Konflikt-Sheet übernimmt", async () => {
+    const current = {
+      id: "r1",
+      recipe_name: "Apfelkuchen",
+      data: {},
+      tags: [],
+      revision: "rev-fremd",
+    } as unknown as RecipeDetail;
+    store.setRecipe.mockResolvedValue({
+      status: "failed",
+      error: new ConflictError(null, current),
+    });
+    const { router } = await setup();
+    await editTitle();
+
+    const nav = router.push("/");
+    await flushPromises();
+    clickAction("Speichern");
+    await nav;
+    await flushPromises();
+
+    expect(router.currentRoute.value.path).toBe("/edit/r1");
+    // Genau eine Rückfrage offen: das Konflikt-Sheet, nicht abgebrochen
+    expect(dialogs()).toBe(1);
+    expect(body().text()).toContain("„Birnenkuchen“ wurde inzwischen geändert");
+    clickAction("Abbrechen");
+    await flushPromises();
+    expect(dialogs()).toBe(0);
+    expect(router.currentRoute.value.path).toBe("/edit/r1");
   });
 
   it("Weiter bearbeiten: bleibt im Editor", async () => {

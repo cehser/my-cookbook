@@ -15,6 +15,7 @@ const { store, toast, choose, confirm, router, current, leave } = vi.hoisted(
     store: {
       settings: { role: "editor" } as Settings,
       recipes: [] as Recipe[],
+      listRevisions: {} as Record<string, string>,
       setRecipe: vi.fn(),
       localStatus: (() => null) as (id: string) => "pending" | null,
     },
@@ -42,6 +43,7 @@ vi.mock("@/composables/useRecipeHelper", () => ({
     return {
       current_recipe,
       isLoaded: ref(true),
+      loadedRevision: ref("rev-1"),
       loadFailed: ref(current.loadFailed),
       do_recalc: ref(false),
       selected: ref(0),
@@ -82,7 +84,13 @@ vi.mock("vue-router", () => ({
   },
 }));
 
-import { ApiError, OfflineError } from "@/api/client";
+import {
+  ApiError,
+  ApiTimeoutError,
+  ConflictError,
+  OfflineError,
+} from "@/api/client";
+import type { RecipeDetail } from "@/api/recipes";
 import { LOCAL_PENDING_TEXT, LOCAL_REJECTED_TEXT } from "@/js/appendFeedback";
 import { initRecipe } from "@/js/recipes";
 import { deepCopyJSON } from "@/js/deepCopy";
@@ -199,6 +207,7 @@ describe("Edit: Speichern meldet ehrlich", () => {
 
     expect(store.setRecipe).toHaveBeenCalledWith(
       expect.objectContaining({ recipe_name: "Birnenkuchen" }),
+      expect.anything(),
     );
     expect(toast).toHaveBeenCalledWith("Gespeichert.", "success");
     expect(draft()).toBeNull();
@@ -1296,6 +1305,297 @@ describe("Edit: Bild nur verlinkt (E6, U.22)", () => {
         imageurl: null,
         first_image_id: "img-neu",
       }),
+      expect.anything(),
     );
+  });
+});
+
+describe("12.4: Basis im Editor und Konflikt", () => {
+  const current = (over: Partial<RecipeDetail> = {}): RecipeDetail =>
+    ({
+      id: "r1",
+      recipe_name: "Apfelkuchen (anderswo)",
+      data: { sections: [{ section: "" }], ingredients: [], steps: [] },
+      tags: [],
+      first_image_id: null,
+      created_by: "user-b",
+      updated_by: "user-b",
+      created_at: "2026-11-20T10:00:00Z",
+      updated_at: "2026-11-24T10:00:00Z",
+      revision: "rev-fremd",
+      ...over,
+    }) as RecipeDetail;
+  const conflict = (detail = current()) =>
+    ({ status: "failed", error: new ConflictError(null, detail) }) as const;
+  const condition = (call: number) =>
+    store.setRecipe.mock.calls[call]![1] as {
+      baseRevision: string | null;
+      revision: string;
+    };
+  /** Rückfrage zum Konflikt (nicht das Verlassen-Sheet) */
+  const conflictSheets = () =>
+    choose.mock.calls
+      .map((c) => c[0] as { title: string; actions: { key: string }[] })
+      .filter((o) => o.title.includes("inzwischen geändert"));
+
+  it("speichert gegen die geladene Revision, frisch je Versuch, nie im Rezept", async () => {
+    store.setRecipe.mockResolvedValue({
+      status: "saved",
+      detail: { ...current(), revision: "rev-2" },
+    });
+    const w = await render();
+    await editAndSave(w);
+    await edit(w, "Zweiter Stand");
+    await saveButton(w).trigger("click");
+    await flushPromises();
+
+    expect(condition(0).baseRevision).toBe("rev-1");
+    // Antwort-Revision wird Basis des nächsten Speicherns
+    expect(condition(1).baseRevision).toBe("rev-2");
+    expect(condition(0).revision).not.toBe(condition(1).revision);
+    expect(condition(0).revision).not.toBe("rev-1");
+    const sent = store.setRecipe.mock.calls[0]![0] as Recipe;
+    expect(sent).not.toHaveProperty("revision");
+  });
+
+  it("409: Minimal-Sheet mit Titel; Abbrechen lässt Editor und Entwurf", async () => {
+    store.setRecipe.mockResolvedValue(conflict());
+    choose.mockResolvedValue(null);
+    const w = await render();
+    await edit(w);
+    w.unmount(); // Entwurf sichern
+    const w2 = await render();
+    await saveButton(w2).trigger("click");
+    await flushPromises();
+
+    expect(choose).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "„Birnenkuchen“ wurde inzwischen geändert",
+        actions: [
+          { key: "mine", label: "Meine übernehmen", variant: "primary" },
+          { key: "theirs", label: "Meine verwerfen", variant: "danger" },
+        ],
+        cancelLabel: "Abbrechen",
+      }),
+    );
+    expect(toast).not.toHaveBeenCalledWith("Gespeichert.", "success");
+    expect(vmOf(w2).current_recipe.recipe_name).toBe("Birnenkuchen");
+    expect(draft()?.recipe.recipe_name).toBe("Birnenkuchen");
+    expect(statusText(w2)).not.toBe("Gespeichert");
+  });
+
+  it("„Meine übernehmen“: PUT mit Basis current.revision, danach gespeichert", async () => {
+    store.setRecipe.mockResolvedValueOnce(conflict()).mockResolvedValueOnce({
+      status: "saved",
+      detail: { ...current(), revision: "rev-meins" },
+    });
+    choose.mockResolvedValue("mine");
+    const w = await render();
+    await editAndSave(w);
+
+    expect(store.setRecipe).toHaveBeenCalledTimes(2);
+    expect(condition(1).baseRevision).toBe("rev-fremd");
+    expect((store.setRecipe.mock.calls[1]![0] as Recipe).recipe_name).toBe(
+      "Birnenkuchen",
+    );
+    expect(toast).toHaveBeenCalledWith("Gespeichert.", "success");
+    expect(statusText(w)).toBe("Gespeichert");
+    expect(draft()).toBeNull();
+  });
+
+  it("„Meine verwerfen“: Editor zeigt den Server, Entwurf weg, nicht geändert", async () => {
+    store.setRecipe.mockResolvedValue(conflict());
+    choose.mockResolvedValue("theirs");
+    const w = await render();
+    await edit(w);
+    w.unmount();
+    const w2 = await render();
+    await saveButton(w2).trigger("click");
+    await flushPromises();
+
+    expect(vmOf(w2).current_recipe.recipe_name).toBe("Apfelkuchen (anderswo)");
+    expect(vmOf(w2).current_recipe).not.toHaveProperty("revision");
+    expect(draft()).toBeNull();
+    expect(statusText(w2)).toBe("Gespeichert");
+    expect(saveButton(w2).attributes("disabled")).toBeDefined();
+
+    // Nächstes Speichern beruht auf der Serverfassung
+    store.setRecipe.mockResolvedValue({ status: "saved" });
+    await edit(w2, "Danach");
+    await saveButton(w2).trigger("click");
+    await flushPromises();
+    expect(condition(1).baseRevision).toBe("rev-fremd");
+  });
+
+  it("verlorene Antwort: eigene Revision im 409 → kein Sheet, neuer PUT mit dieser Basis", async () => {
+    const own: string[] = [];
+    store.setRecipe.mockImplementation(
+      async (_r: Recipe, c: { revision: string }) => {
+        own.push(c.revision);
+        if (own.length === 1) {
+          // PUT kam an, die Antwort nicht
+          return { status: "failed", error: new ApiTimeoutError(15_000) };
+        }
+        if (own.length === 2) {
+          return conflict(current({ revision: own[0]! }));
+        }
+        return { status: "saved", detail: { ...current(), revision: "rev-3" } };
+      },
+    );
+    const w = await render();
+    await editAndSave(w);
+    expect(toast).toHaveBeenCalledWith(
+      "Rezept nicht gespeichert: keine Verbindung zum Server.",
+      "danger",
+    );
+
+    await saveButton(w).trigger("click");
+    await flushPromises();
+
+    expect(conflictSheets()).toEqual([]);
+    expect(store.setRecipe).toHaveBeenCalledTimes(3);
+    expect(condition(1).baseRevision).toBe("rev-1");
+    expect(condition(2).baseRevision).toBe(own[0]);
+    expect(toast).toHaveBeenCalledWith("Gespeichert.", "success");
+    expect(statusText(w)).toBe("Gespeichert");
+  });
+
+  it("fremde Revision trotz früher gesendeter: Sheet", async () => {
+    store.setRecipe
+      .mockResolvedValueOnce({
+        status: "failed",
+        error: new ApiTimeoutError(15_000),
+      })
+      .mockResolvedValueOnce(conflict());
+    choose.mockResolvedValue(null);
+    const w = await render();
+    await editAndSave(w);
+    await saveButton(w).trigger("click");
+    await flushPromises();
+
+    expect(store.setRecipe).toHaveBeenCalledTimes(2);
+    expect(conflictSheets()).toHaveLength(1);
+  });
+
+  it("wiederhergestellter Entwurf speichert gegen seine Basis; Server inzwischen anders → Sheet", async () => {
+    localStorage.setItem(
+      "draft:r1",
+      JSON.stringify({
+        savedAt: "2026-11-20T10:00:00Z",
+        recipe: { ...ORIGINAL, recipe_name: "Entwurf" },
+        baseRevision: "rev-alt",
+      }),
+    );
+    store.setRecipe.mockResolvedValue(conflict());
+    choose.mockResolvedValue(null);
+    const w = await render();
+    expect(vmOf(w).current_recipe.recipe_name).toBe("Entwurf");
+
+    await saveButton(w).trigger("click");
+    await flushPromises();
+
+    expect(condition(0).baseRevision).toBe("rev-alt");
+    expect(conflictSheets()).toHaveLength(1);
+    // Entwurf behält seine Basis über das Neuladen hinweg
+    w.unmount();
+    expect(JSON.parse(localStorage.getItem("draft:r1")!).baseRevision).toBe(
+      "rev-alt",
+    );
+  });
+
+  it("Entwurf trägt die Basis; Banner-Verwerfen gilt wieder die geladene", async () => {
+    const w = await render();
+    await edit(w);
+    w.unmount();
+    expect(JSON.parse(localStorage.getItem("draft:r1")!).baseRevision).toBe(
+      "rev-1",
+    );
+
+    localStorage.setItem(
+      "draft:r1",
+      JSON.stringify({
+        savedAt: "2026-11-20T10:00:00Z",
+        recipe: { ...ORIGINAL, recipe_name: "Entwurf" },
+        baseRevision: "rev-alt",
+      }),
+    );
+    const w2 = await render();
+    await w2.find(".draft-banner-discard").trigger("click");
+    store.setRecipe.mockResolvedValue({ status: "saved" });
+    await edit(w2, "Neu");
+    await saveButton(w2).trigger("click");
+    await flushPromises();
+    expect(condition(0).baseRevision).toBe("rev-1");
+  });
+
+  it("Altentwurf ohne Revision: Basis unbekannt (O17), Store entscheidet", async () => {
+    localStorage.setItem(
+      "draft:r1",
+      JSON.stringify({ ...ORIGINAL, recipe_name: "Altentwurf" }),
+    );
+    store.setRecipe.mockResolvedValue({ status: "saved" });
+    const w = await render();
+    await saveButton(w).trigger("click");
+    await flushPromises();
+    expect(condition(0).baseRevision).toBeNull();
+    expect(toast).toHaveBeenCalledWith("Gespeichert.", "success");
+  });
+
+  it("Altentwurf ohne Revision, Server abweichend: Sheet", async () => {
+    localStorage.setItem(
+      "draft:r1",
+      JSON.stringify({ ...ORIGINAL, recipe_name: "Altentwurf" }),
+    );
+    store.setRecipe.mockResolvedValue(conflict());
+    choose.mockResolvedValue(null);
+    const w = await render();
+    await saveButton(w).trigger("click");
+    await flushPromises();
+    expect(conflictSheets()).toHaveLength(1);
+  });
+
+  it("lastUpdated nur an der gesendeten Kopie: Entwurf nach failed unverändert", async () => {
+    store.setRecipe.mockResolvedValue({
+      status: "failed",
+      error: new OfflineError(),
+    });
+    const w = await render({ lastUpdated: "2026-11-01T08:00:00Z" });
+    await editAndSave(w);
+
+    const sent = store.setRecipe.mock.calls[0]![0] as Recipe;
+    expect(sent.lastUpdated).not.toBe("2026-11-01T08:00:00Z");
+    expect(vmOf(w).current_recipe.lastUpdated).toBe("2026-11-01T08:00:00Z");
+    w.unmount();
+    expect(draft()?.recipe.lastUpdated).toBe("2026-11-01T08:00:00Z");
+  });
+
+  it("Verlassen-Sheet „Speichern“ mit 409: Navigation bricht ab, Konflikt-Sheet folgt", async () => {
+    store.setRecipe.mockResolvedValue(conflict());
+    choose.mockResolvedValueOnce("save").mockResolvedValueOnce(null);
+    const w = await render();
+    await edit(w);
+
+    expect(await leave.guard!()).toBe(false);
+    await flushPromises();
+
+    expect(choose).toHaveBeenCalledTimes(2);
+    expect(conflictSheets()).toHaveLength(1);
+    expect(vmOf(w).current_recipe.recipe_name).toBe("Birnenkuchen");
+  });
+
+  it("Bild übernommen: Revision der Antwort wird Basis (kein Konflikt mit sich selbst)", async () => {
+    const LINK = "https://example.org/a.jpg";
+    (store as { canEdit?: boolean }).canEdit = true;
+    store.setRecipe.mockResolvedValue({ status: "saved" });
+    const w = await render({ imageurl: LINK }, false, LINK);
+    w.findComponent({ name: "LinkedImageHint" }).vm.$emit(
+      "adopted",
+      { ...ORIGINAL, imageurl: null, first_image_id: "img-neu" },
+      "rev-bild",
+    );
+    await flushPromises();
+    await editAndSave(w);
+    expect(condition(0).baseRevision).toBe("rev-bild");
+    delete (store as { canEdit?: boolean }).canEdit;
   });
 });

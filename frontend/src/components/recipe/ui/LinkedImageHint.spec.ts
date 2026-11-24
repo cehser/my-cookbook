@@ -52,6 +52,7 @@ describe("LinkedImageHint", () => {
     store.adoptLinkedImage.mockResolvedValue({
       recipe: adopted,
       conflict: null,
+      revision: "rev-bild",
     });
     const w = render();
     await button(w).trigger("click");
@@ -59,7 +60,8 @@ describe("LinkedImageHint", () => {
 
     expect(store.adoptLinkedImage).toHaveBeenCalledWith("r1");
     expect(toast).toHaveBeenCalledWith("Bild übernommen.", "success");
-    expect(w.emitted("adopted")).toEqual([[adopted]]);
+    // Mit der Revision nach der Übernahme (Basis im Editor, 12.4)
+    expect(w.emitted("adopted")).toEqual([[adopted, "rev-bild"]]);
   });
 
   it.each([

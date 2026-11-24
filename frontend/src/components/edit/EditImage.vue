@@ -23,7 +23,7 @@ const props = defineProps<{
   /** Herkunft des Bilds, z. B. „Bild von der KI gefunden“ (leer: keine) */
   originNote?: string;
 }>();
-const emit = defineEmits<{ adopted: [recipe: Recipe] }>();
+const emit = defineEmits<{ adopted: [recipe: Recipe, revision?: string] }>();
 const file = defineModel<File | null>("file", { required: true });
 const deleteImage = defineModel<boolean>("deleteImage", { required: true });
 
@@ -131,7 +131,10 @@ function remove() {
       v-if="linkedRecipeId && !file && !deleteImage"
       class="mt-3"
       :recipe-id="linkedRecipeId"
-      @adopted="(r) => emit('adopted', r)"
+      @adopted="
+        (r: Recipe, revision?: string) =>
+          revision ? emit('adopted', r, revision) : emit('adopted', r)
+      "
     />
   </div>
 </template>
