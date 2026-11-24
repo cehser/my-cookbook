@@ -38,6 +38,7 @@ function mountApp() {
         BApp: { template: "<div><slot /></div>" },
         BottomNav: true,
         TransferNotice: true,
+        ImportNotice: true,
         AppConfirmHost: true,
         RouterView: true,
       },
