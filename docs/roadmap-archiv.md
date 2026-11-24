@@ -56,6 +56,8 @@ Erledigte und verworfene Punkte aus [ROADMAP.md](../ROADMAP.md), wörtlich über
 - [x] W.53 Aufräumen verwaister Entwurfsfotos und Upload-Vormerkungen beim Start (`idbCleanup`) · 2026-11-24 · 45cd474 · [Bericht](docs/tasks/W.50.bericht.md)
 - [x] W.54 Favoriten offline vormerken und übertragen (`pendingFavorites` je `sub`, letzter Zustand gewinnt, Überlagerung in `loadFavorites`, Favorit wartet auf vorgemerkte Anlage) · 2026-11-24 · 359a298 · [Bericht](docs/tasks/W.54.bericht.md)
 - [x] W.55 `pendingCreates`/`pendingDeletes` tabsicher per `update()`, `transferPending` unter Web Lock `my-cookbook-transfer` (`ifAvailable`, `store/transferLock.ts`) · 2026-11-24 · 359a298 · [Bericht](docs/tasks/W.54.bericht.md)
+- [x] W.56 `RecipeData` verwirft `revision`, `first_image_id`, `created_by`, `lastUpdated` aus `data` (POST, PUT, ZIP), Altbestand beim nächsten Speichern · 2026-11-24 · 5260232 · [Bericht](docs/tasks/W.56.bericht.md)
+- [x] W.58 Sammelmigration `migrate-images` committet je Rezept (IDs laden, frisch je Runde, Rollback je Fehler, keine Sperren bis zum Ende) · 2026-11-24 · 5260232 · [Bericht](docs/tasks/W.56.bericht.md)
 - [x] W.57 DB-Testhelfer `png`/`waiting_on_locks` in `backend/tests/db/helpers.py` · 2026-11-24 · b6a1ed7 · [Bericht](docs/tasks/W.60.bericht.md)
 - [x] W.60 Ein Lock-Fake für Session und Übertragung (`frontend/src/test/fakeLocks.ts`, `signal`/`ifAvailable`/`holdElsewhere`) · 2026-11-24 · b6a1ed7 · [Bericht](docs/tasks/W.60.bericht.md)
 - [x] W.62 `recipeStore.ts` geschnitten (942 → 828 Z.; `transferRun.ts`, `recipeDetails.ts`, `favorites.ts` über Host-Schnittstellen, Pinia-API unverändert; Richtwert < 750 vom PO so abgenommen) · 2026-11-24 · b796d6a · [Bericht](docs/tasks/W.62.bericht.md)
