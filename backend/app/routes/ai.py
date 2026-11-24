@@ -114,9 +114,17 @@ class AITextRequest(BaseModel):
 _URL_PATTERN = re.compile(r"^\s*https?://\S+\s*$", re.IGNORECASE)
 
 
+def _host(url: str) -> str:
+    """Host fürs Log: ohne Zugangsdaten (``user:pass@``), Port und Pfad."""
+    try:
+        return urlsplit(url).hostname or "?"
+    except ValueError:  # etwa „http://[::1“
+        return "?"
+
+
 async def _load_page(url: str) -> FetchedPage | None:
     """Seite selbst abrufen (SSRF-geschützt); jeder Fehler nur im Log, dann ``None``."""
-    host = urlsplit(url).netloc
+    host = _host(url)
     started = time.monotonic()
     try:
         page = await fetch_page_html(url)
@@ -134,9 +142,9 @@ async def _load_page(url: str) -> FetchedPage | None:
         logger.exception("Seitenabruf %s gescheitert (unerwartet)", host)
         return None
     logger.info(
-        "Seitenabruf %s: %d kB, %.1f s",
+        "Seitenabruf %s: %d Zeichen, %.1f s",
         host,
-        len(page.html) // 1024,
+        len(page.html),
         time.monotonic() - started,
     )
     return page
@@ -153,12 +161,18 @@ async def _import_url(model: str, url: str) -> AIImportResponse:
         raise
     page = await page_task
     recipe = result.recipe
-    image, source = choose_image(
-        recipe.imageurl, page.html if page else None, page.url if page else url
-    )
+    try:
+        # Parsen bis 3 MB dauert bis zu Sekunden: nicht im Event-Loop (ein Worker)
+        image, source = await asyncio.to_thread(
+            choose_image, recipe.imageurl, page.html if page else None, page.url if page else url
+        )
+    except Exception:
+        # choose_image fängt selbst; letzter Rückfall: der Import scheitert nie am Bild
+        logger.exception("Bildwahl %s gescheitert (unerwartet)", _host(url))
+        image, source = None, None
     logger.info(
         "Bildquelle %s: %s (KI-Link %s)",
-        urlsplit(url).netloc,
+        _host(url),
         source or "keine",
         "ja" if recipe.imageurl else "nein",
     )

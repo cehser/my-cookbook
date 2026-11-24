@@ -390,6 +390,64 @@ async def test_url_import_openai_error_cancels_fetch(
     await asyncio.wait_for(cancelled.wait(), timeout=5)
 
 
+async def test_url_import_hostile_jsonld_still_200(
+    client, as_role, with_key, monkeypatch, resolve, serve
+) -> None:
+    # Nacharbeit 1: tief verschachteltes JSON-LD (RecursionError) bricht nichts ab,
+    # und der KI-Link gilt nur, wenn er in der Seite steht (hier nicht)
+    as_role("editor")
+    page = f'<html><head><script type="application/ld+json">{"[" * 100_000}</script></head>'
+    serve(lambda _r: httpx.Response(200, content=page.encode(), headers=HTML_HEADERS))
+    _install_fake(monkeypatch, _FakeResponses(_recipe("https://bilder.example/geraten.jpg")))
+
+    body = await _import_url(client, "https://bilder.example/rezept")
+
+    assert body["recipe"]["recipe_name"] == "Pfannkuchen"
+    assert (body["recipe"]["imageurl"], body["image_source"]) == (None, None)
+
+
+async def test_url_import_image_choice_in_thread_and_guarded(
+    client, as_role, with_key, monkeypatch, caplog
+) -> None:
+    # Parsen bis 3 MB im Thread (Event-Loop frei); scheitert es dort, kein Bild, 200
+    as_role("editor")
+    calls: list[bool] = []
+
+    async def _fetch(url: str) -> FetchedPage:
+        return FetchedPage(html="<html></html>", url=url)
+
+    def _choose(*_args):
+        try:
+            asyncio.get_running_loop()
+            calls.append(True)  # im Event-Loop: falsch
+        except RuntimeError:
+            calls.append(False)  # im Worker-Thread ohne Loop
+        raise RuntimeError("unerwartet")
+
+    monkeypatch.setattr(ai_routes, "fetch_page_html", _fetch)
+    monkeypatch.setattr(ai_routes, "choose_image", _choose)
+    _install_fake(monkeypatch, _FakeResponses(_recipe("https://bilder.example/r.jpg")))
+
+    with caplog.at_level("ERROR", logger="app.routes.ai"):
+        body = await _import_url(client, "https://bilder.example/rezept")
+
+    assert calls == [False], "choose_image läuft im Thread, nicht im Event-Loop"
+    assert (body["recipe"]["imageurl"], body["image_source"]) == (None, None)
+    assert "Bildwahl bilder.example gescheitert" in caplog.text
+
+
+async def test_url_import_log_without_credentials(
+    client, as_role, with_key, monkeypatch, resolve, serve, caplog
+) -> None:
+    as_role("editor")
+    serve(lambda _r: httpx.Response(404, headers=HTML_HEADERS))
+    _install_fake(monkeypatch, _FakeResponses(_recipe(None)))
+    with caplog.at_level("INFO", logger="app.routes.ai"):
+        await _import_url(client, "https://nutzer:geheim@bilder.example:8443/rezept")
+    assert "Seitenabruf bilder.example gescheitert" in caplog.text
+    assert "geheim" not in caplog.text and "nutzer" not in caplog.text
+
+
 async def test_text_import_keeps_ai_image_without_source(
     client, as_role, with_key, monkeypatch, serve
 ) -> None:
