@@ -316,8 +316,13 @@ async def test_concurrent_adoption_yields_one_photo(
     detail = (await db_client.get(f"/api/v1/recipes/{recipe_id}")).json()
     assert detail["data"]["imageurl"] is None
     assert detail["first_image_id"] == photos[0]
-    codes = sorted(r.status_code for r in results)
-    assert codes == ([200, 409] if second == "adopt" else [200, 200])
+    first, other = (r.status_code for r in results)
+    if second == "adopt":
+        assert sorted([first, other]) == [200, 409]
+    else:
+        # Speichern scheitert nie am Bild; die Übernahme verliert, wenn es zuerst sperrt
+        assert other == 200
+        assert first in (200, 409)
 
 
 def _redirect_to(monkeypatch: pytest.MonkeyPatch, location: str) -> None:
