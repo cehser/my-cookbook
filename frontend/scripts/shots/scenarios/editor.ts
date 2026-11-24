@@ -1,6 +1,6 @@
 /** Editor (U.5, U.6 Zeilen, U.19 Abschnitte) und Ladefehler im Editor. */
 
-import type { Scenario } from "../types.ts";
+import type { DeviceName, Scenario } from "../types.ts";
 import { SERVER_ID, apfelkuchen, user } from "./common.ts";
 
 // U.5: Editor mit Bild, Tags, Ergibt; Entwurf mit Zeitstempel
@@ -156,7 +156,86 @@ export const scenarios: Scenario[] = [
   ...editRowScenarios(),
   // U.19: Abschnitte nur bei Bedarf (Aufteilen, Menü, Löschen)
   ...editSectionScenarios(),
+  // W.63/W.64: beschriftete Zusatzzeilen, Platzhalter der Zeitfelder
+  ...editExtraScenarios(),
 ];
+
+function editExtraScenarios(): Scenario[] {
+  const ID = "e3a7c915-2d4b-4f61-9c08-5b2e7d1a6f93";
+  const suppe = {
+    id: ID,
+    recipe_name: "Kürbis-Kokos-Suppe",
+    data: {
+      yields: [{ unit: "Portionen", value: 4 }],
+      bake_time: 45,
+      ingredients: [
+        {
+          name: "Hokkaido-Kürbis",
+          amounts: [{ amount: 1, unit: "Stück" }],
+          processing: ["entkernt und grob gewürfelt"],
+          section: "",
+        },
+        {
+          name: "Kokosmilch",
+          amounts: [{ amount: 400, unit: "ml" }],
+          notes: ["Die fettreiche Sorte nehmen, sonst wird die Suppe wässrig."],
+          section: "",
+        },
+        {
+          name: "Gemüsebrühe",
+          amounts: [{ amount: 500, unit: "ml" }],
+          section: "",
+        },
+      ],
+      steps: [
+        {
+          step: "Kürbis im Ofen weich backen.",
+          section: "",
+        },
+        {
+          step: "Mit Brühe und Kokosmilch pürieren.",
+          section: "",
+        },
+        {
+          step: "Zum Schluss mit Salz, Chili- und Kurkumapulver abschmecken.",
+          notes: [
+            "Die Suppe schmeckt am nächsten Tag doppelt so gut. Dazu passen Garnelenspieße (dann ist das Rezept allerdings nicht mehr vegan).",
+          ],
+          section: "",
+        },
+      ],
+    },
+  };
+  const base = {
+    route: `/edit/${ID}`,
+    seed: { user, serverRecipes: [suppe] },
+    waitForText: "Zutaten",
+    devices: ["iphone-se", "desktop"] satisfies DeviceName[],
+  };
+  return [
+    {
+      ...base,
+      name: "edit-zusatz-zutaten",
+      description:
+        "Editor (W.63): Zutat mit Verarbeitung und langer Notiz, beschriftet und eingerückt",
+      clicks: [{ scrollTo: ".section-ingredients .row-add" }],
+    },
+    {
+      ...base,
+      name: "edit-zusatz-schritte",
+      description:
+        "Editor (W.63): Schritt mit langer Notiz, beschriftet, wächst mit",
+      clicks: [{ scrollTo: ".section-steps .row-add" }],
+    },
+    {
+      ...base,
+      name: "edit-zeitfelder",
+      description:
+        "Editor (W.64): Zeitfelder, Backzeit 45 eingetragen, übrige leer mit Platzhalter",
+      clicks: [".more-details-summary", { scrollTo: "#v2-total_time" }],
+    },
+  ];
+}
 
 function editSectionScenarios(): Scenario[] {
   const ID = "8b2f4e61-3c7d-4a90-b5e8-6d1f2a7c9e34";

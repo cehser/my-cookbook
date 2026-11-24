@@ -43,6 +43,13 @@ const DEVICES: Record<
     isMobile: true,
     hasTouch: true,
   },
+  // Schmalste Breite der Abnahmen (375 px, iPhone SE/mini)
+  "iphone-se": {
+    viewport: { width: 375, height: 667 },
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true,
+  },
   desktop: {
     viewport: { width: 1280, height: 800 },
     deviceScaleFactor: 1,
