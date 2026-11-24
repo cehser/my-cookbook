@@ -17,7 +17,7 @@
 | **Foto-Uploads** | Nach `saved`/`created`/`local` in die Upload-Vormerkung `imageUploads:<sub>:<uuid>` (Schlüssel und Zugriff in `js/draftImages.ts` Z. 57–60); `uploadQueuedImages` nach der Übertragung, nur für Rezepte, die der Server hat (vorgemerkte und gelöschte übersprungen). | `store/imageUploads.ts`, `recipeStore.uploadQueuedImages` (Z. 241–264) |
 | **Aufräumen** | Verwaiste Entwurfsfotos und Upload-Vormerkungen beim Start (W.53). Upload-Vormerkungen bleiben nur, wenn das Rezept in der Liste, zum Löschen vorgemerkt oder in `pendingCreates` steht; sonst entfallen sie, wenn der Server das Rezept nicht kennt (404). | `store/idbCleanup.ts` Z. 12–22 |
 | **Lesen offline** | Liste aus IDB (`recipes`, Listenzeilen ohne Inhalt → `listOnly`), Detail aus `recipe:<uuid>`, Prefetch aller Details nach jedem Listenabruf (best effort, 5 parallel, übersprungen bei gleichem `lastUpdated`). | `js/offlineCache.ts`, `recipeStore.prefetchRecipeDetails` (Z. 818–850) |
-| **Favoriten** | Stern setzt Store und Cache sofort; API-Aufruf nur mit Sitzung, Fehler nur geloggt. | `recipeStore.addFavorite`/`removeFavorite` |
+| **Favoriten** | Stern setzt Store und Cache sofort; API-Aufruf nur mit Sitzung, Fehler nur geloggt. Seit W.54 zusätzlich vorgemerkt (`pendingFavorites`), bis der Server ihn hat. | `recipeStore.addFavorite`/`removeFavorite`, `store/pendingFavorites.ts` |
 
 ### 1.2 Was nicht geht
 
@@ -26,8 +26,8 @@
 - **Bild übernehmen** (U.22) offline gesperrt (`useOnline`).
 - **Konflikte:** gibt es nicht. `PUT /recipes/{id}` (`routes/recipes.py` Z. 311–343) nimmt `recipe_name`, `data` und `tags` je einzeln optional (`RecipeUpdate`, `schemas/recipe.py` Z. 238 ff.); ein gesendetes `data` ersetzt das gespeicherte vollständig. Einzige Vorbedingung ist die Leeren-Sperre (422, wenn Zutaten und Schritte geleert würden, Z. 319–321, W.40). Eine Versionsprüfung gibt es nicht: Wer zuletzt speichert, gewinnt still. `updated_at` dient nur dem Prefetch-Vergleich und `onlyNew` (`created_at === updated_at`, 7.1).
 - **Detail offline fehlt:** Bricht der Prefetch ab (W.11, Befund C3) oder wurde das Rezept nie geladen, öffnet der Editor zwar mit der Listenzeile, setzt aber `loadFailed`; Speichern ist gesperrt mit `NOT_LOADABLE_TEXT` (`useRecipeHelper.ts` Z. 183–185, `Edit.vue` Z. 175–192).
-- **Befund Favoriten:** Ein offline gesetzter Stern erreicht den Server nie (keine Vormerkung); beim nächsten Laden mit Netz überschreibt die Serverliste ihn. Nicht Teil von 12, Folgepunkt (Abschnitt 5).
-- **Mehrere Tabs:** Die `locked`-Ketten von `pendingCreates` und `pendingDeletes` gelten nur je Tab. Zwei Tabs können sich beim Lesen-Ändern-Schreiben derselben Vormerkung eine Änderung überschreiben, und beide können gleichzeitig übertragen (doppelter POST endet als eigenes 409 und ist harmlos; eine verlorene Änderung nicht). Selten, aber heute schon vorhanden (siehe 3.1, O13).
+- **Befund Favoriten:** ~~Ein offline gesetzter Stern erreicht den Server nie (keine Vormerkung); beim nächsten Laden mit Netz überschreibt die Serverliste ihn.~~ **Erledigt mit W.54:** eigene Vormerkung `pendingFavorites` (letzter Zustand je Rezept und `sub`), Übertragung in `transferPending`, `loadFavorites` überlagert die Serverliste (Rule `frontend.md` „Favoriten“).
+- **Mehrere Tabs:** ~~Die `locked`-Ketten von `pendingCreates` und `pendingDeletes` gelten nur je Tab. Zwei Tabs können sich beim Lesen-Ändern-Schreiben derselben Vormerkung eine Änderung überschreiben, und beide können gleichzeitig übertragen (doppelter POST endet als eigenes 409 und ist harmlos; eine verlorene Änderung nicht).~~ **Erledigt mit W.55:** Beide schreiben per `update()`-Transaktion (die `locked`-Ketten entfallen), `transferPending` läuft ganz unter dem Lock `my-cookbook-transfer` (`store/transferLock.ts`).
 
 ### 1.3 Richtigstellung „IDs vom Client“
 
@@ -103,9 +103,9 @@ interface PendingUpdate {
 
 **Mehrere Tabs** (O13):
 - **Schreiben** auf `pendingUpdates` je Eintrag über eine IDB-readwrite-Transaktion (`idb-keyval` `update()`: Lesen und Schreiben in einer Transaktion; IndexedDB führt readwrite-Transaktionen mit überlappendem Bereich auch über Verbindungen verschiedener Tabs nacheinander aus). Die Änderungsfunktion muss dafür synchron sein (keine `await` dazwischen). Die `locked`-Kette je Tab entfällt damit für dieses Modul.
-- **Übertragung** `transferPending` läuft **ganz** (Löschungen, Anlagen, Änderungen, Uploads) unter einem exklusiven `navigator.locks`-Lock `my-cookbook-transfer`. Wartet ein Tab auf den Lock, überspringt er den Lauf (`ifAvailable: true`): Der laufende Tab erledigt ihn, der nächste Auslöser versucht es erneut. Ohne Locks (alte Browser, happy-dom) wie heute je Tab. Muster der Token-Erneuerung in `session.ts`.
+- **Übertragung** `transferPending` läuft **ganz** (Löschungen, Anlagen, Änderungen, Uploads) unter einem exklusiven `navigator.locks`-Lock `my-cookbook-transfer`. Wartet ein Tab auf den Lock, überspringt er den Lauf (`ifAvailable: true`): Der laufende Tab erledigt ihn, der nächste Auslöser versucht es erneut. Ohne Locks (alte Browser, happy-dom) wie heute je Tab. Muster der Token-Erneuerung in `session.ts`. **Der Lock stammt aus W.55** (`store/transferLock.ts`, `withTransferLock`; Store: `transferPendingLocked`). 12.5 hängt die Änderungen dort zwischen Anlagen und Favoriten ein, statt einen eigenen Lock zu bauen.
 - Doppeltes Senden bleibt zusätzlich harmlos dank `changeId`/`sentChangeIds` (3.2).
-- `pendingCreates`/`pendingDeletes`: Der Lock über den ganzen Lauf behebt das doppelte Übertragen dort mit. Das Umstellen ihrer Schreibzugriffe auf `update()` ist ein eigener Folgepunkt (Abschnitt 5), weil diese Module teuer erkaufte Invarianten tragen.
+- `pendingCreates`/`pendingDeletes`: Der Lock über den ganzen Lauf behebt das doppelte Übertragen dort mit. Ihre Schreibzugriffe laufen seit W.55 ebenfalls über `update()` (`updatePendingCreates` bzw. `change` in `pendingDeletes.ts`), die `locked`-Ketten sind entfallen.
 
 **Speichern im Editor** (`saveChange`):
 - gültige Sitzung → PUT mit Basis (3.2), wie heute plus Konfliktfall
@@ -307,8 +307,8 @@ Reihenfolge: 12.2 → 12.3 → 12.4 → 12.5 → 12.6 → 12.7 → (12.8, 12.9 p
 
 ## 5 Außerhalb von 12 (Folgepunkte)
 
-- **Favoriten offline** (Befund 1.2): eigene kleine Vormerkung oder beim nächsten Laden mit Netz Differenz senden · S
-- **`pendingCreates`/`pendingDeletes` tabsicher schreiben** (1.2): Schreibzugriffe auf `update()`-Transaktionen umstellen; das doppelte Übertragen behebt schon der Lock aus 12.5 · S
+- ~~**Favoriten offline** (Befund 1.2): eigene kleine Vormerkung oder beim nächsten Laden mit Netz Differenz senden · S~~ **Erledigt mit W.54** (eigene Vormerkung, letzter Zustand gewinnt)
+- ~~**`pendingCreates`/`pendingDeletes` tabsicher schreiben** (1.2): Schreibzugriffe auf `update()`-Transaktionen umstellen; das doppelte Übertragen behebt schon der Lock aus 12.5 · S~~ **Erledigt mit W.55**, samt dem Übertragungs-Lock (vorgezogen aus 12.5)
 - Entwürfe geräteübergreifend, Echtzeit-Zusammenarbeit: laut Auftrag nicht Teil.
 - Background Sync für Chromium: nicht empfohlen (1.4).
 

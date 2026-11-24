@@ -13,6 +13,13 @@ vi.mock("idb-keyval", () => ({
   set: vi.fn(async (key: string, value: unknown) => {
     idb.keyval.set(key, structuredClone(value));
   }),
+  // Wie IndexedDB: eine Transaktion liest und schreibt in einem Zug
+  update: vi.fn(async (key: string, fn: (old: unknown) => unknown) => {
+    idb.keyval.set(
+      key,
+      structuredClone(fn(structuredClone(idb.keyval.get(key)))),
+    );
+  }),
 }));
 vi.mock("@/js/offlineCache", () => ({
   readFavorites: vi.fn(),
@@ -24,9 +31,17 @@ vi.mock("@/js/offlineCache", () => ({
   writeRecipes: vi.fn(async () => undefined),
   writeSettings: vi.fn(),
   readPendingCreates: vi.fn(async () => structuredClone(idb.pending ?? [])),
-  writePendingCreates: vi.fn(async (v: unknown) => {
-    idb.pending = structuredClone(v);
-  }),
+  updatePendingCreates: vi.fn(
+    async (
+      change: (entries: unknown[]) => { next?: unknown; result: unknown },
+    ) => {
+      const { next, result } = change(
+        structuredClone((idb.pending ?? []) as unknown[]),
+      );
+      if (next) idb.pending = structuredClone(next);
+      return result;
+    },
+  ),
 }));
 vi.mock("@/api/recipes", () => ({
   recipeApi: {
@@ -453,6 +468,31 @@ describe("Löschen mit Rückgängig: Frist (Nacharbeit 1)", () => {
 
     expect(await tabA.undoDelete("b")).toBe("too-late");
     expect(ids(tabA)).toEqual(["a"]);
+  });
+
+  it("W.55: zwei Tabs schreiben gleichzeitig: keine Löschung geht verloren", async () => {
+    // Zwei Modulinstanzen (je Tab), gemeinsam ist nur die IndexedDB
+    const tabA = await import("@/store/pendingDeletes");
+    vi.resetModules();
+    const tabB = await import("@/store/pendingDeletes");
+    expect(tabB).not.toBe(tabA);
+    const dueAt = NOW + UNDO_MS;
+    const uuids = () => scheduled().map((e) => e.uuid);
+
+    await Promise.all([
+      tabA.scheduleDeletion("a", dueAt),
+      tabB.scheduleDeletion("b", dueAt),
+      tabA.scheduleDeletion("c", dueAt),
+      tabB.scheduleDeletion("d", dueAt),
+    ]);
+    expect(uuids().sort()).toEqual(["a", "b", "c", "d"]);
+
+    await Promise.all([
+      tabA.cancelDeletion("a"),
+      tabB.clearDeletion("b"),
+      tabB.scheduleDeletion("e", dueAt),
+    ]);
+    expect(uuids().sort()).toEqual(["c", "d", "e"]);
   });
 
   it("Rückgängig, Vormerkung nicht entfernbar: failed, sofort gelöscht, nichts zurück", async () => {

@@ -11,6 +11,9 @@ vi.mock("idb-keyval", () => ({
     idb.delete(key);
   }),
   keys: vi.fn(async () => [...idb.keys()]),
+  update: vi.fn(async (key: string, fn: (old: unknown) => unknown) => {
+    idb.set(key, structuredClone(fn(structuredClone(idb.get(key)))));
+  }),
 }));
 vi.mock("@/js/offlineCache", () => ({
   readPendingCreates: vi.fn(async () => []),
@@ -21,6 +24,7 @@ vi.mock("@/store/pendingDeletes", () => ({
 vi.mock("@/store/serverCreator", () => ({
   serverCreator: vi.fn(async () => "own"),
 }));
+vi.mock("@/api/favorites", () => ({ favoritesApi: {} }));
 vi.mock("@/store/pendingCreates", () => ({
   isForeign: (e: { foreign?: boolean; rejected?: number }) =>
     e.foreign === true || e.rejected === 409,
@@ -173,7 +177,7 @@ describe("cleanupIdb: Upload-Vormerkung", () => {
       { now: NOW },
     );
 
-    expect(report).toEqual({ draftImages: 1, uploads: 1 });
+    expect(report).toEqual({ draftImages: 1, uploads: 1, favorites: 0 });
     expect(stored()).toEqual([]);
   });
 
@@ -194,11 +198,64 @@ describe("cleanupIdb: Upload-Vormerkung", () => {
 
     const report = await cleanupIdb(ctx(), { now: NOW });
 
-    expect(report).toEqual({ draftImages: 0, uploads: 0 });
+    expect(report).toEqual({ draftImages: 0, uploads: 0, favorites: 0 });
     expect(stored()).toEqual([
       "draftImages:user-b:orphan",
       "imageUploads:user-b:gone",
     ]);
+  });
+});
+
+describe("cleanupIdb: Favoriten-Vormerkung (W.54)", () => {
+  const fav = (uuid: string, sub = "user-a") => ({ uuid, sub, action: "add" });
+  const favorites = () =>
+    ((idb.get("pendingFavorites") ?? []) as { uuid: string; sub: string }[])
+      .map((e) => `${e.sub}:${e.uuid}`)
+      .sort();
+
+  it("Rezept, das der Server nicht kennt, entfällt; bekannte und fremde bleiben", async () => {
+    idb.set("pendingFavorites", [
+      fav("listed"),
+      fav("pending"),
+      fav("held"),
+      fav("deleted"),
+      fav("gone"),
+      fav("on-server"),
+      fav("outage"),
+      fav("gone", "user-b"),
+    ]);
+    vi.mocked(readPendingCreates).mockResolvedValue([
+      pending("pending"),
+      pending("deleted", { deleted: true }),
+    ] as PendingCreate[]);
+    vi.mocked(heldDeletions).mockResolvedValue(new Set(["held"]));
+    vi.mocked(serverCreator).mockImplementation(async (uuid) => {
+      if (uuid === "outage") throw new Error("offline");
+      return uuid === "gone" ? "missing" : "own";
+    });
+
+    const report = await cleanupIdb(ctx(["listed"]), { now: NOW });
+
+    expect(report.favorites).toBe(2);
+    expect(favorites()).toEqual([
+      "user-a:held",
+      "user-a:listed",
+      "user-a:on-server",
+      "user-a:outage",
+      "user-a:pending",
+      "user-b:gone",
+    ]);
+  });
+
+  it("ohne Liste aus der API oder mit unlesbarer Vormerkung bleibt alles", async () => {
+    idb.set("pendingFavorites", [fav("gone")]);
+    vi.mocked(serverCreator).mockResolvedValue("missing");
+
+    await cleanupIdb(ctx([], false), { now: NOW });
+    vi.mocked(readPendingCreates).mockRejectedValue(new Error("IDB"));
+    await cleanupIdb(ctx(), { now: NOW });
+
+    expect(favorites()).toEqual(["user-a:gone"]);
   });
 });
 
@@ -216,6 +273,7 @@ describe("cleanupIdb: Altbestand und Fehler", () => {
     await expect(cleanupIdb(ctx(), { now: NOW })).resolves.toEqual({
       draftImages: 0,
       uploads: 0,
+      favorites: 0,
     });
     expect(idb.has("draftImages:user-a:orphan")).toBe(true);
   });

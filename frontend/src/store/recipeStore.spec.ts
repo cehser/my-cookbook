@@ -4,21 +4,44 @@ import { createPinia, setActivePinia } from "pinia";
 // IndexedDB der Vormerkung als Speicher, der einen „Neustart“ übersteht
 const idb = vi.hoisted(() => ({ pending: undefined as unknown }));
 
-vi.mock("idb-keyval", () => ({ get: vi.fn(), set: vi.fn(), del: vi.fn() }));
-vi.mock("@/js/offlineCache", () => ({
-  readFavorites: vi.fn(),
-  readRecipeDetail: vi.fn(),
-  readRecipes: vi.fn(),
-  readSettings: vi.fn(),
-  writeFavorites: vi.fn(),
-  writeRecipeDetail: vi.fn(),
-  writeRecipes: vi.fn(),
-  writeSettings: vi.fn(),
-  readPendingCreates: vi.fn(async () => structuredClone(idb.pending ?? [])),
-  writePendingCreates: vi.fn(async (v: unknown) => {
-    idb.pending = structuredClone(v);
-  }),
+vi.mock("idb-keyval", () => ({
+  get: vi.fn(),
+  set: vi.fn(),
+  del: vi.fn(),
+  update: vi.fn(),
 }));
+vi.mock("@/js/offlineCache", () => {
+  const readPendingCreates = vi.fn(async () =>
+    structuredClone(idb.pending ?? []),
+  );
+  return {
+    readFavorites: vi.fn(),
+    readRecipeDetail: vi.fn(),
+    readRecipes: vi.fn(),
+    readSettings: vi.fn(),
+    writeFavorites: vi.fn(),
+    writeRecipeDetail: vi.fn(),
+    writeRecipes: vi.fn(),
+    writeSettings: vi.fn(),
+    readPendingCreates,
+    // Wie IndexedDB: Eine readwrite-Transaktion beginnt erst, wenn früher
+    // begonnene Lesungen fertig sind, und liest, ändert, schreibt in einem Zug
+    updatePendingCreates: vi.fn(
+      async (
+        change: (entries: unknown[]) => { next?: unknown; result: unknown },
+      ) => {
+        await Promise.allSettled(
+          readPendingCreates.mock.results.map((r) => r.value),
+        );
+        const { next, result } = change(
+          structuredClone((idb.pending ?? []) as unknown[]),
+        );
+        if (next) idb.pending = structuredClone(next);
+        return result;
+      },
+    ),
+  };
+});
 vi.mock("@/api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/client")>()),
   api: { get: vi.fn(), put: vi.fn() },
@@ -64,7 +87,7 @@ import {
   readRecipes,
   readPendingCreates,
   readSettings,
-  writePendingCreates,
+  updatePendingCreates,
   writeRecipeDetail,
   writeRecipes,
   writeSettings,
@@ -820,7 +843,7 @@ describe("recipeStore: vorgemerkte Rezepte", () => {
     expect(pending()).toEqual([
       { uuid: "lokal-1", name: "Apfelkuchen", rejected: undefined },
     ]);
-    expect(writePendingCreates).not.toHaveBeenCalled();
+    expect(updatePendingCreates).not.toHaveBeenCalled();
 
     // Wieder Nutzer A: wird übertragen
     vi.mocked(currentUserSub).mockResolvedValue("user-a");
@@ -833,7 +856,7 @@ describe("recipeStore: vorgemerkte Rezepte", () => {
 
   it("B5: Schreibfehler der Vormerkung: failed statt local", async () => {
     session("offline");
-    vi.mocked(writePendingCreates).mockRejectedValueOnce(new Error("quota"));
+    vi.mocked(updatePendingCreates).mockRejectedValueOnce(new Error("quota"));
     const store = useRecipeStore();
 
     const result = await store.appendRecipe(newRecipe());
@@ -850,7 +873,9 @@ describe("recipeStore: vorgemerkte Rezepte", () => {
   it("B5: Lesefehler der Vormerkung: kein Überschreiben, Anlegen failed", async () => {
     await createOfflineAndRestart();
     const before = structuredClone(idb.pending);
+    // Gesperrte IndexedDB: Lesen und jede Transaktion scheitern
     vi.mocked(readPendingCreates).mockRejectedValue(new Error("gesperrt"));
+    vi.mocked(updatePendingCreates).mockRejectedValue(new Error("gesperrt"));
     session("valid");
     const store = useRecipeStore();
 
@@ -862,7 +887,6 @@ describe("recipeStore: vorgemerkte Rezepte", () => {
     await store.setRecipe(store.recipes[0]);
     await store.deleteRecipe("alt");
 
-    expect(writePendingCreates).not.toHaveBeenCalled();
     expect(idb.pending).toEqual(before);
   });
 
@@ -975,7 +999,7 @@ describe("recipeStore: vorgemerkte Rezepte", () => {
     expect(
       appendFailedMessage(result.status === "failed" && result.error),
     ).toBe("Rezept nicht angelegt: Bitte anmelden.");
-    expect(writePendingCreates).not.toHaveBeenCalled();
+    expect(updatePendingCreates).not.toHaveBeenCalled();
     expect(store.recipes).toEqual([]);
   });
 
@@ -1110,6 +1134,7 @@ describe("recipeStore: vorgemerkte Rezepte", () => {
     await store.loadAll();
     expect(store.pendingIds).toEqual(["lokal-1"]);
     vi.mocked(readPendingCreates).mockRejectedValue(new Error("gesperrt"));
+    vi.mocked(updatePendingCreates).mockRejectedValue(new Error("gesperrt"));
     session("valid");
     const index = store.recipes.findIndex((r) => r.recipe_uuid === "lokal-1");
 

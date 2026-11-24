@@ -21,6 +21,9 @@
  *   `cleanupUploads`): Ein währenddessen lokal angelegtes Rezept samt Fotos
  *   bleibt so unberührt, ein inzwischen übertragenes hat der Server schon.
  *   Gelöscht wird der tatsächlich gefundene Schlüssel.
+ * - **Favoriten-Vormerkungen** (`pendingFavorites`, W.54) des Nutzers nach
+ *   denselben Regeln wie die Upload-Vormerkungen (nur nach einer Liste aus
+ *   der API, gleiche Lesereihenfolge), aber nicht in der Reihe der Uploads.
  *
  * Einträge anderer Nutzer bleiben unberührt. Jeder Fehler (IndexedDB, Netz)
  * bleibt still: Was nicht sicher verwaist ist, bleibt liegen.
@@ -34,6 +37,10 @@ import { DRAFT_PREFIX } from "@/composables/useDraft";
 import { afterUploads } from "@/store/imageUploads";
 import { isForeign } from "@/store/pendingCreates";
 import { heldDeletions } from "@/store/pendingDeletes";
+import {
+  dropPendingFavorites,
+  readPendingFavorites,
+} from "@/store/pendingFavorites";
 import { serverCreator } from "@/store/serverCreator";
 
 /** Jüngere Entwurfsfotos bleiben, auch ohne Entwurf (anderer Tab schreibt). */
@@ -54,6 +61,7 @@ export interface CleanupContext {
 export interface CleanupReport {
   draftImages: number;
   uploads: number;
+  favorites: number;
 }
 
 /** UUIDs der Entwürfe des Nutzers samt Altschlüsseln (für alle sichtbar). */
@@ -86,6 +94,42 @@ async function cleanupDraftImages(sub: string, now: number): Promise<number> {
   return removed;
 }
 
+/**
+ * Bekannte Rezepte, gelesen in der Reihenfolge Vormerkung → Löschungen →
+ * Liste (nach den zu prüfenden Einträgen). Wirft, wenn die Vormerkung nicht
+ * lesbar ist; dann bleibt alles liegen.
+ */
+async function knownRecipes(ctx: CleanupContext) {
+  const pending = await readPendingCreates();
+  const held = await heldDeletions();
+  const listed = new Set(ctx.recipeIds());
+  return { pending, held, listed };
+}
+
+/**
+ * Gehört die Vormerkung zu einem Rezept, das es nicht (mehr) gibt? Nein,
+ * wenn es in der Liste, zum Löschen vorgemerkt oder (nicht tot) in der
+ * Vormerkung steht; sonst ja, wenn der Server es nicht kennt (404). Ausfall:
+ * nicht entscheidbar, nein.
+ */
+async function isOrphan(
+  uuid: string,
+  sub: string,
+  { pending, held, listed }: Awaited<ReturnType<typeof knownRecipes>>,
+): Promise<boolean> {
+  if (listed.has(uuid) || held.has(uuid)) return false;
+  const entries = pending.filter((e) => e.recipe?.recipe_uuid === uuid);
+  if (entries.length > 0) {
+    const own = entries.find((e) => sameUser(e.sub, sub));
+    return !!own && (own.deleted === true || isForeign(own));
+  }
+  try {
+    return (await serverCreator(uuid)) === "missing";
+  } catch {
+    return false;
+  }
+}
+
 async function cleanupUploads(ctx: CleanupContext): Promise<number> {
   // Reihenfolge: Upload-Vormerkungen, dann Vormerkung der Rezepte, dann
   // Liste. Ein lokal angelegtes Rezept steht vor seinen Fotos in der
@@ -94,30 +138,31 @@ async function cleanupUploads(ctx: CleanupContext): Promise<number> {
   // Vormerkung, sonst ist es übertragen (Liste bzw. Server). Später
   // geschriebene Upload-Vormerkungen sieht dieser Lauf nicht.
   const queued = await listStoredImages("upload", ctx.sub);
-  // wirft bei Lesefehler, dann bleibt alles liegen
-  const pending = await readPendingCreates();
-  const held = await heldDeletions();
-  const listed = new Set(ctx.recipeIds());
+  const known = await knownRecipes(ctx);
   let removed = 0;
   for (const info of queued) {
-    const { uuid } = info;
-    if (listed.has(uuid) || held.has(uuid)) continue;
-    const entries = pending.filter((e) => e.recipe?.recipe_uuid === uuid);
-    if (entries.length > 0) {
-      const own = entries.find((e) => sameUser(e.sub, ctx.sub));
-      const dead = own && (own.deleted === true || isForeign(own));
-      if (!dead) continue;
-    } else {
-      try {
-        if ((await serverCreator(uuid)) !== "missing") continue;
-      } catch {
-        continue; // Ausfall: nicht entscheidbar
-      }
-    }
+    if (!(await isOrphan(info.uuid, ctx.sub, known))) continue;
     await deleteStoredImages(info);
     removed++;
   }
   return removed;
+}
+
+/**
+ * Favoriten-Vormerkungen (W.54) zu Rezepten, die es nicht gibt. Gleiche
+ * Reihenfolge wie bei den Uploads: Einen Stern gibt es nur an einem Rezept,
+ * das schon in Liste oder Vormerkung steht.
+ */
+async function cleanupFavorites(ctx: CleanupContext): Promise<number> {
+  const queued = await readPendingFavorites(ctx.sub);
+  if (queued.length === 0) return 0;
+  const known = await knownRecipes(ctx);
+  const orphans = new Set<string>();
+  for (const { uuid } of queued) {
+    if (await isOrphan(uuid, ctx.sub, known)) orphans.add(uuid);
+  }
+  if (orphans.size > 0) await dropPendingFavorites(ctx.sub, orphans);
+  return orphans.size;
 }
 
 /**
@@ -128,7 +173,7 @@ export async function cleanupIdb(
   ctx: CleanupContext,
   { base = true, now = Date.now() }: { base?: boolean; now?: number } = {},
 ): Promise<CleanupReport> {
-  const report: CleanupReport = { draftImages: 0, uploads: 0 };
+  const report: CleanupReport = { draftImages: 0, uploads: 0, favorites: 0 };
   if (base) {
     try {
       await del(LEGACY_PICTURES_KEY);
@@ -146,6 +191,11 @@ export async function cleanupIdb(
       report.uploads = await afterUploads(() => cleanupUploads(ctx));
     } catch (e) {
       console.warn("[IdbCleanup] Upload-Vormerkung nicht aufgeräumt", e);
+    }
+    try {
+      report.favorites = await cleanupFavorites(ctx);
+    } catch (e) {
+      console.warn("[IdbCleanup] Favoriten-Vormerkung nicht aufgeräumt", e);
     }
   }
   return report;

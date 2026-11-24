@@ -10,6 +10,10 @@
  * Store), andere Tabs blenden das Rezept nur aus. Einträge anderer Nutzer
  * bleiben unberührt.
  *
+ * Änderungen laufen je als eine IDB-readwrite-Transaktion (`update()`,
+ * W.55), damit zwei Tabs sich keinen Eintrag überschreiben; eine Kette je
+ * Tab ist dafür nicht nötig (IndexedDB hält die Aufrufreihenfolge ein).
+ *
  * Zusätzlich merkt sich der Tab seine Löschungen im Speicher (`held`): Sie
  * gelten auch ohne IndexedDB (privater Modus) bzw. ohne `sub`, dann nur bis
  * zum Schließen. Lese- und Schreibfehler beim Vormerken werden geschluckt
@@ -17,7 +21,7 @@
  * stehengebliebener Eintrag löschte beim nächsten Start trotz Rückgängig.
  */
 
-import { get, set } from "idb-keyval";
+import { get, update } from "idb-keyval";
 import { sameUser } from "@/auth/role";
 import { currentUserSub } from "@/auth/session";
 
@@ -33,33 +37,39 @@ export interface PendingDelete {
   dueAt: number;
 }
 
-// Eigene Kette statt der aus `pendingCreates`: anderer Schlüssel, und die
-// beiden Vormerkungen sollen sich nicht gegenseitig aufhalten.
-let chain: Promise<unknown> = Promise.resolve();
-
-/** Lesen-Ändern-Schreiben ohne verlorene Änderung: ein Zugriff zur Zeit. */
-function locked<T>(fn: () => Promise<T>): Promise<T> {
-  const run = chain.then(fn, fn);
-  chain = run.catch(() => undefined);
-  return run;
-}
-
 /** Löschungen dieses Tabs (auch ohne IndexedDB bzw. `sub`) */
 const held = new Set<string>();
 
-async function readAll(): Promise<PendingDelete[]> {
-  const value = (await get(KEY_PENDING_DELETES)) as unknown;
+function entriesOf(value: unknown): PendingDelete[] {
   return Array.isArray(value) ? (value as PendingDelete[]) : [];
 }
 
-/** Eintrag `uuid` des Nutzers `sub` entfernen (unter `locked`). */
+async function readAll(): Promise<PendingDelete[]> {
+  return entriesOf(await get(KEY_PENDING_DELETES));
+}
+
+/**
+ * Lesen, ändern, schreiben in einer IDB-readwrite-Transaktion (`update()`,
+ * W.55): auch über Tabs hinweg nacheinander, keine Änderung geht verloren.
+ * `fn` ist synchron und liefert die neue Liste oder `null` (nichts ändern).
+ */
+async function change(
+  fn: (entries: PendingDelete[]) => PendingDelete[] | null,
+): Promise<void> {
+  await update(
+    KEY_PENDING_DELETES,
+    (old: unknown) => fn(entriesOf(old)) ?? old,
+  );
+}
+
+const isEntry = (e: PendingDelete, uuid: string, sub: string) =>
+  e.uuid === uuid && sameUser(e.sub, sub);
+
+/** Eintrag `uuid` des Nutzers `sub` entfernen. */
 function removeEntry(uuid: string, sub: string): Promise<void> {
-  return locked(async () => {
-    const entries = await readAll();
-    const rest = entries.filter(
-      (e) => !(e.uuid === uuid && sameUser(e.sub, sub)),
-    );
-    if (rest.length !== entries.length) await set(KEY_PENDING_DELETES, rest);
+  return change((entries) => {
+    const rest = entries.filter((e) => !isEntry(e, uuid, sub));
+    return rest.length !== entries.length ? rest : null;
   });
 }
 
@@ -67,7 +77,7 @@ function removeEntry(uuid: string, sub: string): Promise<void> {
 async function ownEntries(): Promise<PendingDelete[]> {
   const sub = await currentUserSub();
   if (!sub) return [];
-  const entries = await locked(readAll);
+  const entries = await readAll();
   return entries.filter((e) => sameUser(e.sub, sub));
 }
 
@@ -83,13 +93,10 @@ export async function scheduleDeletion(
   try {
     const sub = await currentUserSub();
     if (!sub) return;
-    await locked(async () => {
-      const entries = await readAll();
-      const rest = entries.filter(
-        (e) => !(e.uuid === uuid && sameUser(e.sub, sub)),
-      );
-      await set(KEY_PENDING_DELETES, [...rest, { uuid, sub, dueAt }]);
-    });
+    await change((entries) => [
+      ...entries.filter((e) => !isEntry(e, uuid, sub)),
+      { uuid, sub, dueAt },
+    ]);
   } catch (e) {
     console.warn("Deletion not persisted, applies in this tab only", e);
   }
@@ -150,5 +157,4 @@ export async function dueDeletions(now = Date.now()): Promise<string[]> {
 /** Nur Tests: Zustand des Tabs verwerfen. */
 export function resetPendingDeletes(): void {
   held.clear();
-  chain = Promise.resolve();
 }
