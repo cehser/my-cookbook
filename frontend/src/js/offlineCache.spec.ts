@@ -15,6 +15,9 @@ vi.mock("idb-keyval", () => ({
   delMany: vi.fn(async (keys: string[]) => {
     for (const k of keys) idb.data.delete(k);
   }),
+  update: vi.fn(async (k: string, fn: (old: unknown) => unknown) => {
+    idb.data.set(k, structuredClone(fn(structuredClone(idb.data.get(k)))));
+  }),
 }));
 vi.mock("@/auth/userManager", () => ({
   currentUserSub: vi.fn(async () => idb.sub),
@@ -29,9 +32,11 @@ vi.mock("@/api/recipes", () => ({ recipeApi: { listAll: vi.fn() } }));
 vi.mock("@/api/favorites", () => ({ favoritesApi: { list: vi.fn() } }));
 vi.mock("@/api/images", () => ({ imageApi: {} }));
 
+import { update } from "idb-keyval";
 import { currentUserSub } from "@/auth/userManager";
 import {
   clearUserData,
+  type PendingCreate,
   readFavorites,
   readPendingCreates,
   readRecipeDetail,
@@ -160,6 +165,77 @@ describe("offlineCache: Settings und Favoriten je Nutzer", () => {
     expect(idb.data.has("settings")).toBe(false);
     expect(idb.data.has("favorites")).toBe(false);
     expect(await readRecipes()).toHaveLength(1);
+  });
+});
+
+describe("Vormerkung tabsicher (W.55)", () => {
+  const recipe = (uuid: string) =>
+    ({
+      recipe_uuid: uuid,
+      recipe_name: uuid,
+      ingredients: [],
+      steps: [],
+      sections: [],
+    }) as unknown as Recipe;
+  const stored = () =>
+    ((idb.data.get("pendingCreates") ?? []) as PendingCreate[]).map((e) => ({
+      uuid: e.recipe.recipe_uuid,
+      name: e.recipe.recipe_name,
+      deleted: e.deleted,
+    }));
+
+  /** Zwei Modulinstanzen (je Tab), gemeinsam ist nur die IndexedDB. */
+  async function twoTabs() {
+    const tabA = await import("@/store/pendingCreates");
+    vi.resetModules();
+    const tabB = await import("@/store/pendingCreates");
+    expect(tabB).not.toBe(tabA);
+    return { tabA, tabB };
+  }
+
+  it("gleichzeitig vormerken: kein Eintrag geht verloren", async () => {
+    const { tabA, tabB } = await twoTabs();
+
+    await Promise.all([
+      tabA.addPending(recipe("a")),
+      tabB.addPending(recipe("b")),
+      tabA.addPending(recipe("c")),
+      tabB.addPending(recipe("d")),
+    ]);
+
+    expect(
+      stored()
+        .map((e) => e.uuid)
+        .sort(),
+    ).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("gleichzeitig bearbeiten und löschen: beide Änderungen bleiben", async () => {
+    const { tabA, tabB } = await twoTabs();
+    await tabA.addPending(recipe("a"));
+    await tabA.addPending(recipe("b"));
+
+    const [updated, marked] = await Promise.all([
+      tabA.updatePending({ ...recipe("a"), recipe_name: "Birnenkuchen" }),
+      tabB.markDeleted("b"),
+    ]);
+
+    expect(updated).toEqual({ stillRejected: false });
+    expect(marked).toBe("marked");
+    expect(stored()).toEqual([
+      { uuid: "a", name: "Birnenkuchen", deleted: undefined },
+      { uuid: "b", name: "b", deleted: true },
+    ]);
+  });
+
+  it("Lesefehler: Änderung wirft, nichts geschrieben", async () => {
+    const { tabA } = await twoTabs();
+    await tabA.addPending(recipe("a"));
+    const before = structuredClone(idb.data.get("pendingCreates"));
+    vi.mocked(update).mockRejectedValueOnce(new Error("gesperrt"));
+
+    await expect(tabA.markDeleted("a")).rejects.toThrow("gesperrt");
+    expect(idb.data.get("pendingCreates")).toEqual(before);
   });
 });
 

@@ -470,6 +470,31 @@ describe("Löschen mit Rückgängig: Frist (Nacharbeit 1)", () => {
     expect(ids(tabA)).toEqual(["a"]);
   });
 
+  it("W.55: zwei Tabs schreiben gleichzeitig: keine Löschung geht verloren", async () => {
+    // Zwei Modulinstanzen (je Tab), gemeinsam ist nur die IndexedDB
+    const tabA = await import("@/store/pendingDeletes");
+    vi.resetModules();
+    const tabB = await import("@/store/pendingDeletes");
+    expect(tabB).not.toBe(tabA);
+    const dueAt = NOW + UNDO_MS;
+    const uuids = () => scheduled().map((e) => e.uuid);
+
+    await Promise.all([
+      tabA.scheduleDeletion("a", dueAt),
+      tabB.scheduleDeletion("b", dueAt),
+      tabA.scheduleDeletion("c", dueAt),
+      tabB.scheduleDeletion("d", dueAt),
+    ]);
+    expect(uuids().sort()).toEqual(["a", "b", "c", "d"]);
+
+    await Promise.all([
+      tabA.cancelDeletion("a"),
+      tabB.clearDeletion("b"),
+      tabB.scheduleDeletion("e", dueAt),
+    ]);
+    expect(uuids().sort()).toEqual(["c", "d", "e"]);
+  });
+
   it("Rückgängig, Vormerkung nicht entfernbar: failed, sofort gelöscht, nichts zurück", async () => {
     const { store, commit } = storeWith([row("a"), row("b")]);
     await store.scheduleDelete("b");
