@@ -318,8 +318,10 @@ function settleSent(
 
 /**
  * 409 mit eigener früherer Revision: `current` wird Basis, `sentChangeIds`
- * leer. Die `changeId` bleibt (noch nicht geschrieben); nur falls sie der
- * neuen Basis gleicht, eine neue (sonst lehnte der Server mit 422 ab).
+ * leer. Die `changeId` bleibt (noch nicht geschrieben). Schutz: Gliche sie
+ * der neuen Basis (409 auf genau diesen Stand; der Server antwortet dann
+ * eigentlich 200, `routes/recipes.py`), bekäme der nächste PUT 422; deshalb
+ * dann eine neue.
  */
 function rebase(
   sub: string,
@@ -430,9 +432,7 @@ async function transferOne(
     } catch (e) {
       const failed = await onFailure(sub, entry, e, onServerVersion);
       if (failed === "resend") continue;
-      if (failed !== "settle") return failed;
-      // Server steht genau auf diesem Stand: wie Erfolg
-      detail = (e as ConflictError).current;
+      return failed;
     }
     onServerVersion(detail);
     if ((await settleSent(sub, entry, detail)) === "done") {
@@ -444,18 +444,20 @@ async function transferOne(
 
 /**
  * Fehler eines PUT auswerten. `resend`: eigene frühere Revision auf dem
- * Server, neue Basis gesetzt; `settle`: Server hat genau diesen Stand.
+ * Server, neue Basis gesetzt.
  */
 async function onFailure(
   sub: string,
   entry: PendingUpdate,
   e: unknown,
   onServerVersion: (detail: RecipeDetail) => void,
-): Promise<Outcome | "resend" | "settle"> {
+): Promise<Outcome | "resend"> {
   const uuid = uuidOf(entry);
   if (e instanceof ConflictError) {
     const revision = e.current.revision;
-    if (revision === entry.changeId) return "settle";
+    // `revision === changeId` gibt es hier nicht: Dann antwortet der Server
+    // 200 (Wiederholung, `routes/recipes.py`). Käme es doch, greift der
+    // Schutz in `rebase` (die `changeId` steht schon in `sentChangeIds`).
     onServerVersion(e.current);
     if (entry.sentChangeIds.includes(revision)) {
       await rebase(sub, uuid, e.current);

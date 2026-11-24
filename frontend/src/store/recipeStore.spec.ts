@@ -263,6 +263,7 @@ const normalizedDetail = (
     updated_at: edited
       ? "2026-11-24T01:00:00.000000Z"
       : "2026-11-24T00:00:00.123456Z",
+    revision: `rev-${id}`,
   }) as unknown as RecipeDetail;
 const listItem = (id: string, revision = `rev-${id}`): RecipeListItem =>
   ({
@@ -363,7 +364,10 @@ describe("recipeStore.appendRecipe", () => {
     expect(recipeApi.update).toHaveBeenCalledOnce();
     expect(recipeApi.update).toHaveBeenCalledWith(
       "lokal-1",
-      expect.objectContaining({ recipe_name: "Apfelkuchen" }),
+      expect.objectContaining({
+        recipe_name: "Apfelkuchen",
+        base_revision: "rev-lokal-1",
+      }),
     );
   });
 
@@ -778,6 +782,7 @@ describe("recipeStore: vorgemerkte Rezepte", () => {
       "lokal-1",
       expect.objectContaining({
         data: expect.objectContaining({ subtitle: "mit Zimt" }),
+        base_revision: "rev-lokal-1",
       }),
     );
     expect(pending()).toEqual([]);
@@ -983,7 +988,10 @@ describe("recipeStore: vorgemerkte Rezepte", () => {
 
     expect(recipeApi.update).toHaveBeenCalledWith(
       "lokal-1",
-      expect.objectContaining({ recipe_name: "Birnenkuchen" }),
+      expect.objectContaining({
+        recipe_name: "Birnenkuchen",
+        base_revision: "rev-lokal-1",
+      }),
     );
     expect(pending()).toEqual([]);
     expect(
