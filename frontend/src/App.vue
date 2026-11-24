@@ -85,7 +85,6 @@ onMounted(() => {
   // Wartet intern auf den Auth-Zustand (inkl. Token-Erneuerung). Auf
   // /callback ist noch keine Sitzung da; geladen wird dann über userLoaded.
   void store.loadAll();
-  store.loadRecipePictures();
 
   // Session Restore: redirect to last recipe if cold-starting on home
   // Use window.location.pathname (not route.path) because the router

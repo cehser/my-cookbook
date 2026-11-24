@@ -1,5 +1,4 @@
 import { defineStore } from "pinia";
-import { set, get } from "idb-keyval";
 import { loadYamlCookbook, loadSample } from "@/js/recipes";
 import { deepCopyJSON } from "@/js/deepCopy";
 import {
@@ -10,11 +9,6 @@ import {
   recipeToPayload,
   withoutListOnly,
 } from "@/js/recipeMapping";
-import {
-  serializeRecipePictures,
-  deserializeRecipePictures,
-  type SerializedRecipePictures,
-} from "@/js/fileStorage";
 import {
   readFavorites,
   readRecipeDetail,
@@ -28,7 +22,6 @@ import {
 import { api, ApiError, isClientError } from "@/api/client";
 import { recipeApi, type RecipeDetail } from "@/api/recipes";
 import { favoritesApi } from "@/api/favorites";
-import { imageApi } from "@/api/images";
 import { canDeleteRecipe, canEdit } from "@/auth/role";
 import {
   currentUserSub,
@@ -73,7 +66,7 @@ import {
   startListFetch,
   withPending,
 } from "@/store/listSync";
-import type { Recipe, RecipePictures } from "@/types/recipe";
+import type { Recipe } from "@/types/recipe";
 import type { Settings } from "@/types/settings";
 
 /**
@@ -131,7 +124,6 @@ export const useRecipeStore = defineStore("recipe", {
      * `readonly` nur für die Rechte; anzeigen (Profil) erst danach.
      */
     roleKnown: false,
-    recipe_pictures: {} as RecipePictures,
     favorites: [] as string[],
     dataSource: "none" as DataSource,
     /**
@@ -680,68 +672,6 @@ export const useRecipeStore = defineStore("recipe", {
       if (index < 0) return;
       this.recipes.splice(index, 1, update(this.recipes[index]));
       this.saveRecipes();
-    },
-
-    // --- Recipe Pictures ---
-    loadRecipePictures() {
-      console.warn("Read recipe pictures from idb");
-      get("recipe_pictures").then((val: unknown) => {
-        if (val) {
-          this.recipe_pictures = deserializeRecipePictures(
-            val as SerializedRecipePictures,
-          );
-        }
-      });
-    },
-
-    async saveRecipePictures() {
-      const serialized = await serializeRecipePictures(this.recipe_pictures);
-      set("recipe_pictures", serialized);
-    },
-
-    async setRecipePicture({
-      uuid,
-      picture,
-    }: {
-      uuid: string;
-      picture: File | null;
-    }) {
-      if (picture && (await isAuthenticated())) {
-        try {
-          // Vorhandene Fotos ersetzen; Vorlagen (kind=source) bleiben
-          const existing = await imageApi.list(uuid, "photo");
-          for (const img of existing) {
-            await imageApi.delete(uuid, img.id);
-          }
-          const uploaded = await imageApi.upload(uuid, picture);
-          // Update first_image_id in store so the UI shows the new image
-          const recipe = this.recipes.find((r) => r.recipe_uuid === uuid);
-          if (recipe) {
-            recipe.first_image_id = uploaded.id;
-          }
-          return;
-        } catch (e) {
-          console.warn("Failed to upload image to API, saving locally", e);
-        }
-      }
-      if (!picture && (await isAuthenticated())) {
-        try {
-          const images = await imageApi.list(uuid, "photo");
-          for (const img of images) {
-            await imageApi.delete(uuid, img.id);
-          }
-          // Clear first_image_id in store
-          const recipe = this.recipes.find((r) => r.recipe_uuid === uuid);
-          if (recipe) {
-            recipe.first_image_id = undefined;
-          }
-          return;
-        } catch (e) {
-          console.warn("Failed to delete images via API", e);
-        }
-      }
-      this.recipe_pictures[uuid] = picture ? [picture] : [];
-      this.saveRecipePictures();
     },
 
     // --- Favorites ---

@@ -16,8 +16,6 @@
  * `sub` und gelten beim Lesen nur für denselben angemeldeten Nutzer, sonst
  * wie „kein Cache“; `logout()` verwirft sie (`clearUserData`). Rezeptliste
  * und Details sind für alle Rollen gleich und bleiben.
- *
- * Bilder (`recipe_pictures`) liegen weiterhin im Store (Altbestand).
  */
 
 import { delMany, get, set } from "idb-keyval";
