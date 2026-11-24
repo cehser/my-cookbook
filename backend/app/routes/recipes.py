@@ -17,6 +17,7 @@ from app.models.image import IMAGE_KIND_PHOTO, RecipeImage
 from app.models.recipe import Recipe, pin_revision, unpin_revision
 from app.models.tag import RecipeTag, Tag
 from app.models.user import AppUser
+from app.recipe_nutrition import storable_data
 from app.schemas.recipe import (
     EMPTYING_UPDATE_DETAIL,
     RecipeCreate,
@@ -24,7 +25,6 @@ from app.schemas.recipe import (
     RecipeListResponse,
     RecipeResponse,
     RecipeUpdate,
-    normalize_recipe_data,
     would_empty_recipe,
 )
 from app.services.image_download import (
@@ -263,7 +263,7 @@ async def create_recipe(
     user: AppUser = Depends(require_editor),
     db: AsyncSession = Depends(get_db),
 ):
-    data = normalize_recipe_data(body.data.model_dump())
+    data = storable_data(body.data)
 
     recipe = Recipe(
         recipe_name=body.recipe_name,
@@ -352,7 +352,8 @@ async def update_recipe(
             )
 
     # Vor jeder Änderung am Objekt prüfen: PUT ersetzt `data`, ein Merge gibt es nicht
-    new_data = normalize_recipe_data(body.data.model_dump()) if body.data is not None else None
+    # `nutrition.stale` immer neu, nie aus dem Body (13.2)
+    new_data = storable_data(body.data, recipe.data) if body.data is not None else None
     if new_data is not None and would_empty_recipe(recipe.data, new_data):
         raise HTTPException(status_code=422, detail=EMPTYING_UPDATE_DETAIL)
 
