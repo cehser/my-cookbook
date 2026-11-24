@@ -10,7 +10,8 @@ import { DIFFICULTY_LABELS } from "@/js/recipeLabels";
  * einer Uhr: Gesamtzeit zuerst (Bezeichnung nur für Screenreader), danach
  * die vorhandenen Einzelzeiten mit Kurzbezeichnung, getrennt durch „·“
  * („🕐 1 Std. 40 Min. · Backen 45 Min.“). Der Punkt ist `aria-hidden`,
- * Screenreader hören stattdessen ein Komma.
+ * Screenreader hören stattdessen ein Komma. Er gehört zur Zeit davor (W.67),
+ * damit keine umgebrochene Zeile mit „·“ beginnt.
  */
 const props = defineProps<{
   recipe: Recipe;
@@ -63,12 +64,12 @@ const items = computed(() => {
     <li v-if="times.length" class="info-times">
       <i class="bi bi-clock" aria-hidden="true"></i>
       <span v-for="(t, i) in times" :key="t.key" class="info-time">
-        <template v-if="i">
+        <span v-if="t.hidden" class="visually-hidden">{{ t.hidden }}</span>
+        {{ t.text }}
+        <template v-if="i < times.length - 1">
           <span class="info-sep" aria-hidden="true"> · </span>
           <span class="visually-hidden">, </span>
         </template>
-        <span v-if="t.hidden" class="visually-hidden">{{ t.hidden }}</span>
-        {{ t.text }}
       </span>
     </li>
     <li v-for="item in items" :key="item.key">
@@ -99,7 +100,12 @@ const items = computed(() => {
   overflow-wrap: anywhere;
 }
 
-/* Zeitgruppe bricht zwischen den Zeiten um; die Folgezeile beginnt mit „·“ */
+/*
+ * Zeitgruppe bricht zwischen den Zeiten um (W.67): Jede Zeit hält ihren
+ * nachfolgenden „·“ ohne Umbruch fest, umbrechen kann es nur nach dem Punkt.
+ * Er steht so am Ende der oberen Zeile, die Folgezeile beginnt mit einer Zeit.
+ * Nicht die ganze Gruppe `nowrap`: dann liefe sie bei 375 px über.
+ */
 .info-line .info-times {
   flex-wrap: wrap;
 }
@@ -108,6 +114,7 @@ const items = computed(() => {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
+  white-space: nowrap;
 }
 
 .info-line i,
