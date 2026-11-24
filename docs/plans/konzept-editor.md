@@ -316,7 +316,8 @@ Ohne Abschnitte (Normalfall):
 │ ▢ 400 │▢ g    │▢ Rinderhackfleisch │⋯│
 │ ▢ 1   │▢ Stück│▢ Zwiebel           │⋯│
 │ ▢ 150 │▢ ml   │▢ Rotwein, trocken  │⋯│
-│        ↳ ▢ oder Brühe            ✕  │  ← Notiz nur wenn vorhanden
+│ ┃ 🗨 NOTIZ                          │  ← Notiz nur wenn vorhanden (W.63):
+│ ┃ ▢ oder Brühe                   ✕ │    Beschriftung, Linie ab der Mengenspalte
 │ ▢     │▢      │▢ Salz              │⋯│  ← Menge leer bleibt leer (E-04)
 │ [＋ Zutat]                          │  ← 44 pt, neue Zeile, Fokus auf Menge
 │                                     │
@@ -386,10 +387,13 @@ Mit Abschnitten:
 │      glasig dünsten.             ⋯  │  ← Textfeld wächst mit, 16 px
 │ 2  ▢ Hackfleisch zugeben und        │
 │      krümelig braten.            ⋯  │
-│      ↳ ▢ Bei uns 10 min länger   ✕  │  ← Notiz erscheint sofort mit Fokus (E-15)
+│    ┃ 🗨 NOTIZ                       │  ← Notiz erscheint sofort mit Fokus (E-15)
+│    ┃ ▢ Bei uns 10 min länger     ✕  │
 │ 3  ▢ Mit Rotwein ablöschen …     ⋯  │
 │ [＋ Schritt]                        │
 ```
+
+Zusatzzeilen (W.63, Option A; Notiz am Schritt, Notiz an der Zutat, Verarbeitung) über `components/edit/RowExtra.vue`: sichtbare Beschriftung als `<label>` über dem Feld (Notiz mit `bi-chat-left-text`, Verarbeitung mit `bi-scissors`), senkrechte Linie links, ✕ rechts neben dem Feld in der Spalte des ⋯. Schritt: bündig unter dem Textfeld; Zutat: ab der Mengenspalte (volle Breite fürs Feld am iPhone). Notizen wachsen mit dem Text, die Verarbeitung bleibt einzeilig. Schrift wie `ItemNotes` (klein, gedämpft), auf Touch-Geräten 16 px gegen den Fokus-Zoom.
 
 Nummerierung je Abschnitt oder durchgehend folgt der Entscheidung R-13 (U.4). Der Editor übernimmt sie (E-11).
 
