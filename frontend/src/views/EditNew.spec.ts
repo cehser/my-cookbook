@@ -24,7 +24,7 @@ const { store, toast, choose, confirm, router, route, current, leave, idb } =
     confirm: vi.fn(),
     router: { push: vi.fn(), back: vi.fn(), replace: vi.fn() },
     route: { query: {} as Record<string, string> },
-    current: { value: null as Recipe | null },
+    current: { value: null as Recipe | null, picture: "" },
     leave: { guard: null as null | (() => Promise<boolean> | boolean) },
     idb: new Map<string, unknown>(),
   }));
@@ -54,7 +54,7 @@ vi.mock("@/composables/useRecipeHelper", () => ({
     do_recalc: ref(false),
     selected: ref(0),
     picture_src: ref(""),
-    own_picture_src: ref(""),
+    own_picture_src: ref(current.picture),
     setYieldsUnit: vi.fn(),
     setYieldsValue: vi.fn(),
     loadRecipe: vi.fn(),
@@ -184,6 +184,7 @@ beforeEach(() => {
   });
   store.userSub = "user-a";
   store.recipes = [];
+  current.picture = "";
   localStorage.clear();
   idb.clear();
   leave.guard = null;
@@ -507,5 +508,121 @@ describe("Edit: Fotos im Entwurf eines bestehenden Rezepts", () => {
     // Der fremde Entwurf bleibt unangetastet
     expect(draftKeys()).toEqual(["draft:user-b:r1"]);
     expect(idbKeys()).toEqual(["draftImages:user-b:r1"]);
+  });
+});
+
+describe("Edit: verlinktes Bild entfernen (E6, U.25)", () => {
+  const LINK = "https://example.org/a.jpg";
+  const LINKED = { ...EXISTING, imageurl: LINK } as Recipe;
+  const editImage = (w: VueWrapper) => w.find(".edit-image");
+  const removeButton = (w: VueWrapper) =>
+    w.findAll(".edit-image button").find((b) => b.text() === "Entfernen");
+  const hint = (w: VueWrapper) => w.findComponent({ name: "LinkedImageHint" });
+
+  beforeEach(() => {
+    store.recipes = [LINKED];
+    current.picture = LINK;
+    (store as { canEdit?: boolean }).canEdit = true;
+  });
+  afterEach(() => {
+    delete (store as { canEdit?: boolean }).canEdit;
+  });
+
+  async function openAndRemove() {
+    const w = await open("r1", { flagged: false, existing: LINKED });
+    expect(hint(w).exists()).toBe(true);
+    await removeButton(w)!.trigger("click");
+    await flushPromises();
+    return w;
+  }
+
+  it.each(["saved", "local"] as const)(
+    "Entfernen markiert erst, Speichern sendet `imageurl` leer (%s)",
+    async (status) => {
+      store.setRecipe.mockResolvedValue({ status });
+      const w = await openAndRemove();
+      // Vorgemerkt wie bei einem Foto: Vorschau leer, Hinweis weg, im Entwurf
+      expect(w.text()).toContain("Wird beim Speichern entfernt.");
+      expect(editImage(w).find("img").exists()).toBe(false);
+      expect(hint(w).exists()).toBe(false);
+      expect(recipeOf(w).imageurl).toBe(LINK);
+      expect(idb.get("draftImages:user-a:r1")).toMatchObject({ photo: null });
+      expect(statusText(w)).toBe("Entwurf gesichert");
+
+      await save(w);
+
+      expect(store.setRecipe).toHaveBeenCalledWith(
+        expect.objectContaining({ imageurl: null }),
+      );
+      expect(recipeOf(w).imageurl).toBeNull();
+      expect(editImage(w).find("img").exists()).toBe(false);
+      expect(w.text()).not.toContain("Wird beim Speichern entfernt.");
+      expect(hint(w).exists()).toBe(false);
+      expect(statusText(w)).not.toBe("Nicht gespeichert");
+      expect(w.find(".edit-save").attributes("disabled")).toBeDefined();
+    },
+  );
+
+  it("„Behalten“ nimmt das Entfernen zurück: nichts zu speichern, Link bleibt", async () => {
+    const w = await openAndRemove();
+    const keep = w
+      .findAll(".edit-image-note button")
+      .find((b) => b.text() === "Behalten")!;
+    await keep.trigger("click");
+    await flushPromises();
+
+    expect(hint(w).exists()).toBe(true);
+    expect(idbKeys()).toEqual([]);
+    expect(statusText(w)).toBe("Gespeichert");
+  });
+
+  it("Verwerfen beim Verlassen: Markierung und Entwurf weg, Link unverändert", async () => {
+    const w = await openAndRemove();
+    expect(await leaveWith("discard")).toBe(true);
+    expect(idbKeys()).toEqual([]);
+    expect(recipeOf(w).imageurl).toBe(LINK);
+    expect(store.setRecipe).not.toHaveBeenCalled();
+  });
+
+  it("Entwurf: Markierung übersteht das Schließen, Speichern leert danach den Link", async () => {
+    await openAndRemove();
+    expect(await leaveWith("keep")).toBe(true);
+    wrappers.splice(0).forEach((x) => x.unmount());
+
+    const again = await open("r1", { flagged: false, existing: LINKED });
+    expect(again.text()).toContain("Wird beim Speichern entfernt.");
+    expect(hint(again).exists()).toBe(false);
+
+    store.setRecipe.mockResolvedValue({ status: "saved" });
+    await save(again);
+    expect(store.setRecipe).toHaveBeenCalledWith(
+      expect.objectContaining({ imageurl: null }),
+    );
+  });
+
+  it("Speichern scheitert: Link und Markierung bleiben, „Behalten“ holt das Bild zurück", async () => {
+    // Gesendeten Stand beim Aufruf festhalten (das Objekt ist der Editor)
+    const sent: unknown[] = [];
+    store.setRecipe.mockImplementation(async (r: Recipe) => {
+      sent.push(r.imageurl);
+      return { status: "failed", error: new Error("x") };
+    });
+    const w = await openAndRemove();
+    await save(w);
+
+    expect(sent).toEqual([null]);
+    expect(recipeOf(w).imageurl).toBe(LINK);
+    expect(w.text()).toContain("Wird beim Speichern entfernt.");
+  });
+
+  it("Foto ersetzt den Link: Speichern sendet `imageurl` leer (kein Download)", async () => {
+    store.setRecipe.mockResolvedValue({ status: "saved" });
+    const w = await open("r1", { flagged: false, existing: LINKED });
+    await chooseImage(w);
+    await save(w);
+    expect(store.setRecipe).toHaveBeenCalledWith(
+      expect.objectContaining({ imageurl: null }),
+    );
+    expect(idbKeys()).toEqual(["imageUploads:user-a:r1"]);
   });
 });

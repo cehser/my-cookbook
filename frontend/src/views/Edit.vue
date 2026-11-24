@@ -217,6 +217,7 @@ async function saveRecipe(): Promise<boolean> {
   recipe.lastUpdated = new Date().toISOString();
   const uuid = recipe.recipe_uuid;
   const changes = images.current();
+  const restoreLink = images.dropLinkedImage(recipe, changes);
   const json = JSON.stringify(recipe);
   saving.value = true;
   try {
@@ -224,7 +225,10 @@ async function saveRecipe(): Promise<boolean> {
     const status = isNew.value
       ? await newMode.create(recipe)
       : await saveExisting(recipe);
-    if (!status) return false;
+    if (!status) {
+      restoreLink();
+      return false;
+    }
     await images.commit(uuid, changes, status);
     // Nur verwerfen, was gespeichert wurde (nicht spätere Eingaben)
     if (currentJson.value === json) discardDraft();

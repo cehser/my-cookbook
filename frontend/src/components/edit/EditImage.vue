@@ -6,8 +6,9 @@ import type { Recipe } from "@/types/recipe";
 /**
  * Bild im Editor (Konzept 5.1, E-10): Vorschau mit Alt-Text, „Foto wählen“
  * bzw. „Foto ersetzen“, „Entfernen“ nur bei echtem Bild (nicht auf dem
- * Platzhalter). Kein „hierher ziehen“. Hochgeladen bzw. entfernt wird erst
- * beim Speichern (Aufrufer, `file` und `deleteImage`). Mit `linkedRecipeId`
+ * Platzhalter; ein nur verlinktes Bild zählt mit, U.25). Kein „hierher
+ * ziehen“. Hochgeladen bzw. entfernt wird erst beim Speichern (Aufrufer,
+ * `file` und `deleteImage`; der leert dann auch `imageurl`). Mit `linkedRecipeId`
  * steht darunter „Bild nur verlinkt“ mit „Bild übernehmen“ (E6, U.22; sofort
  * auf dem Server, nicht erst beim Speichern), Sichtbarkeit entscheidet der
  * Aufrufer; ein gewähltes oder zum Entfernen markiertes Foto blendet ihn aus.
