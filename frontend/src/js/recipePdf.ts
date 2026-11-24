@@ -4,12 +4,13 @@ import { infoTimes } from "./formatRecipeTime";
 import { DIFFICULTY_LABELS, haccpEntries } from "./recipeLabels";
 import { formatScaledAmount } from "./quantity";
 import { textList } from "./textList";
+import { nutritionLine } from "./nutrition";
 
 /**
  * PDF eines Rezepts als pdfmake-Dokumentdefinition (10.1). Reine Funktion
  * ohne pdfmake: Erzeugt wird in `js/pdfRenderer.ts` (nachgeladen).
  *
- * Aufbau (A4 hochkant): Kopf (Titel, Untertitel, Infozeile, Tags), Bild,
+ * Aufbau (A4 hochkant): Kopf (Titel, Untertitel, Infozeile, Nährwerte, Tags), Bild,
  * Notizen, Hauptteil je Abschnitt in zwei Spalten (Zutaten schmal links,
  * Schritte breit rechts, Nummern je Abschnitt, R-13), Quelle und Autor.
  * Fußzeile jeder Seite: Rezeptname und Seitenzahl.
@@ -186,6 +187,9 @@ function header(recipe: Recipe, scaling: PdfScaling): PdfContent[] {
   if (subtitle) out.push({ text: subtitle, style: "subtitle" });
   const info = infoLine(recipe, scaling);
   if (info) out.push({ text: info, style: "info" });
+  // Nährwerte (13.2): nur die kompakte Zeile, Formatierung wie die Ansicht
+  const nutrition = nutritionLine(recipe);
+  if (nutrition) out.push({ text: nutrition, style: "nutrition" });
   const tags = cleanList(recipe.tags);
   if (tags.length) out.push({ text: tags.join(SEP_TIGHT), style: "tags" });
   return out;
@@ -365,6 +369,7 @@ export function recipePdfDefinition(
       title: { fontSize: 22, bold: true, lineHeight: 1.1 },
       subtitle: { fontSize: 12, color: MUTED, margin: [0, 2, 0, 0] },
       info: { fontSize: 10, margin: [0, 6, 0, 0] },
+      nutrition: { fontSize: 9, color: MUTED, margin: [0, 3, 0, 0] },
       tags: { fontSize: 8, color: LIGHT, margin: [0, 3, 0, 0] },
       h2: { fontSize: 13, bold: true, margin: [0, 0, 0, 6] },
       h3: { fontSize: 11, bold: true, margin: [0, 4, 0, 6] },

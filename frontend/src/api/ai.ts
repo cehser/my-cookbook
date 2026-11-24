@@ -10,7 +10,7 @@ import { api, ApiError, ApiTimeoutError } from "./client";
 import type { Recipe } from "@/types/recipe";
 
 /** Gesamtdauer eines AI-Aufrufs. Über dem Backend-Timeout (120 s), unter nginx (150 s). */
-const AI_TIMEOUT_MS = 135_000;
+export const AI_TIMEOUT_MS = 135_000;
 
 /** Wie MAX_IMAGE_MB / MAX_TOTAL_MB / MAX_PAGES im Backend; Gesamtgrenze = client_max_body_size in prod.conf. */
 export const MAX_IMAGE_MB = 10;

@@ -18,6 +18,7 @@ import MobileIngredientsBar from "@/components/recipe/display/MobileIngredientsB
 import StepSection from "@/components/recipe/display/StepSection.vue";
 import RecipeHeader from "@/components/recipe/display/RecipeHeader.vue";
 import RecipeNotes from "@/components/recipe/display/RecipeNotes.vue";
+import RecipeNutrition from "@/components/recipe/display/RecipeNutrition.vue";
 import RecipeSource from "@/components/recipe/display/RecipeSource.vue";
 import { effectiveSections } from "@/js/recipeSections";
 import type { Recipe } from "@/types/recipe";
@@ -32,13 +33,20 @@ const props = withDefaults(
     localStatus?: "pending" | "rejected" | null;
     /** Rezeptname als `h1` der Seite; in der Vorschau des Editors `h2` */
     titleTag?: "h1" | "h2";
+    /** Knopf „Neu schätzen“ an veralteten Nährwerten (13.2), `null` = keiner */
+    nutritionAction?: { busy: boolean; disabled: boolean } | null;
+    /** Nährwerte zeigen; die Vorschau im Editor nicht (`stale` kennt erst der Server) */
+    withNutrition?: boolean;
   }>(),
   {
     editMode: false,
     localStatus: null,
     titleTag: "h1",
+    nutritionAction: null,
+    withNutrition: true,
   },
 );
+const emit = defineEmits<{ "estimate-nutrition": [] }>();
 
 // Portionen: nur Anzeige, das Rezept bleibt unverändert
 const { portions, unit, factor, hasYields, setPortions } = usePortions(
@@ -229,6 +237,12 @@ defineExpose({ reinitObserver, scaling });
           <RecipeHeader v-bind="headerProps" :title-tag="titleTag" />
 
           <div class="card-body">
+            <RecipeNutrition
+              v-if="withNutrition && !editMode"
+              :recipe="recipe"
+              :action="nutritionAction"
+              @estimate="emit('estimate-nutrition')"
+            />
             <RecipeNotes :notes="recipe.notes" />
             <h2 class="h3">Zubereitung</h2>
             <StepSection
@@ -254,6 +268,12 @@ defineExpose({ reinitObserver, scaling });
       <div class="card rounded-0">
         <RecipeHeader v-bind="headerProps" :title-tag="titleTag" />
         <div class="card-body">
+          <RecipeNutrition
+            v-if="withNutrition && !editMode"
+            :recipe="recipe"
+            :action="nutritionAction"
+            @estimate="emit('estimate-nutrition')"
+          />
           <RecipeNotes :notes="recipe.notes" />
           <h2 class="h3">Zubereitung</h2>
           <StepSection

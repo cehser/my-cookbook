@@ -133,6 +133,25 @@ export function adoptImageFailedMessage(error: unknown): string {
 }
 
 /**
+ * Nährwerte nicht geschätzt (13.2): Grund vom Server (409 inzwischen
+ * geändert, 422 ohne Zutaten, 429/502/503/504 von der KI), sonst wie beim
+ * Speichern.
+ */
+export function nutritionFailedMessage(error: unknown): string {
+  if (error instanceof ApiTimeoutError) {
+    return "Nährwerte nicht geschätzt: Die KI braucht zu lange, bitte erneut versuchen.";
+  }
+  if (
+    error instanceof ApiError &&
+    [409, 422, 429, 502, 503, 504].includes(error.status)
+  ) {
+    const reason = serverReason(error.detail);
+    if (reason) return `Nährwerte nicht geschätzt: ${reason}.`;
+  }
+  return `Nährwerte nicht geschätzt: ${rejectReason(error)}.`;
+}
+
+/**
  * Bearbeitung eines vorgemerkten Rezepts, das der Server als fremd abgelehnt
  * hat (`stillRejected`): bleibt nur auf diesem Gerät, wird nicht übertragen.
  */

@@ -21,6 +21,7 @@ const { store, push, toast, current, view, recent } = vi.hoisted(() => ({
     removeFavorite: vi.fn(),
     appendRecipe: vi.fn(),
     loadCompleteRecipe: vi.fn(),
+    estimateNutrition: vi.fn(),
   },
   push: vi.fn(),
   toast: vi.fn(),
@@ -575,5 +576,119 @@ describe("Recipe: Duplizieren (R-15, 7.1)", () => {
       expect.stringContaining("nicht dupliziert"),
       "danger",
     );
+  });
+});
+
+describe("Recipe: Nährwerte schätzen (13.2)", () => {
+  const estimated = {
+    per_portion: { kcal: 400, protein_g: 10, fat_g: 10, carbs_g: 50 },
+    portions: 4,
+    items: [],
+    basis: "b",
+    model: "m",
+    estimated_at: "2026-11-24T12:00:00+00:00",
+    stale: false,
+  };
+
+  function setOnline(online: boolean) {
+    Object.defineProperty(navigator, "onLine", {
+      configurable: true,
+      get: () => online,
+    });
+    window.dispatchEvent(new Event(online ? "online" : "offline"));
+  }
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    store.localStatus = () => null;
+    delete current.listOnly;
+    delete current.nutrition;
+    setOnline(true);
+  });
+
+  afterEach(() => setOnline(true));
+
+  const entry = (w: ReturnType<typeof render>) =>
+    w.findAll("[role='menuitem']").find((b) => b.text().includes("Nährwerte"));
+
+  it("nur für Bearbeiter", async () => {
+    let w = render({ role: "readonly" });
+    await openMenu(w);
+    expect(entry(w)).toBeUndefined();
+    w.unmount();
+
+    w = render({ role: "editor" });
+    await openMenu(w);
+    expect(entry(w)?.text()).toBe("Nährwerte schätzen");
+  });
+
+  it("nicht für vorgemerkte Rezepte und Listenzeilen", async () => {
+    store.localStatus = () => "pending";
+    let w = render({ role: "editor" });
+    await openMenu(w);
+    expect(entry(w)).toBeUndefined();
+    w.unmount();
+
+    store.localStatus = () => null;
+    current.listOnly = true;
+    w = render({ role: "editor" });
+    await openMenu(w);
+    expect(entry(w)).toBeUndefined();
+  });
+
+  it("offline gesperrt", async () => {
+    setOnline(false);
+    const w = render({ role: "editor" });
+    await openMenu(w);
+    expect(entry(w)?.attributes("aria-disabled")).toBe("true");
+    expect(entry(w)?.text()).toContain("nur mit Verbindung");
+  });
+
+  it("schätzt, übernimmt die Werte und meldet Erfolg", async () => {
+    let resolve!: (r: Recipe) => void;
+    store.estimateNutrition.mockReturnValue(
+      new Promise<Recipe>((r) => (resolve = r)),
+    );
+    const w = render({ role: "editor" });
+    await openMenu(w);
+    await entry(w)!.trigger("click");
+    expect(store.estimateNutrition).toHaveBeenCalledWith("r1");
+    expect(toast).toHaveBeenCalledWith(
+      expect.stringContaining("bis zu zwei Minuten"),
+      "info",
+    );
+
+    // Ladezustand im Menü
+    await openMenu(w);
+    expect(entry(w)?.text()).toContain("werden geschätzt");
+    expect(entry(w)?.attributes("aria-disabled")).toBe("true");
+
+    resolve({ ...current, nutrition: estimated });
+    await flushPromises();
+    expect(current.nutrition).toEqual(estimated);
+    expect(toast).toHaveBeenLastCalledWith("Nährwerte geschätzt.", "success");
+
+    // Menü ist noch offen (der Eintrag im Ladezustand schließt es nicht)
+    expect(entry(w)?.text()).toBe("Nährwerte neu schätzen");
+  });
+
+  it("Fehler: Grund vom Server als Meldung, Werte bleiben", async () => {
+    store.estimateNutrition.mockRejectedValue(
+      new ApiError(
+        502,
+        JSON.stringify({
+          detail: "Schätzung nicht stimmig, bitte erneut versuchen.",
+        }),
+      ),
+    );
+    const w = render({ role: "editor" });
+    await openMenu(w);
+    await entry(w)!.trigger("click");
+    await flushPromises();
+    expect(toast).toHaveBeenLastCalledWith(
+      "Nährwerte nicht geschätzt: Schätzung nicht stimmig, bitte erneut versuchen.",
+      "danger",
+    );
+    expect(current.nutrition).toBeUndefined();
   });
 });

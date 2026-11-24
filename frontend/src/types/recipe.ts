@@ -28,6 +28,38 @@ export interface Yield {
   value: number;
 }
 
+/** Nährwerte (13.2): kcal und Gramm */
+export interface NutritionValues {
+  kcal: number;
+  protein_g: number;
+  fat_g: number;
+  carbs_g: number;
+}
+
+/** Annahme der KI zu einer Zutat (ganze Rezeptmenge) */
+export interface NutritionItem extends NutritionValues {
+  ingredient: string;
+  grams: number;
+}
+
+/**
+ * KI-Schätzung der Nährwerte (13.2), vom Backend nachgerechnet und
+ * gespeichert. asis und stale setzt nur das Backend; das Frontend
+ * schickt das Feld beim Speichern unverändert mit.
+ */
+export interface Nutrition {
+  per_portion: NutritionValues;
+  /** Portionen bei der Schätzung, 
+ull: Werte für das ganze Rezept */
+  portions: number | null;
+  items: NutritionItem[];
+  basis: string;
+  model: string;
+  estimated_at: string;
+  /** Zutaten oder Portionen seit der Schätzung geändert */
+  stale: boolean;
+}
+
 export interface Recipe {
   recipe_uuid: string;
   recipe_name: string;
@@ -48,6 +80,8 @@ export interface Recipe {
   steps: Step[];
   imageurl?: string | null;
   recalc_exp?: number;
+  /** KI-Schätzung (13.2), nur Anzeige; der Editor zeigt sie nicht */
+  nutrition?: Nutrition;
   sections: Section[];
   lastUpdated: string;
   first_image_id?: string;

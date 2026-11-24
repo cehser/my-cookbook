@@ -22,6 +22,7 @@ import AppMenu from "@/components/common/AppMenu.vue";
 import { recipeLookupState } from "@/js/recipeLookup";
 import LinkedImageHint from "@/components/recipe/ui/LinkedImageHint.vue";
 import { applyAdoptedImage, showLinkedImageHint } from "@/js/linkedImage";
+import { useNutritionEstimate } from "@/composables/useNutritionEstimate";
 import type { Recipe } from "@/types/recipe";
 
 const props = defineProps<{ id: string }>();
@@ -84,6 +85,9 @@ const linkedImageHint = computed(() =>
       !!store.localStatus(current_recipe.value.recipe_uuid),
   }),
 );
+
+// Nährwerte schätzen (13.2): Bearbeiter, Rezept auf dem Server, vollständig
+const nutrition = useNutritionEstimate(current_recipe, mayEdit);
 
 function onImageAdopted(adopted: Recipe) {
   if (current_recipe.value?.recipe_uuid !== adopted.recipe_uuid) return;
@@ -251,6 +255,40 @@ function goBack() {
               <i class="bi bi-download" aria-hidden="true"></i> Als Datei
               exportieren
             </button>
+            <template v-if="nutrition.available.value">
+              <div
+                v-if="nutrition.busy.value"
+                role="menuitem"
+                aria-disabled="true"
+              >
+                <span
+                  class="spinner-border spinner-border-sm"
+                  aria-hidden="true"
+                ></span>
+                Nährwerte werden geschätzt …
+              </div>
+              <div
+                v-else-if="!nutrition.online.value"
+                role="menuitem"
+                aria-disabled="true"
+              >
+                <i class="bi bi-fire" aria-hidden="true"></i> Nährwerte schätzen
+                geht nur mit Verbindung
+              </div>
+              <button
+                v-else
+                type="button"
+                role="menuitem"
+                @click="nutrition.estimate"
+              >
+                <i class="bi bi-fire" aria-hidden="true"></i>
+                {{
+                  nutrition.hasEstimate.value
+                    ? "Nährwerte neu schätzen"
+                    : "Nährwerte schätzen"
+                }}
+              </button>
+            </template>
             <hr role="separator" class="dropdown-divider" />
           </template>
           <!-- Lesen genügt (10.1) -->
@@ -338,6 +376,8 @@ function goBack() {
         :recipe="current_recipe"
         :image-src="own_picture_src"
         :local-status="store.localStatus(current_recipe.recipe_uuid)"
+        :nutrition-action="nutrition.action.value"
+        @estimate-nutrition="nutrition.estimate"
       >
         <template #after-steps>
           <!-- Nur für Bearbeiter, die Leseansicht bleibt ruhig (E6) -->

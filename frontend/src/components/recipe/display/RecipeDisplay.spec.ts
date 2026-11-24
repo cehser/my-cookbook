@@ -625,3 +625,88 @@ describe("RecipeDisplay: Rezeptinhalt (U.4)", () => {
     },
   );
 });
+
+describe("RecipeDisplay: Nährwerte (13.2)", () => {
+  const nutrition = (
+    extra: Partial<NonNullable<Recipe["nutrition"]>> = {},
+  ) => ({
+    per_portion: { kcal: 418, protein_g: 15, fat_g: 25, carbs_g: 39 },
+    portions: 6,
+    items: [
+      {
+        ingredient: "Hackfleisch",
+        grams: 600,
+        kcal: 1500,
+        protein_g: 1,
+        fat_g: 1,
+        carbs_g: 0,
+      },
+    ],
+    basis: "b",
+    model: "m",
+    estimated_at: "2026-11-24T12:00:00+00:00",
+    stale: false,
+    ...extra,
+  });
+
+  it.each([1024, 375])(
+    "zeigt die kompakte Zeile mit Annahmen (%i px)",
+    async (width) => {
+      const w = await render(lasagne({ nutrition: nutrition() }), width);
+      const block = w.find(".recipe-nutrition");
+      expect(block.find("summary").text()).toContain(
+        "≈ 420 kcal · 15 g Eiweiß · 25 g Fett · 39 g KH je Portion (geschätzt)",
+      );
+      expect(block.find("summary .visually-hidden").text()).toContain(
+        "420 Kilokalorien",
+      );
+      expect(block.find(".nutrition-items").text()).toContain("Hackfleisch");
+      expect(block.find(".nutrition-items").text()).toContain(
+        "600 g · 1.500 kcal",
+      );
+      expect(block.text()).not.toContain("veraltet");
+    },
+  );
+
+  it("ohne yields bei der Schätzung: je Rezept", async () => {
+    const w = await render(
+      lasagne({ nutrition: nutrition({ portions: null }) }),
+    );
+    expect(w.find(".recipe-nutrition summary").text()).toContain(
+      "je Rezept (geschätzt)",
+    );
+  });
+
+  it("ohne Nährwerte, in der Editor-Vorschau und im Bearbeiten-Modus nichts", async () => {
+    let w = await render(lasagne());
+    expect(w.find(".recipe-nutrition").exists()).toBe(false);
+    w.unmount();
+
+    w = mount(RecipeDisplay, {
+      props: {
+        recipe: lasagne({ nutrition: nutrition() }),
+        imageSrc: "",
+        withNutrition: false,
+      },
+    });
+    expect(w.find(".recipe-nutrition").exists()).toBe(false);
+    await w.setProps({ withNutrition: true, editMode: true });
+    expect(w.find(".recipe-nutrition").exists()).toBe(false);
+    w.unmount();
+  });
+
+  it("veraltet: Hinweis, „Neu schätzen“ nur mit Aktion", async () => {
+    const w = await render(lasagne({ nutrition: nutrition({ stale: true }) }));
+    expect(w.find(".nutrition-stale").text()).toContain("veraltet");
+    expect(w.find(".nutrition-stale button").exists()).toBe(false);
+
+    await w.setProps({ nutritionAction: { busy: false, disabled: false } });
+    await w.find(".nutrition-stale button").trigger("click");
+    expect(w.emitted("estimate-nutrition")).toHaveLength(1);
+
+    await w.setProps({ nutritionAction: { busy: false, disabled: true } });
+    expect(
+      w.find(".nutrition-stale button").attributes("disabled"),
+    ).toBeDefined();
+  });
+});

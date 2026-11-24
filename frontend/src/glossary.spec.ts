@@ -11,6 +11,10 @@ const FORBIDDEN: { pattern: RegExp; use: string }[] = [
   { pattern: /\bUnits\b/, use: "Portionen" },
   // „Freigabe“ nur für das Freischalten wartender Nutzer, nie für Links
   { pattern: /\bFreigaben\b/, use: "Geteilte Links" },
+  // Nährwerte (13.2)
+  { pattern: /\bProteine?\b/, use: "Eiweiß" },
+  { pattern: /\bKalorien\b/, use: "kcal bzw. Kilokalorien" },
+  { pattern: /\bKohlehydrate/, use: "Kohlenhydrate" },
 ];
 
 const sources = import.meta.glob<string>(

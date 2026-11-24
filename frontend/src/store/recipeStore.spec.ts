@@ -55,6 +55,7 @@ vi.mock("@/api/recipes", () => ({
     update: vi.fn(),
     delete: vi.fn(),
     adoptImage: vi.fn(),
+    estimateNutrition: vi.fn(),
   },
 }));
 vi.mock("@/api/favorites", () => ({
@@ -2378,5 +2379,60 @@ describe("recipeStore.adoptLinkedImage (U.22)", () => {
     expect(store.recipes[0]).toEqual(row);
     expect(writeRecipeDetail).not.toHaveBeenCalled();
     expect(writeRecipes).not.toHaveBeenCalled();
+  });
+});
+
+describe("recipeStore.estimateNutrition (13.2)", () => {
+  it("Detail-Cache mit der Revision der Antwort, Listenzeile bleibt Listenzeile", async () => {
+    vi.mocked(writeRecipes).mockResolvedValue(undefined);
+    const nutrition = {
+      per_portion: { kcal: 400, protein_g: 1, fat_g: 1, carbs_g: 1 },
+      portions: 4,
+      items: [],
+      basis: "b",
+      model: "m",
+      estimated_at: "2026-11-24T12:00:00+00:00",
+      stale: false,
+    };
+    vi.mocked(recipeApi.estimateNutrition).mockResolvedValue({
+      ...detail("r1", "Apfelkuchen", "USER-A", {
+        ingredients: [{ name: "Äpfel", amounts: [], section: "" }],
+        nutrition,
+      }),
+      updated_at: "2026-11-24T12:00:00Z",
+    });
+    const store = useRecipeStore();
+    store.recipes = [
+      listItemToRecipe({
+        id: "r1",
+        recipe_name: "Apfelkuchen",
+        first_image_id: null,
+      } as RecipeListItem),
+    ];
+
+    const recipe = await store.estimateNutrition("r1");
+
+    expect(recipeApi.estimateNutrition).toHaveBeenCalledWith("r1");
+    expect(recipe.nutrition).toEqual(nutrition);
+    expect(writeRecipeDetail).toHaveBeenCalledWith(
+      expect.objectContaining({ recipe_uuid: "r1", nutrition }),
+      "rev-r1",
+    );
+    expect(store.recipes[0]).toMatchObject({
+      listOnly: true,
+      lastUpdated: "2026-11-24T12:00:00Z",
+    });
+    expect(store.recipes[0].nutrition).toBeUndefined();
+  });
+
+  it("Fehler: geworfen, nichts geschrieben", async () => {
+    vi.mocked(recipeApi.estimateNutrition).mockRejectedValue(
+      new ApiError(409, '{"detail":"Rezept wurde inzwischen geändert"}'),
+    );
+    const store = useRecipeStore();
+    await expect(store.estimateNutrition("r1")).rejects.toBeInstanceOf(
+      ApiError,
+    );
+    expect(writeRecipeDetail).not.toHaveBeenCalled();
   });
 });

@@ -3,6 +3,7 @@
  */
 
 import { api } from "@/api/client";
+import { AI_TIMEOUT_MS } from "@/api/ai";
 
 // --- Response types (matching backend schemas) ---
 
@@ -147,6 +148,20 @@ export const recipeApi = {
       `/recipes/${encodeURIComponent(id)}/image-from-url`,
       undefined,
       { timeoutMs: ADOPT_IMAGE_TIMEOUT_MS },
+    );
+  },
+
+  /**
+   * Nährwerte per KI schätzen (13.2): Der Server speichert sie in
+   * `data.nutrition` und antwortet wie `get`. Liegt unter `/ai/` (Zeitbudget
+   * des KI-Imports). 409 (inzwischen geändert), 422 (ohne Zutaten), 502/503/504
+   * mit Klartext-`detail`.
+   */
+  estimateNutrition(id: string) {
+    return api.post<RecipeDetail>(
+      `/ai/recipes/${encodeURIComponent(id)}/nutrition`,
+      undefined,
+      { timeoutMs: AI_TIMEOUT_MS },
     );
   },
 
