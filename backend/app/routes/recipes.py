@@ -30,7 +30,7 @@ from app.schemas.recipe import (
 from app.services.image_download import (
     ImageDownloadError,
     adopt_linked_image,
-    linked_image_url,
+    adopt_linked_image_on_save,
 )
 from app.services.images import delete_recipe_files
 from app.services.recipe_tags import sync_tags
@@ -74,27 +74,6 @@ async def _get_first_image_id(recipe_id: uuid.UUID, db: AsyncSession) -> uuid.UU
         .limit(1)
     )
     return result.scalar_one_or_none()
-
-
-async def _auto_download_imageurl(
-    recipe: Recipe, db: AsyncSession, uploaded_by: uuid.UUID | None = None
-) -> None:
-    """Verlinktes Bild beim Speichern übernehmen; scheitert es, bleibt ``imageurl`` (geloggt)."""
-    if linked_image_url(recipe) is None:
-        return
-    try:
-        await adopt_linked_image(recipe, db, uploaded_by)
-    except ImageDownloadError as e:
-        log.warning("Bild-Link von Rezept %s nicht übernommen: %s", recipe.id, e)
-        return
-    except Exception:
-        # Letzter Rückfall: Speichern scheitert nie am Bild, der Link bleibt
-        log.exception("Bild-Link von Rezept %s nicht übernommen (unerwartet)", recipe.id)
-        return
-    # cloud_images (Altbestand) entfällt mit dem gespeicherten Bild
-    data = dict(recipe.data or {})
-    data.pop("cloud_images", None)
-    recipe.data = data
 
 
 def _recipe_to_list_item(
@@ -276,8 +255,8 @@ async def create_recipe(
             ) from err
         raise
 
-    # Auto-download imageurl if present
-    await _auto_download_imageurl(recipe, db, user.oidc_sub)
+    # Verlinktes Bild übernehmen (mit Foto: Link leeren, kein Download)
+    await adopt_linked_image_on_save(recipe, db, user.oidc_sub)
 
     if body.tags:
         await sync_tags(recipe.id, body.tags, db)
@@ -329,8 +308,8 @@ async def update_recipe(
     recipe.updated_by = user.oidc_sub
     recipe.updated_at = func.now()
 
-    # Auto-download imageurl if present
-    await _auto_download_imageurl(recipe, db, user.oidc_sub)
+    # Verlinktes Bild übernehmen (mit Foto: Link leeren, kein Download)
+    await adopt_linked_image_on_save(recipe, db, user.oidc_sub)
 
     if body.tags is not None:
         await sync_tags(recipe_id, body.tags, db)
@@ -359,6 +338,12 @@ async def update_recipe(
                 "`imageurl` bleibt."
             )
         },
+        409: {
+            "description": (
+                "Rezept hat schon ein Foto (auch durch eine gleichzeitige Anfrage); nichts "
+                "geladen, `imageurl` bleibt. `detail` als Klartext."
+            )
+        },
         502: {"description": "Bild nicht erreichbar; `detail` als Klartext, `imageurl` bleibt."},
     },
 )
@@ -374,7 +359,7 @@ async def adopt_recipe_image(
     except ImageDownloadError as e:
         await db.rollback()
         log.info("Bild-Link von Rezept %s nicht übernommen: %s", recipe_id, e)
-        status = 502 if e.kind == "unreachable" else 422
+        status = {"unreachable": 502, "has_photo": 409}.get(e.kind, 422)
         raise HTTPException(status_code=status, detail=str(e)) from e
 
     recipe.updated_by = user.oidc_sub
