@@ -11,7 +11,13 @@
 - `9617c32` feat(frontend): Lock-Helfer für die Übertragung über Tabs
 - `bee23c6` feat(frontend): Favoriten offline vormerken und übertragen
 - `ef6e82a` docs: Favoriten-Vormerkung und tabsichere Vormerkungen in Rule und Plan 12
-- (dieser Bericht)
+- `cd48923` docs: Bericht W.54
+- Nacharbeit 1:
+  - `850a87c` docs: stillOpen und parallele Übertragung richtigstellen
+  - `270ca64` fix(frontend): Stern sendet den aktuell vorgemerkten Zustand
+  - `9281e7a` test(frontend): Wettläufe beim Stern und Lock auf Store-Ebene
+  - `af7d348` docs: Stern sendet den aktuellen Zustand (Rule Favoriten)
+  - (Berichtsergänzung)
 
 ## Verifikation
 - `npm run lint:check` → grün (20,8 s)
@@ -54,7 +60,22 @@
 
   Eine Kette darum hätte nur noch auf andere Zugriffe dieses Tabs gewartet, die IndexedDB ohnehin ordnet.
 - **Bleibt:** die In-Memory-Merker `removing`, `deleting`, `transferring` und `held` sowie Single-Flight (`transferInFlight`), `settle`, `foreign`, Ersteller-Abgleich, Fristen und `onlyNew`. Alle bestehenden Specs sind grün.
-- **Spec-Mocks:** `updatePendingCreates` liest, ändert und schreibt in einem Zug. In `recipeStore.spec.ts` wartet der Mock zusätzlich auf noch offene `readPendingCreates`, wie IndexedDB es mit früher begonnenen Lesungen tut. Ohne dieses Warten schlug „Löschen, während ein Abruf die Vormerkung liest“ fehl, weil der Mock die IDB-Reihenfolge nicht abbildete; der Code ist nicht fehlerhaft. Tabsicherheit wird nicht über diese Mocks bewiesen, sondern in `offlineCache.spec.ts`: echtes `offlineCache` und zwei Modulinstanzen über einer gemeinsamen Map.
+- **Spec-Mocks:** `updatePendingCreates` liest, ändert und schreibt in einem Zug. Tabsicherheit wird nicht über diese Mocks bewiesen, sondern in `offlineCache.spec.ts`: echtes `offlineCache` und zwei Modulinstanzen über einer gemeinsamen Map.
+- **Warum der Mock in `recipeStore.spec.ts` auf früher begonnene Lesungen wartet** (Nacharbeit 1, Befund 4):
+  - **Welcher Test:** Ohne das Warten scheiterte `recipeStore.spec.ts` „Löschen, während ein Abruf die Vormerkung liest: kommt nicht zurück“. Das gelöschte `lokal-1` stand wieder in der Liste.
+  - **Ablauf im Test:**
+    1. Ein Listenabruf beginnt eine Lesung der Vormerkung; sie ist verzögert und liefert den Stand von vor dem Löschen.
+    2. Danach ruft der Test `deleteRecipe("lokal-1")` → `markDeleted`.
+    3. `readPending` wertet nach der Lesung `removing ∪ deleting` aus. Nur über diese Merker blendet es das Rezept aus, denn der gelesene Schnappschuss kennt die Löschung nicht.
+  - **Wie die echte IndexedDB das ordnet:**
+    - Die Lesung (`get`) ist eine readonly-Transaktion, die vor der readwrite-Transaktion von `markDeleted` (`update`) entsteht.
+    - Nach der IDB-Spezifikation (W3C Indexed Database API, „Transaction scheduling“) beginnt eine readwrite-Transaktion erst, wenn alle vorher erzeugten Transaktionen mit überlappendem Bereich beendet sind. Sie wartet also auf die Lesung.
+    - `removing.delete(uuid)` läuft erst im `finally` nach dem Abschluss der Schreibtransaktion. Die Auswertung in `readPending` hängt dagegen in Microtasks direkt am Erfolg der Lesung, also vor dem frühesten Schreibzeitpunkt. Die Lesung sieht deshalb `removing` noch gesetzt.
+    - Vorher erzwang die `locked`-Kette dieselbe Reihenfolge je Tab: `markDeleted` stand hinter der begonnenen Lesung.
+  - **Fehler des Mocks, nicht des Codes:** Der erste Mock schrieb sofort beim Aufruf, also vor dem Ende der früher begonnenen Lesung. Das tut IndexedDB nie. Dadurch war `removing` schon wieder leer, als die alte Lesung ausgewertet wurde.
+    - Der Code verlässt sich auf genau die IDB-Garantie, die vorher die Kette lieferte.
+    - Der Mock bildet nur diese Garantie nach (`Promise.allSettled` über die offenen `readPendingCreates`-Ergebnisse) und kaschiert keinen Fehler.
+    - In WebKit am Gerät nicht geprüft (12.10).
 
 ## Mitgenommen
 - nichts
@@ -63,7 +84,34 @@
 - keine
 
 ## Nacharbeit
-- keine
+Runde 1, 12:48 – 12:56 (8 min):
+
+**1. Veraltete Doku** → `850a87c`
+- Rule „Vormerkung“: `stillOpen` ist eine einzelne Lesung. Eine Löschung danach überlässt das `DELETE` dem Lauf (`transferring`).
+- Kommentar in `transferPendingLocked`: Mit `navigator.locks` kehrt ein paralleler Aufruf ohne Lauf zurück. Nur ohne Locks teilen parallele Aufrufer den Single-Flight der Anlagen.
+
+**2. „Letzter Zustand gewinnt“ beim sofortigen Senden** → `270ca64`, Rule `af7d348`
+- `sendFavorite` liest jetzt in `inOrder` den aktuellen Eintrag und sendet dessen Aktion. Ohne Eintrag sendet es nichts, wie der Übertragungslauf (gemeinsamer Helfer `currentAction`).
+- Nur ohne `sub` oder bei nicht lesbarer Vormerkung geht die angetippte Aktion raus. Das ist der Rückfall wie vor W.54; ein Eintrag zum Lesen existiert dann ohnehin nicht.
+
+**3. Abnahme-Tests** → `9281e7a`, alle in `pendingFavorites.spec.ts`:
+- **a) „Stern setzen, POST hängt, Stern entfernen“:** Endzustand ist entfernt (`DELETE` gesendet, Vormerkung leer, Store ohne `r2`).
+  - Gegenprobe mit unbedingtem Entfernen in `settleFavorite`: genau dieser Test wird rot.
+  - Zusätzlich für Befund 2: „späterer Stern überholt den früheren vor dem Senden“ (erste Sitzungsprüfung hängt). Es geht nur das `DELETE` raus, kein `POST`. Gegenprobe mit gesendeter Übergabe-Aktion: genau dieser Test wird rot.
+- **b) Lock auf Store-Ebene:** Offline vorgemerkt sind eine fällige Löschung, eine Anlage und ein Favorit; Foto-Uploads laufen als Spy.
+  - Bei belegtem Lock gehen kein `DELETE`, kein `POST` und kein Favorit raus, und `uploadQueuedImages` wird nicht aufgerufen. Nach der Freigabe läuft alles.
+  - Zweiter Aufruf im selben Tab während des Laufs: Er kehrt zurück, ohne zu warten (kein `flushDueDeletes`, kein Upload), und alles läuft genau einmal.
+  - Gegenprobe mit ignoriertem Lock: genau diese beiden Tests werden rot.
+  - Der Test gibt die hängende Anlage im `finally` frei. Sonst blieb `transferInFlight` als Modulzustand hängen und riss bei der Gegenprobe alle folgenden Tests per Timeout mit.
+
+**4. Begründung zum Mock** (`recipeStore.spec.ts`, `updatePendingCreates` wartet auf früher begonnene `readPendingCreates`): siehe „Was entfällt, was bleibt“, letzter Punkt (nachgetragen).
+
+**5. Restrisiko** sofortiges Senden über Tabs: unter „Offen und Folgepunkte“ nachgetragen.
+
+**Verifikation nach Runde 1:**
+- `lint:check` grün (20,3 s), `typecheck` grün (15,9 s), `build` grün (17,5 s)
+- `npm test`: 86 Dateien, 1156/1156 grün (Seed 1795521342466, 13,0 s, vitest 11,2 s)
+- Tests: +4 neue, 1 ersetzt (Lock-Test erweitert); gegenüber dem ersten Bericht +3
 
 ## Abweichungen vom Auftrag
 - **`stillOpen` ohne `locked`:** Begründung oben. Der Auftrag nannte es als Beispiel für eine bleibende Kette.
@@ -81,6 +129,10 @@
 - keine
 
 ## Offen und Folgepunkte
+- **Restrisiko sofortiges Senden über Tabs** (Nacharbeit 1, Befund 5; nur benannt, nicht behoben):
+  - **Lücke:** Das sofortige Senden des Sterns läuft weder unter dem Übertragungs-Lock noch in der `inOrder`-Reihe eines anderen Tabs.
+  - **Szenario:** Tab A setzt den Stern (`add`), Tab B entfernt ihn fast gleichzeitig (`remove`). Kommt das `DELETE` aus B vor dem `POST` aus A an, behält der Server den Favoriten, B zeigt keinen. Die Vormerkung ist dann leer: B hat `remove` erledigt, A findet beim Senden den neueren `remove`-Eintrag oder keinen mehr. Bis zur nächsten Serverliste stimmen B und Server nicht überein.
+  - **Einordnung:** Selten (zwei Tabs, derselbe Stern, dieselbe Sekunde).
 - **WebKit:** Ob `update()` und Web Locks über Tabs in Safari/iOS so wirken wie spezifiziert, ist **unbestätigt** und nicht am Gerät geprüft. Gehört in den Gerätetest 12.10.
 - **Lock-Fakes zusammenführen:** `session.spec.ts` auf `store/transferLock.fake.ts` umstellen. Der Fake müsste dazu `signal` lernen; einen gemeinsamen Ort finden · XS–S
 - **Bekannte Lücke, nicht neu:** `transferring` gilt nur je Tab. Löscht Tab A ein vorgemerktes Rezept, während Tab B es gerade per POST anlegt, sendet A sein `DELETE` nach dem Ersteller-Abgleich selbst. Das endet bestenfalls in einem 404 vor der Anlage, und B legt das Rezept danach doch an; B prüft `stillOpen` nur vor dem POST. Selten (zwei Tabs, gleiche Sekunde). Das war vor W.55 genauso, der Lock deckt nur Übertragungen, nicht `deleteRecipe`. Bei Bedarf ein eigener Punkt · S
