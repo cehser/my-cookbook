@@ -6,7 +6,7 @@
  * eine Meldung für den Import-Dialog.
  */
 
-import { api, ApiError, ApiTimeoutError } from "./client";
+import { api, ApiError, ApiTimeoutError, serverDetail } from "./client";
 import type { Recipe } from "@/types/recipe";
 
 /** Gesamtdauer eines AI-Aufrufs. Über dem Backend-Timeout (120 s), unter nginx (150 s). */
@@ -35,15 +35,14 @@ export class AiImportError extends Error {
   }
 }
 
-/** Liest `detail` aus einer FastAPI-Fehlerantwort (JSON oder Rohtext). */
-function extractDetail(raw: string): string {
-  try {
-    const parsed = JSON.parse(raw) as { detail?: unknown };
-    if (typeof parsed.detail === "string") return parsed.detail;
-    if (Array.isArray(parsed.detail)) return "Ungültige Anfrage.";
-  } catch {
-    // kein JSON (z. B. HTML-Fehlerseite von nginx)
-  }
+/**
+ * Liest `detail` aus einer FastAPI-Fehlerantwort (geparst oder Rohtext);
+ * leer ohne JSON (z. B. HTML-Fehlerseite von nginx).
+ */
+function extractDetail(body: unknown): string {
+  const detail = serverDetail(body);
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) return "Ungültige Anfrage.";
   return "";
 }
 
