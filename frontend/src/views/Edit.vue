@@ -24,6 +24,7 @@ import { useRecipeStore } from "@/store/recipeStore";
 import { editStatus } from "@/js/editStatus";
 import { findInvalidQuantity } from "@/js/invalidQuantity";
 import { normalizeForEditor } from "@/js/recipeSections";
+import { applyAdoptedImage, showLinkedImageHint } from "@/js/linkedImage";
 import {
   TITLE_MISSING_TEXT,
   dropEmptyRows,
@@ -248,6 +249,36 @@ async function saveExisting(recipe: Recipe) {
   return result.status;
 }
 
+// „Bild nur verlinkt“ (E6): nur für Rezepte, die der Server schon hat
+const linkedRecipeId = computed(() => {
+  const recipe = current_recipe.value;
+  if (!recipe || isNew.value || notLoadable.value) return undefined;
+  const show = showLinkedImageHint(recipe, {
+    canEdit: store.canEdit,
+    local: !!store.localStatus(recipe.recipe_uuid),
+  });
+  return show ? recipe.recipe_uuid : undefined;
+});
+
+/**
+ * Bild auf dem Server übernommen: Bildfelder im Editor und im gespeicherten
+ * Stand angleichen. Sonst gälte der Editor als geändert, und ein späteres
+ * Speichern schickte die alte `imageurl` mit (der Server lüde sie erneut).
+ */
+function onImageAdopted(adopted: Recipe) {
+  const recipe = current_recipe.value;
+  if (!recipe || recipe.recipe_uuid !== adopted.recipe_uuid) return;
+  const wasDirty = isDirty.value;
+  applyAdoptedImage(recipe, adopted);
+  // Unverändert: Stand neu fassen (gleiche Schlüsselreihenfolge wie der Editor)
+  if (!wasDirty) loadedSnapshot.value = JSON.stringify(recipe);
+  else if (loadedSnapshot.value) {
+    const saved = JSON.parse(loadedSnapshot.value) as Recipe;
+    applyAdoptedImage(saved, adopted);
+    loadedSnapshot.value = JSON.stringify(saved);
+  }
+}
+
 /** Editor auf den gespeicherten Stand; der Verlauf (↶) behält den Schritt. */
 function resetToSaved() {
   current_recipe.value = JSON.parse(loadedSnapshot.value) as Recipe;
@@ -391,6 +422,8 @@ function close() {
             v-model:delete-image="delete_image"
             :picture-src="pictureSrc"
             :recipe-name="current_recipe.recipe_name"
+            :linked-recipe-id="linkedRecipeId"
+            @adopted="onImageAdopted"
           />
           <!-- Vorlage des Foto-Imports zum Abgleich (nur sichtbar, wenn vorhanden) -->
           <SourceImages

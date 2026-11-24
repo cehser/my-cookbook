@@ -199,7 +199,7 @@ Das Backend stellt eine REST-API unter `/api` bereit:
 | | `POST /v1/recipes`, `PUT /v1/recipes/{id}`, `POST /v1/recipes/{id}/tags` | Editor+ |
 | | `DELETE /v1/recipes/{id}` | Admin, Editor nur eigene |
 | Bilder | `GET /v1/recipes/{id}/images` | Readonly+ |
-| | `POST /v1/recipes/{id}/images`, `DELETE /v1/recipes/{id}/images/{image_id}` | Editor+ |
+| | `POST /v1/recipes/{id}/images`, `DELETE /v1/recipes/{id}/images/{image_id}`, `POST /v1/recipes/{id}/image-from-url` (verlinktes Bild übernehmen) | Editor+ |
 | | `GET /v1/images/{id}`, `GET /v1/images/{id}/thumbnail` | Öffentlich |
 | AI-Import | `POST /v1/ai/import`, `POST /v1/ai/import/image` | Editor+ |
 | Favoriten | `GET /v1/favorites`, `POST/DELETE /v1/favorites/{recipe_id}` | Readonly+ |

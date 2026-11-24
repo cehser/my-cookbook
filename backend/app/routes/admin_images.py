@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy import Select, delete, func, select
@@ -12,8 +14,10 @@ from app.database import get_db
 from app.models.image import IMAGE_KIND_PHOTO, RecipeImage
 from app.models.recipe import Recipe
 from app.models.user import AppUser
+from app.services import image_download
 from app.services import images as image_service
 
+log = logging.getLogger(__name__)
 # Tag "images" wie vor dem Herauslösen aus routes/images.py (OpenAPI unverändert)
 router = APIRouter(prefix="/v1/admin", tags=["images"])
 
@@ -67,21 +71,19 @@ async def migrate_image_urls(
     migrated = 0
     failed = 0
     for recipe in recipes:
-        url = (recipe.data or {}).get("imageurl")
-        if not url or not isinstance(url, str) or not url.startswith("http"):
+        if image_download.linked_image_url(recipe) is None:
             continue
-
-        img = await image_service.download_and_store_image(
-            url, recipe.id, db, uploaded_by=user.oidc_sub
-        )
-        if img:
-            # Clear imageurl from recipe data since we now have a stored image
-            data = dict(recipe.data or {})
-            data["imageurl"] = None
-            recipe.data = data
-            migrated += 1
-        else:
+        try:
+            await image_download.adopt_linked_image(recipe, db, user.oidc_sub)
+        except image_download.ImageDownloadError as e:
+            log.warning("Bild-Link von Rezept %s nicht übernommen: %s", recipe.id, e)
             failed += 1
+        except Exception:
+            # Letzter Rückfall: ein einzelnes Rezept bricht den Sammellauf nie ab
+            log.exception("Bild-Link von Rezept %s nicht übernommen (unerwartet)", recipe.id)
+            failed += 1
+        else:
+            migrated += 1
 
     await db.commit()
 

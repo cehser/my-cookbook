@@ -27,6 +27,7 @@ SOME_ID = str(uuid.uuid4())
 STAGE_ROUTES = [
     ("GET", "/api/v1/recipes", "readonly"),
     ("DELETE", f"/api/v1/shares/{SOME_ID}", "editor"),
+    ("POST", f"/api/v1/recipes/{SOME_ID}/image-from-url", "editor"),
     ("GET", "/api/v1/admin/users", "admin"),
     ("GET", "/api/v1/admin/export", "admin"),
     ("POST", "/api/v1/admin/import", "admin"),

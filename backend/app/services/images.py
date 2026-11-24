@@ -1,4 +1,6 @@
-"""Bilddateien: Verarbeitung (WebP + Thumbnail), Ablage, Download und Löschen.
+"""Bilddateien: Verarbeitung (WebP + Thumbnail), Ablage und Löschen.
+
+Download einer Bild-URL: ``services/image_download.py``.
 
 Ablage je Rezept unter ``UPLOAD_DIR/<recipe_id>/``: ``originals/<image_id>.<ext>`` (Original),
 ``originals/<image_id>.webp`` (optimiert) und ``thumbnails/<image_id>.webp``. In der DB stehen
@@ -14,14 +16,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
-import httpx
 from PIL import Image as PILImage
 from PIL import ImageOps
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.models.image import IMAGE_KIND_PHOTO, ImageKind, RecipeImage
+from app.models.image import ImageKind, RecipeImage
 
 log = logging.getLogger(__name__)
 
@@ -42,15 +43,33 @@ COPY_CHUNK = 1024 * 1024
 THUMB_SIZE = (400, 400)
 OPTIMISED_MAX = 1200
 
+# Höchstens 50 Mio. Pixel je Bild (Upload, Import, Download): deckt 48-MP-Handykameras
+# (8064 × 6048 ≈ 48,8 Mio.) ab; entpackt als RGB ≈ 150 MB. Pillows Vorgabe (Warnung ab
+# 89 Mio., Fehler erst ab 178 Mio. ≈ 0,5 GB) ließe Bomben bis dahin durch. Pillow warnt
+# damit erst jenseits der Grenze und bricht ab 100 Mio. selbst ab; dazwischen lehnt
+# ``_check_pixels`` direkt nach dem Öffnen ab, vor dem Entpacken.
+MAX_PIXELS = 50_000_000
+PILImage.MAX_IMAGE_PIXELS = MAX_PIXELS
+
 
 def upload_path(rel_path: str) -> Path:
     """Absoluter Pfad zu einem in der DB gespeicherten (relativen) Dateipfad."""
     return UPLOAD_DIR / rel_path
 
 
+def _check_pixels(img: PILImage.Image) -> None:
+    """Bild über ``MAX_PIXELS`` ablehnen (Kopfdaten, vor dem Entpacken)."""
+    width, height = img.size
+    if width * height > MAX_PIXELS:
+        raise PILImage.DecompressionBombError(
+            f"Bild hat {width * height} Pixel, höchstens {MAX_PIXELS}"
+        )
+
+
 def process_image(src_path: Path, thumb_path: Path, optimised_path: Path) -> None:
     """Generate thumbnail (400px WebP) and optimised version (1200px WebP)."""
     with PILImage.open(src_path) as img:
+        _check_pixels(img)
         # EXIF-Ausrichtung anwenden, sonst liegen Hochformatfotos von Handys quer
         img = ImageOps.exif_transpose(img).convert("RGB")
 
@@ -110,6 +129,7 @@ def store_image_stream(recipe_id: uuid.UUID, image_id: uuid.UUID, src: BinaryIO)
         with staging.open("wb") as out:
             shutil.copyfileobj(src, out, COPY_CHUNK)
         with PILImage.open(staging) as probe:
+            _check_pixels(probe)
             fmt = (probe.format or "").upper()
         if fmt not in FORMAT_EXTENSIONS:
             raise ValueError(f"Bildformat nicht unterstützt: {fmt or 'unbekannt'}")
@@ -152,57 +172,6 @@ async def next_sort_order(recipe_id: uuid.UUID, kind: ImageKind, db: AsyncSessio
         )
     )
     return result.scalar() + 1
-
-
-async def download_and_store_image(
-    url: str,
-    recipe_id: uuid.UUID,
-    db: AsyncSession,
-    uploaded_by: uuid.UUID | None = None,
-) -> RecipeImage | None:
-    """Download an image from a URL, process it, and store in the DB.
-
-    Returns the RecipeImage row on success, None on failure (non-fatal).
-    """
-    try:
-        async with httpx.AsyncClient(follow_redirects=True, timeout=15.0) as client:
-            resp = await client.get(url)
-            resp.raise_for_status()
-    except Exception as e:
-        log.warning("Image download failed for %s: %s", url, e)
-        return None
-
-    content = resp.content
-    if len(content) > MAX_BYTES:
-        log.warning("Downloaded image too large (%d bytes) for %s", len(content), url)
-        return None
-
-    content_type = resp.headers.get("content-type", "image/jpeg").split(";")[0].strip()
-    if content_type not in ALLOWED_MIME:
-        log.warning("Unsupported MIME %s for %s", content_type, url)
-        return None
-
-    try:
-        stored = store_image_files(recipe_id, content, MIME_EXTENSIONS[content_type])
-    except Exception as e:
-        log.warning("Image processing failed for %s: %s", url, e)
-        return None
-
-    db_image = RecipeImage(
-        id=stored.image_id,
-        recipe_id=recipe_id,
-        filename=stored.base_name,
-        mime_type="image/webp",
-        file_path=stored.file_path,
-        thumbnail_path=stored.thumbnail_path,
-        file_size=len(content),
-        sort_order=await next_sort_order(recipe_id, IMAGE_KIND_PHOTO, db),
-        kind=IMAGE_KIND_PHOTO,
-        uploaded_by=uploaded_by,
-    )
-    db.add(db_image)
-    await db.flush()
-    return db_image
 
 
 # ---------------------------------------------------------------------------

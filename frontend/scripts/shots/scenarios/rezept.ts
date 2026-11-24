@@ -111,6 +111,15 @@ const kekse = {
   },
 };
 
+// U.22: Bild nur verlinkt (fremde Seite, im Shot nicht erreichbar)
+const verlinkt = {
+  ...apfelkuchen,
+  data: {
+    ...apfelkuchen.data,
+    imageurl: "https://bilder.example/apfelkuchen.jpg",
+  },
+};
+
 export const scenarios: Scenario[] = [
   // U.23: geteiltes Rezept ohne Anmeldung, Knopf „PDF“ in der Kopfzeile
   {
@@ -344,6 +353,39 @@ export const scenarios: Scenario[] = [
     // Vollseite ginge nicht: Die feste Zutatenleiste bliebe an der
     // Viewport-Kante und deckte das Rezeptende ab.
     clicks: [{ scrollTo: ".recipe-source" }],
+  },
+  // U.22: Hinweis „Bild nur verlinkt“ für Bearbeiter
+  {
+    name: "rezept-bild-verlinkt",
+    description:
+      "Rezept mit nur verlinktem Bild als editor (U.22): Hinweis „Bild nur verlinkt“ mit „Bild übernehmen“ unter der Zubereitung",
+    route: `/recipe/${SERVER_ID}`,
+    seed: { user, serverRecipes: [verlinkt] },
+    waitForText: "Bild nur verlinkt",
+    clicks: [{ scrollTo: ".linked-image-hint" }],
+  },
+  {
+    name: "rezept-bild-verlinkt-fehler",
+    description:
+      "„Bild übernehmen“ scheitert (502, U.22): Meldung mit Grund vom Server, Hinweis bleibt",
+    route: `/recipe/${SERVER_ID}`,
+    seed: { user, serverRecipes: [verlinkt] },
+    responses: {
+      "POST /recipes/:id/image-from-url": {
+        status: 502,
+        body: { detail: "Bild nicht erreichbar (HTTP 404)" },
+      },
+    },
+    waitForText: "Bild nur verlinkt",
+    clicks: [{ scrollTo: ".linked-image-hint" }, ".linked-image-hint button"],
+  },
+  {
+    name: "rezept-bild-verlinkt-leser",
+    description:
+      "Dasselbe Rezept als readonly (U.22): kein Hinweis, Leseansicht bleibt ruhig",
+    route: `/recipe/${SERVER_ID}`,
+    seed: { user: { ...user, role: "readonly" }, serverRecipes: [verlinkt] },
+    waitForText: "Äpfel schälen.",
   },
   {
     name: "rezept-ohne-bild",

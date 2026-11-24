@@ -358,6 +358,84 @@ describe("Recipe: Kennzeichnung und Listenzeile", () => {
   });
 });
 
+describe("Recipe: Bild nur verlinkt (E6, U.22)", () => {
+  beforeEach(() => vi.clearAllMocks());
+  afterEach(() => {
+    store.localStatus = () => null;
+    delete current.imageurl;
+    delete current.first_image_id;
+  });
+
+  function renderWithHint(role: Settings["role"]) {
+    store.settings = { role };
+    store.canEdit = canEdit(role);
+    return mount(RecipeView, {
+      props: { id: "r1" },
+      global: {
+        stubs: {
+          RecipeDisplay: {
+            template: '<div><slot name="after-steps" /></div>',
+          },
+          SourceImages: true,
+          LinkedImageHint: {
+            name: "LinkedImageHint",
+            props: ["recipeId"],
+            emits: ["adopted"],
+            template: "<div />",
+          },
+        },
+      },
+    });
+  }
+  const hint = (w: ReturnType<typeof renderWithHint>) =>
+    w.findComponent({ name: "LinkedImageHint" });
+
+  it("Bearbeiter, http-Link ohne Foto: Hinweis mit Rezept-ID", () => {
+    current.imageurl = "https://example.org/a.jpg";
+    for (const role of ["editor", "admin"] as const) {
+      const w = renderWithHint(role);
+      expect(hint(w).exists(), role).toBe(true);
+      expect(hint(w).props("recipeId")).toBe("r1");
+      w.unmount();
+    }
+  });
+
+  it("Leser sehen keinen Hinweis (Leseansicht bleibt ruhig)", () => {
+    current.imageurl = "https://example.org/a.jpg";
+    expect(hint(renderWithHint("readonly")).exists()).toBe(false);
+  });
+
+  it.each([
+    ["eigenes Foto", { first_image_id: "img-1" }],
+    ["kein http-Link", { imageurl: "bild.jpg" }],
+    ["ohne Link", { imageurl: null }],
+  ] as const)("kein Hinweis: %s", (_label, patch) => {
+    current.imageurl = "https://example.org/a.jpg";
+    Object.assign(current, patch);
+    expect(hint(renderWithHint("editor")).exists()).toBe(false);
+  });
+
+  it("nur auf diesem Gerät (vorgemerkt): kein Hinweis, der Server kennt es nicht", () => {
+    current.imageurl = "https://example.org/a.jpg";
+    store.localStatus = () => "pending";
+    expect(hint(renderWithHint("editor")).exists()).toBe(false);
+  });
+
+  it("nach „Bild übernehmen“: Foto statt Link, Hinweis verschwindet", async () => {
+    current.imageurl = "https://example.org/a.jpg";
+    const w = renderWithHint("editor");
+    hint(w).vm.$emit("adopted", {
+      ...current,
+      imageurl: null,
+      first_image_id: "img-neu",
+    });
+    await flushPromises();
+    expect(current.first_image_id).toBe("img-neu");
+    expect(current.imageurl).toBeNull();
+    expect(hint(w).exists()).toBe(false);
+  });
+});
+
 describe("Recipe: unbekanntes Rezept (R-09)", () => {
   beforeEach(() => {
     vi.resetAllMocks();

@@ -13,7 +13,7 @@ from app.auth import dependencies
 from app.models.image import RecipeImage
 from app.models.recipe import Recipe
 from app.models.user import AppUser
-from app.routes import recipes
+from app.services import image_download
 from app.services import images as image_service
 
 pytestmark = pytest.mark.anyio
@@ -109,7 +109,7 @@ async def test_create_with_existing_client_id_leaves_no_image_files(
     async def _no_download(*_args, **_kwargs):
         raise AssertionError("Download vor der ID-Prüfung")
 
-    monkeypatch.setattr(recipes, "download_and_store_image", _no_download)
+    monkeypatch.setattr(image_download, "fetch_image_bytes", _no_download)
     await as_db_user("admin")
     recipe_id = str(uuid.uuid4())
     assert (

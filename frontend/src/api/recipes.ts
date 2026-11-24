@@ -85,6 +85,8 @@ function buildQuery(
 }
 
 const LIST_PAGE_SIZE = 200; // Maximum des Backends
+// Backend: 30 s für den Download, dazu Verarbeitung und Antwort
+const ADOPT_IMAGE_TIMEOUT_MS = 45_000;
 
 export const recipeApi = {
   /** List recipes with search, filter, sort, pagination. */
@@ -129,6 +131,19 @@ export const recipeApi = {
   /** Update an existing recipe. */
   update(id: string, payload: RecipeUpdatePayload) {
     return api.put<RecipeDetail>(`/recipes/${encodeURIComponent(id)}`, payload);
+  },
+
+  /**
+   * Verlinktes Bild (`imageurl`) übernehmen: Der Server lädt es herunter,
+   * speichert es als Foto und leert `imageurl`. 422/502 mit Klartext-`detail`.
+   * Download samt Weiterleitungen dauert serverseitig bis zu 30 s.
+   */
+  adoptImage(id: string) {
+    return api.post<RecipeDetail>(
+      `/recipes/${encodeURIComponent(id)}/image-from-url`,
+      undefined,
+      { timeoutMs: ADOPT_IMAGE_TIMEOUT_MS },
+    );
   },
 
   /** Delete a recipe (admin only). */

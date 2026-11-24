@@ -1,13 +1,24 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
+import LinkedImageHint from "@/components/recipe/ui/LinkedImageHint.vue";
+import type { Recipe } from "@/types/recipe";
 
 /**
  * Bild im Editor (Konzept 5.1, E-10): Vorschau mit Alt-Text, „Foto wählen“
  * bzw. „Foto ersetzen“, „Entfernen“ nur bei echtem Bild (nicht auf dem
  * Platzhalter). Kein „hierher ziehen“. Hochgeladen bzw. entfernt wird erst
- * beim Speichern (Aufrufer, `file` und `deleteImage`).
+ * beim Speichern (Aufrufer, `file` und `deleteImage`). Mit `linkedRecipeId`
+ * steht darunter „Bild nur verlinkt“ mit „Bild übernehmen“ (E6, U.22; sofort
+ * auf dem Server, nicht erst beim Speichern), Sichtbarkeit entscheidet der
+ * Aufrufer; ein gewähltes oder zum Entfernen markiertes Foto blendet ihn aus.
  */
-const props = defineProps<{ pictureSrc: string; recipeName: string }>();
+const props = defineProps<{
+  pictureSrc: string;
+  recipeName: string;
+  /** Rezept-ID, wenn das Bild nur verlinkt ist (sonst ohne Hinweis) */
+  linkedRecipeId?: string;
+}>();
+const emit = defineEmits<{ adopted: [recipe: Recipe] }>();
 const file = defineModel<File | null>("file", { required: true });
 const deleteImage = defineModel<boolean>("deleteImage", { required: true });
 
@@ -61,47 +72,55 @@ function remove() {
 </script>
 
 <template>
-  <div class="edit-image">
-    <div class="edit-image-preview">
-      <img v-if="previewSrc" :src="previewSrc" :alt="alt" class="rounded" />
-      <div v-else class="edit-image-empty rounded" aria-hidden="true">
-        <i class="bi bi-image"></i>
+  <div>
+    <div class="edit-image">
+      <div class="edit-image-preview">
+        <img v-if="previewSrc" :src="previewSrc" :alt="alt" class="rounded" />
+        <div v-else class="edit-image-empty rounded" aria-hidden="true">
+          <i class="bi bi-image"></i>
+        </div>
+      </div>
+      <div class="edit-image-actions">
+        <input
+          ref="input"
+          type="file"
+          accept="image/*"
+          class="visually-hidden"
+          tabindex="-1"
+          aria-hidden="true"
+          data-testid="image-input"
+          @change="onFile"
+        />
+        <button type="button" class="btn btn-outline-secondary" @click="choose">
+          <i class="bi bi-camera" aria-hidden="true"></i>
+          {{ previewSrc ? "Foto ersetzen" : "Foto wählen" }}
+        </button>
+        <button
+          v-if="file || (hasPicture && !deleteImage)"
+          type="button"
+          class="btn btn-outline-danger"
+          @click="remove"
+        >
+          {{ file ? "Auswahl aufheben" : "Entfernen" }}
+        </button>
+        <p v-if="deleteImage" class="edit-image-note">
+          Wird beim Speichern entfernt.
+          <button
+            type="button"
+            class="btn btn-link p-0 align-baseline"
+            @click="deleteImage = false"
+          >
+            Behalten
+          </button>
+        </p>
       </div>
     </div>
-    <div class="edit-image-actions">
-      <input
-        ref="input"
-        type="file"
-        accept="image/*"
-        class="visually-hidden"
-        tabindex="-1"
-        aria-hidden="true"
-        data-testid="image-input"
-        @change="onFile"
-      />
-      <button type="button" class="btn btn-outline-secondary" @click="choose">
-        <i class="bi bi-camera" aria-hidden="true"></i>
-        {{ previewSrc ? "Foto ersetzen" : "Foto wählen" }}
-      </button>
-      <button
-        v-if="file || (hasPicture && !deleteImage)"
-        type="button"
-        class="btn btn-outline-danger"
-        @click="remove"
-      >
-        {{ file ? "Auswahl aufheben" : "Entfernen" }}
-      </button>
-      <p v-if="deleteImage" class="edit-image-note">
-        Wird beim Speichern entfernt.
-        <button
-          type="button"
-          class="btn btn-link p-0 align-baseline"
-          @click="deleteImage = false"
-        >
-          Behalten
-        </button>
-      </p>
-    </div>
+    <LinkedImageHint
+      v-if="linkedRecipeId && !file && !deleteImage"
+      class="mt-3"
+      :recipe-id="linkedRecipeId"
+      @adopted="(r) => emit('adopted', r)"
+    />
   </div>
 </template>
 
