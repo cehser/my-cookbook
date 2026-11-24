@@ -1,6 +1,6 @@
 # Bericht W.63: Zusatzzeilen im Editor erkennbar, Einzelzeiten in der Ansicht
 
-> Branch `W.63-zusatzzeilen-erkennbar` · Basis `d296338` (HEAD-Start `94f8375`, dazwischen nur `docs(roadmap)`) · Stand siehe letzter Commit · 2026-11-24 · Dauer: 13:50 – 14:13 (23 min, davon Warten an Checkpoints 0 min) · Status: fertig
+> Branch `W.63-zusatzzeilen-erkennbar` · Basis `d296338` (HEAD-Start `94f8375`, dazwischen nur `docs(roadmap)`) · Stand `b305fd9` (Bericht) · 2026-11-24 · Dauer: 13:50 – 14:13 (23 min, davon Warten an Checkpoints 0 min) · Status: fertig
 
 ## Ergebnis
 Notiz und Verarbeitung haben im Editor eine sichtbare Beschriftung („NOTIZ“ mit `bi-chat-left-text`, „VERARBEITUNG“ mit `bi-scissors`) als echtes `<label>`, eine Linie links und bleiben auch ausgefüllt erkennbar. Notizen wachsen mit dem Text, ohne Scrollbalken. Rezeptansicht und PDF zeigen neben der Gesamtzeit die vorhandenen Einzelzeiten („🕐 1 Std. 40 Min. · Backen 45 Min.“). Die Platzhalter der Zeitfelder lauten jetzt „z. B. 15“ usw.
@@ -11,7 +11,7 @@ Notiz und Verarbeitung haben im Editor eine sichtbare Beschriftung („NOTIZ“ 
 - `dba78c4` feat(frontend): Einzelzeiten neben der Gesamtzeit zeigen
 - `d12ad48` fix(frontend): Platzhalter der Zeitfelder als Beispiel kennzeichnen
 - `e0106c1` docs(frontend): Zusatzzeilen und Infozeile in Konzept und Rules nachziehen
-- (dieser Commit) docs(frontend): Bericht und Screenshots W.63
+- `b305fd9` docs(frontend): Bericht und Screenshots W.63
 
 ## Verifikation
 - `npm run lint:check` → 0 Befunde
@@ -76,5 +76,5 @@ Unter `docs/plans/W.63/vorher/` und `docs/plans/W.63/nachher/`, je `iphone-se-*`
 - `W.64` fertig
 
 ## Vorschlag Roadmap-Zeilen
-`- [x] W.63 Editor: Notiz und Verarbeitung als beschriftete, eingerückte Zusatzzeile mit Linie (Option A), Notizfelder wachsen mit · 2026-11-24 · <sha>`
-`- [x] W.64 Ansicht/PDF: Einzelzeiten neben der Gesamtzeit, Platzhalter der Zeitfelder „z. B. …“ · 2026-11-24 · <sha>`
+`- [x] W.63 Editor: Notiz und Verarbeitung als beschriftete, eingerückte Zusatzzeile mit Linie (Option A), Notizfelder wachsen mit · 2026-11-24 · b305fd9`
+`- [x] W.64 Ansicht/PDF: Einzelzeiten neben der Gesamtzeit, Platzhalter der Zeitfelder „z. B. …“ · 2026-11-24 · b305fd9`
