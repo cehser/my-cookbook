@@ -1,6 +1,6 @@
 # Auftrag W.67: Feinschliff Anzeige (Trennpunkt, Toast-Position, KI-Bildhinweis)
 
-> Erstellt 2026-11-24 vom Master · Roadmap: `ROADMAP.md` Punkte W.67, W.68, W.69 · Basis: `main` nach Merge von W.66 · Aufwand: S · Modell: Opus · Start: auto · Exklusiv: nein
+> Erstellt 2026-11-24 vom Master · Roadmap: `ROADMAP.md` Punkte W.67, W.68, W.69 · Basis: `main@de2361d` · Aufwand: S · Modell: Opus · Start: auto · Exklusiv: nein
 
 ## Ziel
 Drei kleine Darstellungsfehler aus den Berichten W.63, W.65 und W.66 werden behoben:
