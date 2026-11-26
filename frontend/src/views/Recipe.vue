@@ -23,6 +23,8 @@ import { recipeLookupState } from "@/js/recipeLookup";
 import LinkedImageHint from "@/components/recipe/ui/LinkedImageHint.vue";
 import { applyAdoptedImage, showLinkedImageHint } from "@/js/linkedImage";
 import { useNutritionEstimate } from "@/composables/useNutritionEstimate";
+import { useLocalChange } from "@/composables/useLocalChange";
+import { isChangeStatus } from "@/js/localStatus";
 import type { Recipe } from "@/types/recipe";
 
 const props = defineProps<{ id: string }>();
@@ -35,8 +37,26 @@ const { trackRecipe, forgetRecipe } = useRecentRecipes();
 const { deleteRecipe: removeRecipe } = useRecipeDelete();
 
 const idRef = computed(() => props.id);
-const { current_recipe, own_picture_src } = useRecipeHelper({
+const { current_recipe, own_picture_src, loadRecipe } = useRecipeHelper({
   recipeId: idRef,
+});
+
+// Vorgemerkte Änderung (12.6): Kennzeichen im Kopf, Sheet bei Konflikt,
+// gelöscht, abgelehnt. Ändert sich der Stand (übertragen, entschieden),
+// zeigt die Ansicht die nun gültige Fassung (lokal bzw. Server).
+const localStatus = computed(() =>
+  current_recipe.value
+    ? store.localStatus(current_recipe.value.recipe_uuid)
+    : null,
+);
+const { decide } = useLocalChange();
+async function decideLocal() {
+  if (current_recipe.value) await decide(current_recipe.value.recipe_uuid);
+}
+watch(localStatus, (now, before) => {
+  if (!isChangeStatus(now) && !isChangeStatus(before)) return;
+  const row = store.recipes.find((r) => r.recipe_uuid === props.id);
+  if (row) void loadRecipe(row);
 });
 
 const showShareManager = ref(false);
@@ -375,9 +395,12 @@ function goBack() {
         ref="display"
         :recipe="current_recipe"
         :image-src="own_picture_src"
-        :local-status="store.localStatus(current_recipe.recipe_uuid)"
+        :local-status="localStatus"
+        :local-reason="store.updateReason(current_recipe.recipe_uuid)"
+        :local-actionable="mayEdit"
         :nutrition-action="nutrition.action.value"
         @estimate-nutrition="nutrition.estimate"
+        @decide-local="void decideLocal()"
       >
         <template #after-steps>
           <!-- Nur für Bearbeiter, die Leseansicht bleibt ruhig (E6) -->

@@ -16,6 +16,16 @@ export async function isOwnRecipe(detail: RecipeDetail): Promise<boolean> {
 }
 
 /**
+ * Hat der angemeldete Nutzer zuletzt gespeichert (`updated_by`)? Ohne
+ * `updated_by` (Altbestand) gilt das als ja: Dann bleibt es beim Verhalten
+ * vor 12.6.
+ */
+export async function isOwnUpdate(detail: RecipeDetail): Promise<boolean> {
+  if (!detail.updated_by) return true;
+  return sameUser(detail.updated_by, await currentUserSub());
+}
+
+/**
  * Ersteller per `GET /recipes/{id}`: `missing` (404), `own` oder `foreign`.
  * Wirft bei allen übrigen Fehlern (Ausfall wie Ablehnung) und ohne
  * angemeldeten Nutzer (dann ist „fremd“ nicht entscheidbar); der Aufrufer

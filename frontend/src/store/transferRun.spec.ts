@@ -16,6 +16,7 @@ vi.mock("@/store/pendingFavorites", () => ({
   transferFavorites: vi.fn(async () => undefined),
 }));
 vi.mock("@/store/pendingUpdates", () => ({
+  readPendingUpdates: vi.fn(async () => []),
   transferUpdates: vi.fn(async () => ({
     transferred: 0,
     rejected: 0,
@@ -39,7 +40,8 @@ import {
 } from "@/store/pendingCreates";
 import { transferFavorites } from "@/store/pendingFavorites";
 import { heldDeletions } from "@/store/pendingDeletes";
-import { transferUpdates } from "@/store/pendingUpdates";
+import { readPendingUpdates, transferUpdates } from "@/store/pendingUpdates";
+import type { PendingUpdate } from "@/store/pendingUpdates";
 import { uploadQueuedImages } from "@/store/imageUploads";
 import {
   runTransfer,
@@ -106,8 +108,11 @@ describe("waitingRecipes", () => {
 });
 
 describe("transferOwnFavorites und uploadOwnImages", () => {
-  it("Favoriten warten zusätzlich auf die Vormerk-IDs, Fotos nicht", async () => {
+  it("Favoriten warten zusätzlich auf die Vormerk-IDs, Fotos auf offene Änderungen (12.6)", async () => {
     vi.mocked(readPending).mockResolvedValue(pendingState(["p1"], ["d1"]));
+    vi.mocked(readPendingUpdates).mockResolvedValue([
+      { recipe: { recipe_uuid: "u1" }, state: "conflict" } as PendingUpdate,
+    ]);
     vi.mocked(uploadQueuedImages).mockResolvedValue({
       uploaded: 1,
       dropped: 0,
@@ -121,8 +126,19 @@ describe("transferOwnFavorites und uploadOwnImages", () => {
     const report = await uploadOwnImages("user-a", undefined);
     expect(report.uploaded).toBe(1);
     expect(vi.mocked(uploadQueuedImages).mock.calls[0][0].skip).toEqual(
-      new Set(["d1", "p1"]),
+      new Set(["d1", "p1", "u1"]),
     );
+  });
+
+  it("Änderungen nicht lesbar: keine Fotos (Upload erst nach dem PUT, 12.6)", async () => {
+    vi.mocked(readPendingUpdates).mockRejectedValue(new Error("IDB"));
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(await uploadOwnImages("user-a", undefined)).toEqual({
+      uploaded: 0,
+      dropped: 0,
+      remaining: 0,
+    });
+    expect(uploadQueuedImages).not.toHaveBeenCalled();
   });
 
   it("ohne `sub` nichts; Fehler bleiben still", async () => {

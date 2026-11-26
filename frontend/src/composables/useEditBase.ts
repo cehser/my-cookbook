@@ -13,8 +13,9 @@
  * Basis wechselt. Meldet der Server als aktuelle Revision eine eigene (ein
  * früherer PUT kam an, seine Antwort nicht), ist das kein Konflikt: Diese
  * Fassung wird Basis, und der aktuelle Stand geht sofort erneut raus. Die
- * Liste lebt nur im Speicher des Editors; dauerhaft wird sie mit 12.5
- * (`sentChangeIds`).
+ * Liste lebt im Speicher des Editors; geht ein PUT verloren (Ausfall), merkt
+ * der Store den Stand vor und übernimmt sie in `sentChangeIds` (12.6). Nach
+ * `local` gilt der Eintrag: Basis des Editors ist dann dessen `changeId`.
  */
 
 import { ref, type Ref } from "vue";
@@ -151,9 +152,13 @@ export function useEditBase(o: EditBaseOptions) {
     for (let attempt = 1; ; attempt++) {
       const revision = generateUUID();
       sent.push(revision);
+      // Ging der PUT verloren (Ausfall), merkt der Store den Stand samt
+      // gesendeten Revisionen und Basis vor (12.6)
       const result = await store.setRecipe(recipe, {
         baseRevision: baseRevision.value,
         revision,
+        sent: [...sent],
+        baseRecipe: baseJson ? (JSON.parse(baseJson) as Recipe) : null,
       });
       if (
         result.status === "failed" &&

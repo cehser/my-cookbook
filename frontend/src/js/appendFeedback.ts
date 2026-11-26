@@ -24,9 +24,27 @@ import { LostAnswerError } from "@/store/saveRecipe";
 import type { Recipe } from "@/types/recipe";
 import type { ConfirmOptions } from "@/composables/useConfirm";
 
-/** Vorgemerkt: wird übertragen, sobald eine gültige Sitzung besteht. */
+/**
+ * Vorgemerkt: wird übertragen, sobald eine gültige Sitzung besteht (beim
+ * Start, wieder online, App im Vordergrund; Konzept 12 3.6).
+ */
 export const LOCAL_PENDING_TEXT =
-  "Auf diesem Gerät gespeichert, wird beim nächsten Online-Start übertragen.";
+  "Auf diesem Gerät gespeichert, wird übertragen, sobald eine Verbindung besteht.";
+
+/**
+ * Bearbeitung einer vorgemerkten Änderung mit Konflikt bzw. auf dem Server
+ * gelöscht (12.6): bleibt auf diesem Gerät, bis entschieden ist.
+ */
+export const LOCAL_DECISION_TEXT =
+  "Auf diesem Gerät gespeichert. Übertragen wird erst nach deiner " +
+  "Entscheidung (Kennzeichen am Rezept).";
+
+/**
+ * Bearbeitung mit offenem Eintrag bei bestehender Verbindung (Nacharbeit 1):
+ * Der Eintrag geht gleich raus; „sobald eine Verbindung besteht“ wäre falsch.
+ */
+export const LOCAL_SENDING_TEXT =
+  "Auf diesem Gerät gespeichert, wird jetzt übertragen.";
 
 /**
  * Klartext-`detail` einer Backend-Antwort (FastAPI: `{"detail": "…"}`), etwa
@@ -89,9 +107,20 @@ export function appendFailedMessage(error: unknown): string {
   return `Rezept nicht angelegt: ${rejectReason(error)}.`;
 }
 
-/** Angelegt, aber der PUT der letzten Änderung wurde abgelehnt. */
+/**
+ * Angelegt, aber der PUT der letzten Änderung wurde abgelehnt. Traf er auf
+ * einen fremden Stand, bleibt die Änderung als Konflikt auf diesem Gerät
+ * (12.5/12.6) und wartet auf die Entscheidung.
+ */
 function updateRejectedMessage(error: unknown, name?: string): string {
   const what = name ? `Rezept „${name}“` : "Rezept";
+  if (error instanceof ConflictError) {
+    return (
+      `${what} angelegt, letzte Änderung nicht übertragen: Es wurde ` +
+      "inzwischen geändert. Deine Fassung bleibt auf diesem Gerät " +
+      "(Kennzeichen „Konflikt“) und wartet auf deine Entscheidung."
+    );
+  }
   return `${what} angelegt, letzte Änderung nicht übertragen: ${rejectReason(error)}.`;
 }
 
@@ -116,6 +145,13 @@ export function deleteFailedMessage(error: unknown, name?: string): string {
 
 /** Fehlermeldung, wenn `setRecipe` bzw. `setRecipeTags` scheiterte. */
 export function saveFailedMessage(error: unknown): string {
+  // Offline nicht vormerkbar (12.6, Konzept 12 3.6)
+  if (error instanceof LocalSaveError) {
+    return (
+      "Rezept nicht gespeichert: Speicher auf diesem Gerät nicht verfügbar. " +
+      "Der Entwurf bleibt erhalten."
+    );
+  }
   if (error instanceof IncompleteRecipeError) {
     return (
       "Rezept nicht gespeichert: Es ist nur unvollständig geladen " +
@@ -200,6 +236,58 @@ export function transferToasts(
     toasts.push({
       message: updateRejectedMessage(error, recipe_name),
       variant: "warning",
+    });
+  }
+  return toasts;
+}
+
+/** Zähler der Übertragung vorgemerkter Änderungen (12.6). */
+export interface UpdateCounts {
+  transferred: number;
+  rejected: number;
+  conflicts: number;
+  gone: number;
+}
+
+/**
+ * Toasts nach der Übertragung vorgemerkter Änderungen (12.6, 3.6):
+ * übertragen, abgelehnt, Entscheidung nötig (`decide`: Knopf „Ansehen“).
+ */
+export function updateTransferToasts(report: UpdateCounts): {
+  message: string;
+  variant: "success" | "warning";
+  decide?: boolean;
+}[] {
+  const count = (n: number) => (n === 1 ? "1 Änderung" : `${n} Änderungen`);
+  const toasts: {
+    message: string;
+    variant: "success" | "warning";
+    decide?: boolean;
+  }[] = [];
+  if (report.transferred > 0) {
+    toasts.push({
+      message: `${count(report.transferred)} übertragen.`,
+      variant: "success",
+    });
+  }
+  if (report.rejected > 0) {
+    toasts.push({
+      message:
+        `${count(report.rejected)} abgelehnt. ` +
+        (report.rejected === 1 ? "Sie bleibt" : "Sie bleiben") +
+        " auf diesem Gerät (Kennzeichen „Vom Server abgelehnt“).",
+      variant: "warning",
+    });
+  }
+  const decide = report.conflicts + report.gone;
+  if (decide > 0) {
+    toasts.push({
+      message:
+        decide === 1
+          ? "1 Änderung braucht deine Entscheidung."
+          : `${decide} Änderungen brauchen deine Entscheidung.`,
+      variant: "warning",
+      decide: true,
     });
   }
   return toasts;

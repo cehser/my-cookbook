@@ -4,7 +4,8 @@ import type { DraftState } from "@/composables/useDraft";
  * Speicherstand in der Kopfleiste des Editors (Konzept 4.4). Begriffe der
  * Speicherlogik (W.37/W.38), nicht neu formuliert.
  */
-export type EditStatusKey = "saving" | "local" | "saved" | "draft" | "unsaved";
+export type EditStatusKey =
+  "saving" | "local" | "changed" | "saved" | "draft" | "unsaved";
 
 export interface EditStatusInput {
   /** Speichern läuft (zwischen Klick und `SaveResult`) */
@@ -22,11 +23,17 @@ export interface EditStatusInput {
   draftState: DraftState;
   /** Rezept ist vorgemerkt bzw. abgelehnt: nur auf diesem Gerät (`store.localStatus`) */
   local: boolean;
+  /**
+   * Vorgemerkte Änderung eines Serverrezepts (12.6, `store.localStatus`
+   * geändert, Konflikt, gelöscht, abgelehnt): geändert auf diesem Gerät
+   */
+  changed?: boolean;
 }
 
 export const EDIT_STATUS_TEXT: Record<EditStatusKey, string> = {
   saving: "Speichert …",
   local: "Nur auf diesem Gerät",
+  changed: "Geändert auf diesem Gerät",
   saved: "Gespeichert",
   draft: "Entwurf gesichert",
   unsaved: "Nicht gespeichert",
@@ -38,7 +45,8 @@ export function editStatus(input: EditStatusInput): EditStatusKey {
   if (input.imagePending) return "unsaved";
   if (!input.dirty) {
     if (input.isNew) return "unsaved";
-    return input.local ? "local" : "saved";
+    if (input.local) return "local";
+    return input.changed ? "changed" : "saved";
   }
   return input.draftState === "saved" ? "draft" : "unsaved";
 }

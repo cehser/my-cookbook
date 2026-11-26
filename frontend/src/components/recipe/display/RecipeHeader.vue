@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import LocalStatusBadge from "@/components/recipe/ui/LocalStatusBadge.vue";
 import RecipeInfoLine from "./RecipeInfoLine.vue";
+import type { LocalStatus } from "@/js/localStatus";
 import type { Recipe } from "@/types/recipe";
 
 /**
@@ -13,14 +14,19 @@ withDefaults(
     recipe: Recipe;
     /** Bild-URL; leer = Rezept ohne Bild */
     imageSrc: string;
-    localStatus: "pending" | "rejected" | null;
+    localStatus: LocalStatus | null;
+    /** Grund einer abgelehnten Änderung (12.6) */
+    localReason?: string;
+    /** Kennzeichen als Knopf (Entscheidung, 12.6) */
+    localActionable?: boolean;
     portions: number | null;
     unit: string | null;
     /** Rezeptname als `h1` der Seite (X-09); in der Vorschau `h2` */
     titleTag?: "h1" | "h2";
   }>(),
-  { titleTag: "h1" },
+  { titleTag: "h1", localReason: "", localActionable: false },
 );
+const emit = defineEmits<{ decide: [] }>();
 </script>
 
 <template>
@@ -42,6 +48,9 @@ withDefaults(
         v-if="localStatus"
         class="title-local-badge"
         :status="localStatus"
+        :reason="localReason"
+        :actionable="localActionable"
+        @decide="emit('decide')"
       />
       <component :is="titleTag" class="card-title h2">{{
         recipe.recipe_name

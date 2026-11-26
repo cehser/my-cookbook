@@ -10,9 +10,11 @@
  * `MAX_SENT_CHANGE_IDS`): Steht der Server bei einem 409 auf einer davon,
  * ging nur eine Antwort verloren, kein Konflikt (3.2).
  *
- * Noch inaktiv: Der Editor schreibt nicht hinein (12.6). Echte Einträge
- * entstehen bisher nur, wenn der PUT nach dem Anlegen eines vorgemerkten
- * Rezepts auf einen fremden Stand trifft (`noteCreateConflict`).
+ * Aktiv seit 12.6: `saveChange` schreibt offline bzw. bei Ausfall hinein,
+ * eine Bearbeitung mit offenem Eintrag ändert nur den Eintrag. Daneben
+ * entstehen Einträge, wenn der PUT nach dem Anlegen eines vorgemerkten
+ * Rezepts auf einen fremden Stand trifft (`noteCreateConflict`). Anzeige
+ * (Überlagerung, Kennzeichen) und Entscheidungen in `store/localUpdates.ts`.
  *
  * IDB-Schlüssel `pendingUpdates`. Geschrieben wird nur über `update()`
  * (Lesen, Ändern, Schreiben in einer IDB-readwrite-Transaktion, auch über
@@ -67,6 +69,11 @@ export interface PendingUpdate {
   recipe: Recipe;
   /** Serverfassung beim Beginn der Bearbeitung */
   base: Recipe;
+  /**
+   * `base` ist nur Platzhalter, die Serverfassung war beim Vormerken
+   * unbekannt; „Meine verwerfen“ holt sie vom Server (Nacharbeit 1)
+   */
+  baseUnknown?: true;
   /** Revision dieser Fassung */
   baseRevision: string;
   /** Revision, die der nächste PUT setzen soll */
@@ -84,10 +91,15 @@ export interface PendingUpdate {
   reason?: string;
 }
 
-/** Basis einer neuen Vormerkung: Serverfassung samt Revision. */
+/**
+ * Basis einer neuen Vormerkung: Serverfassung samt Revision. `unknown`: Die
+ * Fassung ist nicht bekannt (offline ohne Editor-Basis und Detail-Cache),
+ * `recipe` ist dann nur Platzhalter (Nacharbeit 1).
+ */
 export interface UpdateBase {
   recipe: Recipe;
   revision: string;
+  unknown?: boolean;
 }
 
 function entriesOf(value: unknown): PendingUpdate[] {
@@ -151,47 +163,132 @@ function rememberSent(sent: readonly string[], changeId: string): string[] {
 }
 
 /**
- * Bearbeitung vormerken. Mit Eintrag: `recipe` ersetzen, neue `changeId`,
- * Basis und `sentChangeIds` bleiben; `rejected` entfällt, `conflict` und
- * `gone` bleiben (`edited`). Ohne Eintrag: neu mit `base` (`added`); ohne
- * `base` nichts (`missing`). Eine Listenzeile (`listOnly`) wird nie
- * vorgemerkt (`IncompleteRecipeError`). Wirft bei IndexedDB-Fehlern.
+ * Schon gesendete Revisionen einer Bearbeitung (12.6): Ging der PUT im Editor
+ * raus und kam keine Antwort (Timeout, Netzabbruch), übernimmt der Eintrag
+ * dieselbe Revision als `changeId` und alle gesendeten in `sentChangeIds`.
+ * Kam der PUT an, erkennt die Übertragung das (200 bzw. 409 mit eigener
+ * Revision, 3.2).
  */
-export function queueUpdate(
+export interface SentRevisions {
+  /** Zuletzt gesendete Revision (wird `changeId` eines neuen Eintrags) */
+  changeId: string;
+  /** Alle seit der Basis gesendeten, einschließlich `changeId` */
+  sent: readonly string[];
+}
+
+/** Ergebnis von `queueUpdate` samt Stand des Eintrags danach. */
+export interface QueuedUpdate {
+  outcome: "added" | "edited" | "missing";
+  /** `changeId` des Eintrags danach (nicht bei `missing`) */
+  changeId?: string;
+  /** Markierung danach (`conflict`, `gone` bleiben; `rejected` entfällt) */
+  state?: UpdateState;
+}
+
+/**
+ * Bearbeitung vormerken. Mit Eintrag: `recipe` ersetzen, neue `changeId`,
+ * Basis und `sentChangeIds` bleiben (`sent` kommt hinzu); `rejected`
+ * entfällt, `conflict` und `gone` bleiben (`edited`). Ohne Eintrag: neu mit
+ * `base` (`added`), mit `sent` auf dessen Revisionen; ohne `base` nichts
+ * (`missing`). Eine Listenzeile (`listOnly`) wird nie vorgemerkt
+ * (`IncompleteRecipeError`). Wirft bei IndexedDB-Fehlern.
+ */
+export async function queueUpdate(
   sub: string,
   recipe: Recipe,
   base: UpdateBase | null,
   now = Date.now(),
+  sent?: SentRevisions,
 ): Promise<"added" | "edited" | "missing"> {
+  return (await queueUpdateEntry(sub, recipe, base, now, sent)).outcome;
+}
+
+/** Wie `queueUpdate`, mit `changeId` und Markierung danach (`QueuedUpdate`). */
+export function queueUpdateEntry(
+  sub: string,
+  recipe: Recipe,
+  base: UpdateBase | null,
+  now = Date.now(),
+  sent?: SentRevisions,
+): Promise<QueuedUpdate> {
   if (recipe.listOnly || base?.recipe.listOnly) {
     return Promise.reject(new IncompleteRecipeError());
   }
   const copy = storable(recipe);
   const baseCopy = base ? storable(base.recipe) : null;
   const changeId = generateUUID();
-  return change((entries) => {
+  return change<QueuedUpdate>((entries) => {
     const entry = entries.find((e) => isEntry(e, sub, copy.recipe_uuid));
     if (entry) {
       entry.recipe = copy;
       entry.changeId = changeId;
+      for (const id of sent?.sent ?? []) {
+        entry.sentChangeIds = rememberSent(entry.sentChangeIds ?? [], id);
+      }
       if (entry.state === "rejected") {
         delete entry.state;
         delete entry.status;
         delete entry.reason;
       }
-      return { next: entries, result: "edited" as const };
+      return {
+        next: entries,
+        result: { outcome: "edited", changeId, state: entry.state },
+      };
     }
-    if (!base || !baseCopy) return { result: "missing" as const };
+    if (!base || !baseCopy) return { result: { outcome: "missing" } };
     const added: PendingUpdate = {
       sub,
       recipe: copy,
       base: baseCopy,
       baseRevision: base.revision,
-      changeId,
-      sentChangeIds: [],
+      changeId: sent?.changeId ?? changeId,
+      ...(base.unknown ? { baseUnknown: true as const } : {}),
+      sentChangeIds: sent
+        ? [...sent.sent, sent.changeId]
+            .filter((id, i, all) => all.indexOf(id) === i)
+            .slice(-MAX_SENT_CHANGE_IDS)
+        : [],
       queuedAt: now,
     };
-    return { next: [...entries, added], result: "added" as const };
+    return {
+      next: [...entries, added],
+      result: { outcome: "added", changeId: added.changeId },
+    };
+  });
+}
+
+/** Eintrag des Nutzers zu `uuid` (Kopie) oder `null`; wirft bei Lesefehler. */
+export async function readPendingUpdate(
+  sub: string,
+  uuid: string,
+): Promise<PendingUpdate | null> {
+  return (
+    (await readPendingUpdates(sub)).find((e) => isEntry(e, sub, uuid)) ?? null
+  );
+}
+
+/**
+ * „Meine übernehmen“ bei `conflict` (12.6): Die Serverfassung wird Basis
+ * (`base`, `baseRevision` = `serverRevision`), die Markierung entfällt, neue
+ * `changeId`; die nächste Übertragung sendet den eigenen Stand gegen sie.
+ * `false`, wenn kein `conflict`-Eintrag (mehr) besteht.
+ */
+export function acceptMine(sub: string, uuid: string): Promise<boolean> {
+  const changeId = generateUUID();
+  return change((entries) => {
+    const entry = entries.find((e) => isEntry(e, sub, uuid));
+    if (entry?.state !== "conflict" || !entry.server || !entry.serverRevision) {
+      return { result: false };
+    }
+    entry.base = entry.server;
+    entry.baseRevision = entry.serverRevision;
+    delete entry.baseUnknown;
+    entry.changeId = changeId;
+    entry.sentChangeIds = [];
+    delete entry.state;
+    delete entry.server;
+    delete entry.serverRevision;
+    return { next: entries, result: true };
   });
 }
 
@@ -230,14 +327,25 @@ export function noteCreateConflict(
   }));
 }
 
-/** Eintrag des Nutzers zu `uuid` entfernen (gelöscht, verworfen). */
-export function dropPendingUpdate(sub: string, uuid: string): Promise<void> {
+/**
+ * Eintrag des Nutzers zu `uuid` entfernen (gelöscht, verworfen). Mit
+ * `onlyState` nur, wenn er (noch) diese Markierung trägt (Nacharbeit 1:
+ * „Wieder anlegen“ darf einen inzwischen entstandenen Konflikt nicht
+ * verwerfen). Liefert, ob entfernt wurde.
+ */
+export function dropPendingUpdate(
+  sub: string,
+  uuid: string,
+  onlyState?: UpdateState,
+): Promise<boolean> {
   return change((entries) => {
-    const rest = entries.filter((e) => !isEntry(e, sub, uuid));
-    return {
-      next: rest.length !== entries.length ? rest : undefined,
-      result: undefined,
-    };
+    const rest = entries.filter(
+      (e) =>
+        !isEntry(e, sub, uuid) ||
+        (onlyState !== undefined && e.state !== onlyState),
+    );
+    const dropped = rest.length !== entries.length;
+    return { next: dropped ? rest : undefined, result: dropped };
   });
 }
 
@@ -312,6 +420,7 @@ function settleSent(
     entry.base = base;
     entry.baseRevision = detail.revision;
     entry.sentChangeIds = [];
+    delete entry.baseUnknown;
     return { next: entries, result: "changed" as const };
   });
 }
@@ -336,6 +445,7 @@ function rebase(
     entry.base = base;
     entry.baseRevision = current.revision;
     entry.sentChangeIds = [];
+    delete entry.baseUnknown;
     if (entry.changeId === current.revision) entry.changeId = fresh;
     return { next: entries, result: undefined };
   });
@@ -358,8 +468,12 @@ function mark(
 export interface UpdateHandlers {
   /** Zum Löschen vorgemerkt (`pendingDeletes`): nicht senden */
   held?: ReadonlySet<string>;
-  /** Antwort des Servers (Erfolg, 409): in Liste und Detail-Cache */
-  onServerVersion: (detail: RecipeDetail) => void;
+  /**
+   * Antwort des Servers (Erfolg, 409): in Detail-Cache und, solange kein
+   * Eintrag mehr offen ist, in die Liste. `settled`: Der Eintrag ist danach
+   * erledigt (weg); sonst bleibt er offen und die Liste zeigt weiter ihn.
+   */
+  onServerVersion: (detail: RecipeDetail, settled: boolean) => void;
   /** 403: Rolle neu laden (einmal je Lauf) */
   onForbidden: () => void;
 }
@@ -434,10 +548,9 @@ async function transferOne(
       if (failed === "resend") continue;
       return failed;
     }
-    onServerVersion(detail);
-    if ((await settleSent(sub, entry, detail)) === "done") {
-      return "transferred";
-    }
+    const settled = await settleSent(sub, entry, detail);
+    onServerVersion(detail, settled === "done");
+    if (settled === "done") return "transferred";
   }
   return "skipped";
 }
@@ -450,7 +563,7 @@ async function onFailure(
   sub: string,
   entry: PendingUpdate,
   e: unknown,
-  onServerVersion: (detail: RecipeDetail) => void,
+  onServerVersion: UpdateHandlers["onServerVersion"],
 ): Promise<Outcome | "resend"> {
   const uuid = uuidOf(entry);
   if (e instanceof ConflictError) {
@@ -458,7 +571,8 @@ async function onFailure(
     // `revision === changeId` gibt es hier nicht: Dann antwortet der Server
     // 200 (Wiederholung, `routes/recipes.py`). Käme es doch, greift der
     // Schutz in `rebase` (die `changeId` steht schon in `sentChangeIds`).
-    onServerVersion(e.current);
+    // Der Eintrag bleibt offen (neue Basis bzw. `conflict`)
+    onServerVersion(e.current, false);
     if (entry.sentChangeIds.includes(revision)) {
       await rebase(sub, uuid, e.current);
       return "resend";

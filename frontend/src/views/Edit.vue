@@ -24,12 +24,15 @@ import { useNewRecipe } from "@/composables/useNewRecipe";
 import { useSessionSub } from "@/composables/useSessionSub";
 import { useRecipeStore } from "@/store/recipeStore";
 import { editStatus } from "@/js/editStatus";
+import { isChangeStatus, needsDecision } from "@/js/localStatus";
+import { useLocalChange } from "@/composables/useLocalChange";
 import { normalizeForEditor } from "@/js/recipeSections";
 import {
   applyAdoptedImage,
   imageOriginText,
   showLinkedImageHint,
 } from "@/js/linkedImage";
+import { recipeUrl } from "@/js/slug";
 import type { Recipe } from "@/types/recipe";
 
 const props = defineProps<{ id: string }>();
@@ -161,6 +164,8 @@ const { undo, redo, canUndo, canRedo, reset } = useEditHistory(
         if (!isNew.value) base.restoreFromDraft(restoredBaseRevision.value);
       }
       void images.restore();
+      // Konflikt bzw. auf dem Server gelöscht (12.6): gleich entscheiden
+      if (!isNew.value && opensDecision()) void decideOnOpen();
       if (isNew.value && !current_recipe.value?.recipe_name) focusTitle();
       if (route.query?.draft) {
         router.replace({ ...route, query: newMode.queryAfterDraft() });
@@ -195,6 +200,13 @@ const { saving, saveRecipe } = useEditSave({
   },
 });
 
+// Kennzeichen des Rezepts (vorgemerkte Anlage bzw. Änderung, 12.6)
+const localStatus = computed(() =>
+  current_recipe.value?.recipe_uuid && !isNew.value
+    ? store.localStatus(current_recipe.value.recipe_uuid)
+    : null,
+);
+
 const status = computed(() =>
   editStatus({
     saving: saving.value,
@@ -202,9 +214,8 @@ const status = computed(() =>
     imagePending: images.unsaved.value,
     draftState: draftState.value,
     isNew: isNew.value,
-    local:
-      !!current_recipe.value?.recipe_uuid &&
-      !!store.localStatus(current_recipe.value.recipe_uuid),
+    local: localStatus.value === "pending" || localStatus.value === "rejected",
+    changed: isChangeStatus(localStatus.value),
   }),
 );
 
@@ -342,6 +353,63 @@ useEditLeave({
     discardDraft();
   },
 });
+// --- Vorgemerkte Änderung mit Konflikt bzw. gelöscht (12.6) ---
+const { decide } = useLocalChange();
+const opensDecision = () =>
+  needsDecision(localStatus.value) && localStatus.value !== "updateRejected";
+
+/**
+ * Minimal-Sheet beim Öffnen. Danach zeigt der Editor den nun gültigen
+ * Stand: verworfen → Serverstand (bzw. Übersicht, wenn das Rezept weg ist),
+ * Kopie → Ansicht der Kopie (Entwurf und Fotos gingen mit; dieselbe
+ * Editor-Instanz für eine andere ID wäre nicht vorgesehen), übernommen bzw.
+ * wieder angelegt → neu laden, sofern nichts ungesichert offen ist.
+ */
+async function decideOnOpen() {
+  const uuid = props.id;
+  deciding = true;
+  const outcome = await decide(uuid).finally(() => {
+    deciding = false;
+  });
+  if (!outcome || current_recipe.value?.recipe_uuid !== uuid) return;
+  const row = store.recipes.find((r) => r.recipe_uuid === uuid);
+  const leave = outcome.choice === "theirs" || outcome.choice === "copy";
+  if (!leave && hasChanges.value) return;
+  // Verworfen bzw. an die Kopie: Editor ohne Änderungen, sonst fragte das
+  // Verlassen nach (der Entwurf ist schon weg bzw. bei der Kopie)
+  bannerFor.value = null;
+  resetToSaved();
+  discardDraft();
+  if (outcome.copy) {
+    await router.replace(
+      recipeUrl(outcome.copy.recipe_uuid, outcome.copy.recipe_name),
+    );
+  } else if (!row) await router.replace("/");
+  else await loadRecipe(row);
+}
+
+/** Sheet aus dem Editor offen: dessen Folge regelt `decideOnOpen` */
+let deciding = false;
+
+/**
+ * Stand der vorgemerkten Änderung hat sich von außen geändert (Nacharbeit
+ * 1): übertragen, oder über „Ansehen“ im Toast bzw. in einem anderen Weg
+ * entschieden. Ohne ungesicherte Änderungen lädt der Editor den nun gültigen
+ * Stand (sonst bliebe seine Basis die alte `changeId`, das nächste Speichern
+ * wäre ein 409); ist das Rezept weg, geht es zur Übersicht. Mit
+ * ungesicherten Änderungen bleibt alles: Das Speichern trifft dann auf den
+ * neuen Stand und fragt über das Konflikt-Sheet aus 12.4, nichts wird still
+ * überschrieben. Ein neuer Konflikt aus der Übertragung öffnet hier kein
+ * Sheet (die Übertragung öffnet nie eins); der Toast bietet „Ansehen“.
+ */
+watch(localStatus, (now, before) => {
+  if (deciding || isNew.value || !isChangeStatus(before)) return;
+  if (now === "conflict" || now === "gone" || hasChanges.value) return;
+  const row = store.recipes.find((r) => r.recipe_uuid === props.id);
+  if (!row) void router.replace("/");
+  else void loadRecipe(row);
+});
+
 // Schließen: zurück bzw. Home; die Rückfrage kommt aus dem Route-Guard
 function close() {
   if (!window.history.state?.back) router.push("/");

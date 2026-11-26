@@ -38,6 +38,10 @@ describe("editStatus", () => {
     [{ isNew: true }, "Nicht gespeichert"],
     [{ isNew: true, local: true }, "Nicht gespeichert"],
     [{ isNew: true, dirty: true, draftState: "saved" }, "Entwurf gesichert"],
+    // Vorgemerkte Änderung eines Serverrezepts (12.6)
+    [{ changed: true }, "Geändert auf diesem Gerät"],
+    [{ changed: true, dirty: true, draftState: "saved" }, "Entwurf gesichert"],
+    [{ changed: true, saving: true }, "Speichert …"],
   ])("%o → „%s“", (over, text) => {
     expect(EDIT_STATUS_TEXT[editStatus({ ...base, ...over })]).toBe(text);
   });

@@ -6,32 +6,71 @@
  * meldet den Grund (`saveFailedMessage`).
  */
 
-import { ApiError, ConflictError, OfflineError } from "@/api/client";
-import { detailToRecipe } from "@/js/recipeMapping";
+import {
+  ApiError,
+  ConflictError,
+  isClientError,
+  OfflineError,
+} from "@/api/client";
+import { detailToRecipe, IncompleteRecipeError } from "@/js/recipeMapping";
+import { readRecipeDetailEntry } from "@/js/offlineCache";
 import { sameRecipeContent } from "@/js/recipeCompare";
 import {
   recipeApi,
   type RecipeDetail,
   type RecipeUpdatePayload,
 } from "@/api/recipes";
-import { ensureAuth, loginFollows, type AuthState } from "@/auth/session";
-import { LocalReadError, updatePending } from "@/store/pendingCreates";
+import {
+  currentUserSub,
+  ensureAuth,
+  loginFollows,
+  type AuthState,
+} from "@/auth/session";
+import {
+  LocalReadError,
+  LocalSaveError,
+  updatePending,
+} from "@/store/pendingCreates";
+import {
+  queueUpdateEntry,
+  readPendingUpdate,
+  type SentRevisions,
+  type UpdateBase,
+  type UpdateState,
+} from "@/store/pendingUpdates";
 import type { Recipe } from "@/types/recipe";
+
+/**
+ * Vorgemerkte Änderung eines Serverrezepts (12.6, `pendingUpdates`):
+ * `changeId` ist die Revision, die der Server nach der Übertragung trägt
+ * (Basis des Editors), `state` die Markierung danach (`conflict`, `gone`
+ * bleiben bei einer Bearbeitung).
+ */
+export interface LocalUpdate {
+  changeId: string;
+  state?: UpdateState;
+  /** `added`: neu vorgemerkt (offline, Ausfall); `edited`: Eintrag war offen */
+  queued: "added" | "edited";
+  /** Wird jetzt übertragen (Sitzung, Eintrag war offen; setzt der Store) */
+  sending?: boolean;
+}
 
 /**
  * Ergebnis von `setRecipe` bzw. `setRecipeTags`:
  * - `saved`: Der Server hat die Änderung (`detail` ist seine Antwort)
- * - `local`: vorgemerktes Rezept, nur in der Vormerkung geändert; wird mit
- *   der Vormerkung übertragen. `stillRejected`: fremdes 409, die Ablehnung
- *   bleibt trotz Bearbeitung
- * - `failed`: nicht gespeichert (`ApiError` 4xx/5xx, `OfflineError` ohne
- *   Verbindung, `ApiTimeoutError`, `TypeError`, 401 bei abgelehnter Sitzung,
- *   `LocalReadError`; beim bedingten Speichern `ConflictError` mit der
+ * - `local`: nur auf diesem Gerät gespeichert, wird übertragen: ein
+ *   vorgemerktes Rezept (nur in der Vormerkung geändert; `stillRejected`:
+ *   fremdes 409, die Ablehnung bleibt trotz Bearbeitung) bzw. seit 12.6 eine
+ *   vorgemerkte Änderung eines Serverrezepts (`update`)
+ * - `failed`: nicht gespeichert (`ApiError` 4xx, 401 bei abgelehnter
+ *   Sitzung, `LocalReadError`, `LocalSaveError`; ohne Verbindung nur, wenn
+ *   nichts vorgemerkt werden kann: `OfflineError`, `ApiTimeoutError`,
+ *   `TypeError`, 5xx; beim bedingten Speichern `ConflictError` mit der
  *   aktuellen Fassung, 12.4)
  */
 export type SaveResult =
   | { status: "saved"; detail?: RecipeDetail }
-  | { status: "local"; stillRejected?: boolean }
+  | { status: "local"; stillRejected?: boolean; update?: LocalUpdate }
   | { status: "failed"; error: unknown };
 
 /**
@@ -50,6 +89,21 @@ export type SaveChangeResult =
 export interface SaveCondition {
   baseRevision: string | null;
   revision: string;
+  /**
+   * Seit der Basis gesendete Revisionen des Editors, einschließlich
+   * `revision` (12.6): Geht der PUT verloren, übernimmt sie die Vormerkung.
+   */
+  sent?: readonly string[];
+  /** Fassung zur Basis (Vormerkung offline, 12.6); fehlt: Detail-Cache */
+  baseRecipe?: Recipe | null;
+}
+
+/** Was `saveChange` über das Rezept schon weiß (Store-Zustand). */
+export interface KnownState {
+  /** Vorgemerkte Anlage (`pendingIds`) */
+  pending: boolean;
+  /** Offene vorgemerkte Änderung (`updateStates`, 12.6) */
+  update?: boolean;
 }
 
 /**
@@ -73,21 +127,34 @@ export function sessionError(auth: AuthState): Error {
 /**
  * Vorgemerkt: nur die Vormerkung ändern (das Backend kennt das Rezept noch
  * nicht). Ist die Vormerkung nicht lesbar, scheitert das nur für ein bekannt
- * vorgemerktes Rezept (`knownPending`), sonst geht es zur API. Sonst `PUT`
- * mit `payload`, nur mit gültiger Sitzung (offline kein stilles lokales
- * Speichern, 12.1).
+ * vorgemerktes Rezept (`known.pending`), sonst geht es zur API.
  *
- * Mit `condition` bedingt (12.4): Der PUT trägt `base_revision` und
- * `revision`; hat der Server inzwischen eine andere Revision, `failed` mit
- * `ConflictError` (aktuelle Fassung in `current`). Ohne Basis-Revision holt
- * er zuerst die Serverfassung: Weicht ihr Inhalt von `recipe` ab, gilt das
- * bis 12.7 als Konflikt (`ConflictError` ohne PUT); sonst wird gegen ihre
- * Revision gespeichert. `nutrition` bleibt in jedem Fall beim Server (13.2).
+ * Offene vorgemerkte Änderung (12.6): Die Bearbeitung ändert nur den
+ * Eintrag (`local` mit `update`), ohne PUT; übertragen wird in der Reihe der
+ * Übertragung (Basis des Eintrags). Ist `pendingUpdates` nicht lesbar,
+ * scheitert das nur bei bekannt offenem Eintrag (`known.update`).
+ *
+ * Sonst `PUT` mit `payload`, nur mit gültiger Sitzung. Mit `condition`
+ * bedingt (12.4): Der PUT trägt `base_revision` und `revision`; hat der
+ * Server inzwischen eine andere Revision, `failed` mit `ConflictError`
+ * (aktuelle Fassung in `current`). Ohne Basis-Revision holt er zuerst die
+ * Serverfassung: Weicht ihr Inhalt von `recipe` ab, gilt das als Konflikt
+ * (`ConflictError` ohne PUT); sonst wird gegen ihre Revision gespeichert.
+ * `nutrition` bleibt in jedem Fall beim Server (13.2).
+ *
+ * **Offline speichern** (12.6, Konzept 12 3.1): Sitzung `offline` (bzw.
+ * `rejected` ohne Netz) oder Ausfall des PUT (Timeout, 5xx, `TypeError`) →
+ * Vormerkung in `pendingUpdates` mit der Basis aus `condition`, `local`. Ging
+ * der PUT schon raus, übernimmt der Eintrag dieselbe Revision (`sent`).
+ * Vorgemerkt wird nur ein vollständiges Rezept mit Basis-Revision; sonst
+ * (Listenzeile, Basis ohne Revision, ohne `sub`) bleibt es bei `failed` mit
+ * dem Grund. `rejected` mit Netz → `failed` (401, Login folgt). Ist die
+ * Vormerkung nicht schreibbar, `failed` mit `LocalSaveError`.
  */
 export async function saveChange(
   recipe: Recipe,
   payload: RecipeUpdatePayload,
-  knownPending: boolean,
+  known: KnownState,
   condition?: SaveCondition,
 ): Promise<SaveChangeResult> {
   const uuid = recipe.recipe_uuid;
@@ -100,12 +167,21 @@ export async function saveChange(
         : { status: "local" };
     }
   } catch (e) {
-    if (knownPending) {
+    if (known.pending) {
       return { status: "failed", error: new LocalReadError(e) };
     }
   }
+  const sub = await currentUserSub().catch(() => null);
+  const open = await openUpdate(sub, uuid, known.update === true);
+  if (open instanceof LocalReadError) return { status: "failed", error: open };
+  if (open && sub) return queueLocal(sub, recipe, null);
   const auth = await ensureAuth();
-  if (auth !== "valid") return { status: "failed", error: sessionError(auth) };
+  if (auth !== "valid") {
+    const error = sessionError(auth);
+    if (loginFollows(auth)) return { status: "failed", error };
+    return queueOffline(sub, recipe, condition, error);
+  }
+  let sent = false;
   try {
     let body = payload;
     if (condition) {
@@ -122,9 +198,100 @@ export async function saveChange(
       }
       body = { ...payload, base_revision: base, revision: condition.revision };
     }
+    sent = true;
     return { status: "saved", detail: await recipeApi.update(uuid, body) };
   } catch (e) {
     console.warn("Failed to update recipe via API", e);
-    return { status: "failed", error: e };
+    if (!sent || !isOutage(e)) return { status: "failed", error: e };
+    // 401 nach gescheiterter Erneuerung: neu anmelden statt vormerken
+    if (
+      e instanceof ApiError &&
+      e.status === 401 &&
+      loginFollows(await ensureAuth())
+    ) {
+      return { status: "failed", error: e };
+    }
+    return queueOffline(sub, recipe, condition, e, true);
   }
+}
+
+/** Ausfall statt Ablehnung: offline, Timeout, 5xx, `TypeError`, 401/408/429. */
+function isOutage(e: unknown): boolean {
+  return !(e instanceof ConflictError) && !isClientError(e);
+}
+
+/**
+ * Offener Eintrag in `pendingUpdates`? Lesefehler: `LocalReadError`, wenn
+ * der Eintrag bekannt offen ist (`known`), sonst wie ohne Eintrag.
+ */
+async function openUpdate(
+  sub: string | null,
+  uuid: string,
+  known: boolean,
+): Promise<boolean | LocalReadError> {
+  if (!sub) return known ? new LocalReadError(null) : false;
+  try {
+    return (await readPendingUpdate(sub, uuid)) !== null;
+  } catch (e) {
+    return known ? new LocalReadError(e) : false;
+  }
+}
+
+/** In `pendingUpdates` vormerken; `failed` mit `LocalSaveError` bei Fehlern. */
+async function queueLocal(
+  sub: string,
+  recipe: Recipe,
+  base: UpdateBase | null,
+  sent?: SentRevisions,
+): Promise<SaveChangeResult> {
+  try {
+    const queued = await queueUpdateEntry(sub, recipe, base, Date.now(), sent);
+    if (queued.outcome === "missing" || !queued.changeId) {
+      // Eintrag inzwischen weg und keine Basis: nicht gespeichert
+      return { status: "failed", error: new LocalSaveError(null) };
+    }
+    const update: LocalUpdate = {
+      changeId: queued.changeId,
+      queued: queued.outcome,
+    };
+    if (queued.state) update.state = queued.state;
+    return { status: "local", update };
+  } catch (e) {
+    console.warn("Change not kept on this device", e);
+    const error =
+      e instanceof IncompleteRecipeError ? e : new LocalSaveError(e);
+    return { status: "failed", error };
+  }
+}
+
+/**
+ * Ohne Verbindung bzw. nach Ausfall des PUT vormerken (12.6). Ohne
+ * vollständiges Rezept, Basis-Revision oder `sub` `failed` mit `error`.
+ * `afterSend`: Der PUT ging raus, seine Revision geht in den Eintrag.
+ */
+async function queueOffline(
+  sub: string | null,
+  recipe: Recipe,
+  condition: SaveCondition | undefined,
+  error: unknown,
+  afterSend = false,
+): Promise<SaveChangeResult> {
+  const revision = condition?.baseRevision;
+  if (!sub || !revision || recipe.listOnly) return { status: "failed", error };
+  // Ohne echte Basis (weder aus dem Editor noch im Detail-Cache) nie die
+  // eigene Fassung als Serverstand ausgeben: als unbekannt markieren,
+  // „Meine verwerfen“ lädt dann vom Server (Nacharbeit 1)
+  const known =
+    condition.baseRecipe ??
+    (await readRecipeDetailEntry(recipe.recipe_uuid).catch(() => null))?.recipe;
+  const base: UpdateBase = known
+    ? { recipe: known, revision }
+    : { recipe, revision, unknown: true };
+  const sent: SentRevisions | undefined = afterSend
+    ? {
+        changeId: condition.revision,
+        sent: [...(condition.sent ?? []), condition.revision],
+      }
+    : undefined;
+  return queueLocal(sub, recipe, base, sent);
 }

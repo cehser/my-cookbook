@@ -32,7 +32,7 @@ describe("appendFeedback", () => {
     const toast = appendToast({ status: "local" }, "Angelegt.");
     expect(toast.variant).toBe("warning");
     expect(toast.message).toBe(
-      "Angelegt. Auf diesem Gerät gespeichert, wird beim nächsten Online-Start übertragen.",
+      "Angelegt. Auf diesem Gerät gespeichert, wird übertragen, sobald eine Verbindung besteht.",
     );
     expect(appendedId({ status: "local" }, recipe)).toBe("lokal-1");
   });

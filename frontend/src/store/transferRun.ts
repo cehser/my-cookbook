@@ -23,6 +23,7 @@ import {
 import { heldDeletions } from "@/store/pendingDeletes";
 import { transferFavorites } from "@/store/pendingFavorites";
 import {
+  readPendingUpdates,
   transferUpdates,
   type UpdateHandlers,
   type UpdateReport,
@@ -139,8 +140,11 @@ export async function transferOwnUpdates(
 
 /**
  * Vorgemerkte Bildänderungen von `sub` hochladen (`store/imageUploads.ts`),
- * nur für Rezepte, die der Server hat. Ohne `sub` geschieht nichts; Fehler
- * des Uploads bleiben still.
+ * nur für Rezepte, die der Server hat. Fotos eines Rezepts mit offener
+ * vorgemerkter Änderung (auch `conflict`, `gone`, `rejected`) warten, bis
+ * deren PUT durch bzw. entschieden ist (12.6, O7: Upload nach dem PUT); ist
+ * die Vormerkung nicht lesbar, wird nichts hochgeladen. Ohne `sub` geschieht
+ * nichts; Fehler des Uploads bleiben still.
  */
 export async function uploadOwnImages(
   sub: string | null,
@@ -148,7 +152,14 @@ export async function uploadOwnImages(
 ): Promise<ImageUploadReport> {
   const none: ImageUploadReport = { uploaded: 0, dropped: 0, remaining: 0 };
   if (!sub) return none;
-  const skip = await waitingRecipes();
+  let changed: string[];
+  try {
+    changed = (await readPendingUpdates(sub)).map((e) => e.recipe.recipe_uuid);
+  } catch (e) {
+    console.warn("Pending updates not readable, uploads wait", e);
+    return none;
+  }
+  const skip = await waitingRecipes(() => changed);
   try {
     return await uploadQueuedImages({ sub, skip, onPhoto });
   } catch (e) {

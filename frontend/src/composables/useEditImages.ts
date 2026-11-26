@@ -19,7 +19,7 @@ export const IMAGE_TOO_LARGE_TEXT =
 export const IMAGE_DRAFT_FAILED_TEXT =
   "Foto nicht im Entwurf gesichert: Speicher auf diesem Gerät nicht verfügbar. Es gilt nur mit Speichern.";
 const IMAGE_LATER_TEXT =
-  "Foto noch nicht übertragen, es wird beim nächsten Online-Start erneut versucht.";
+  "Foto noch nicht übertragen, es wird erneut versucht, sobald eine Verbindung besteht.";
 const IMAGE_FAILED_TEXT = "Foto konnte nicht hochgeladen werden.";
 const IMAGE_LOST_TEXT =
   "Foto nicht gespeichert: Speicher auf diesem Gerät nicht verfügbar.";
