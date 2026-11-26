@@ -211,7 +211,7 @@ Sheets und Dialoge nur über `components/common/AppSheet.vue`, Menüs über `App
 ### 6.5 Farben und Kontraste
 
 - Farben nur aus den Design-Tokens (`--color-*` in `App.vue`, hell und dunkel). Komponenten setzen keine eigenen Farbwerte, auch kein `#fff` oder `rgba(…)` außer in Schatten.
-- Bootstrap liest die Tokens über `src/assets/bootstrap-theme.css` (in `main.ts` nach `bootstrap.css` eingebunden): `btn-primary`/`outline-primary` Olivgrün, `btn-secondary`/`btn-light` neutral, `btn-outline-secondary` mit kräftigem Rand, `btn-danger`, Reiter, Fokusringe, Formular-Auswahl, `alert-info`/`alert-warning`, Fortschritt. Neue Bootstrap-Komponenten dort abbilden, nicht je Komponente. Bootstrap-Blau kommt nicht vor.
+- Bootstrap liest die Tokens über `src/assets/bootstrap-theme.css` (in `main.ts` nach `bootstrap.css` eingebunden): `btn-primary`/`outline-primary` Olivgrün, `btn-secondary`/`btn-light` neutral, `btn-outline-secondary` mit kräftigem Rand, `btn-danger`, Reiter, Fokusringe, Formular-Auswahl, `alert-info`/`alert-warning`, Fortschritt, Toasts (`app-toast-<art>` aus `useToast`, nie `text-bg-*`, W.84). Neue Bootstrap-Komponenten dort abbilden, nicht je Komponente. Bootstrap-Blau kommt nicht vor.
 - Tags als `badge tag-badge` (gewählt: `is-selected`), kleine Kennzahlen als `badge info-badge`.
 - Favoriten-Stern gefüllt als `favorite-icon` (auf Chrome und Bildern zusätzlich `favorite-on-dark`), nie `text-warning`. `text-warning` ist Hinweis-Schrift (`--color-warning-text`), `alert-success` und `--color-success` sind Erfolg aus Tokens.
 - Symbole auf Bildern weiß mit Schatten; auf dem Platzhalter ohne Bild in Textfarbe (`.no-image` an der Karte).
@@ -244,6 +244,11 @@ Sheets und Dialoge nur über `components/common/AppSheet.vue`, Menüs über `App
   | Favorit hell (`favorite-bright`) / Chrome | 7,41 | 11,35 |
   | Fokusring (Primär, Alpha 0,8) / Fläche, erhöhte Fläche | 3,45 / 3,68 | 4,62 / 4,17 |
   | deaktiviert (Grau mit Deckkraft 0,65) / erhöhte Fläche | 2,88 | 3,23 |
+  | Toast Hinweis: Text / erhöhte Fläche; Rand (`border-strong`) / Fläche; Fortschritt (Primär) / erhöhte Fläche (W.84) | 14,72 / 3,68 / 5,65 | 12,12 / 4,19 / 5,66 |
+  | Toast Erfolg: Text, Rand, Fortschritt (`success`) / `success-bg`; Rand / Fläche | 5,32 / 5,60 | 7,69 / 9,67 |
+  | Toast Warnung: Text, Rand, Fortschritt (`warning-text`) / `warning-bg`; Rand / Fläche | 7,28 / 7,10 | 8,22 / 10,64 |
+  | Toast Fehler: Text, Fortschritt (`text-on-danger`) / `danger`; Fläche / Fläche der Seite | 5,44 / 4,83 | 5,94 / 5,94 |
+  | Toast-Kreuz (deckend; hell schwarz, dunkel weiß, auf Rot hell weiß, dunkel schwarz) / Hinweis, Erfolg, Warnung, Fehler | 20,49 / 17,74 / 19,14 / 5,44 | 15,01 / 13,62 / 13,24 / 7,28 |
 
   Eingabefelder (`.form-control`, `.form-select`, `.form-check-input`) bekommen ihren Rand zentral aus `--color-border-strong` (`bootstrap-theme.css`, über `--bs-border-color` am Feld); Komponenten setzen keine eigene Randfarbe für Felder, nur ggf. die Breite. `--color-border` bleibt für Trennlinien und Karten (Schmuck, nicht 1.4.11). Fokus: Rand in Primär plus Ring (Zeile „Fokusring“), Fehler: roter Rand mit Symbol und Text; beide unterscheiden sich vom grauen Ruhezustand durch Farbton und Ring bzw. Symbol, nicht durch Helligkeit (Grau zu Primär 1,40 / 1,54, zu Rot 1,09 / 1,62).
 
