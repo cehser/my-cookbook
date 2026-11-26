@@ -22,25 +22,17 @@
  * und Sitzung löst der Aufrufer vorher auf. Lese- und Schreibfehler werden
  * geworfen. Einträge anderer Nutzer sind unsichtbar und bleiben unberührt.
  *
- * Übertragung (`transferUpdates`) im Übertragungslauf (`store/transferRun.ts`,
- * unter dem Lock) nach den Anlagen: nach `queuedAt` nacheinander, Eintrag
- * vor jedem PUT neu lesen, `changeId` vor dem PUT persistieren.
+ * Übertragung (`transferUpdates`) in `store/updateTransfer.ts` (W.77); sie
+ * schreibt nur über `changeEntry`.
  */
 
 import { get, update } from "idb-keyval";
-import {
-  ApiError,
-  ConflictError,
-  isClientError,
-  serverDetail,
-} from "@/api/client";
-import { recipeApi, type RecipeDetail } from "@/api/recipes";
+import type { RecipeDetail } from "@/api/recipes";
 import { sameUser } from "@/auth/userId";
 import { deepCopyJSON } from "@/js/deepCopy";
 import {
   detailToRecipe,
   IncompleteRecipeError,
-  recipeToPayload,
   withoutListOnly,
 } from "@/js/recipeMapping";
 import { normalizeRecipeTimes } from "@/js/recipeTime";
@@ -51,9 +43,6 @@ const KEY_PENDING_UPDATES = "pendingUpdates";
 
 /** Höchstens so viele gesendete `changeId`s merkt sich ein Eintrag. */
 export const MAX_SENT_CHANGE_IDS = 5;
-
-/** Höchstens so viele PUTs je Rezept und Lauf (wie bei den Anlagen). */
-const MAX_UPDATES = 3;
 
 /**
  * - `conflict`: Der Server hat eine fremde Fassung (`server`,
@@ -113,13 +102,13 @@ function entriesOf(value: unknown): PendingUpdate[] {
   return entries;
 }
 
-const uuidOf = (e: PendingUpdate) => e.recipe?.recipe_uuid;
+export const uuidOf = (e: PendingUpdate) => e.recipe?.recipe_uuid;
 
 const isEntry = (e: PendingUpdate, sub: string, uuid: string) =>
   uuidOf(e) === uuid && sameUser(e.sub, sub);
 
 /** Rezept zum Ablegen: Kopie, ohne das Kennzeichen `listOnly`. */
-const storable = (recipe: Recipe): Recipe =>
+export const storable = (recipe: Recipe): Recipe =>
   withoutListOnly(deepCopyJSON(recipe));
 
 interface Change<T> {
@@ -144,6 +133,31 @@ async function change<T>(
   return outcome!.result;
 }
 
+/**
+ * Schreib-API für die Übertragung (`store/updateTransfer.ts`): den Eintrag
+ * des Nutzers `sub` zu `uuid` (bzw. `undefined`) in einer Transaktion
+ * ändern. `fn` ist synchron und ändert den Eintrag an Ort und Stelle;
+ * `write` `update` schreibt ihn, `remove` entfernt ihn, ohne `write` (oder
+ * ohne Eintrag) wird nichts geschrieben.
+ */
+export function changeEntry<T>(
+  sub: string,
+  uuid: string,
+  fn: (entry: PendingUpdate | undefined) => {
+    write?: "update" | "remove";
+    result: T;
+  },
+): Promise<T> {
+  return change((entries) => {
+    const entry = entries.find((e) => isEntry(e, sub, uuid));
+    const { write, result } = fn(entry);
+    if (!entry || !write) return { result };
+    const next =
+      write === "remove" ? entries.filter((e) => e !== entry) : entries;
+    return { next, result };
+  });
+}
+
 /** Alle Einträge, gleich welches Nutzers (Aufräumen); wirft bei Lesefehler. */
 export async function readAllPendingUpdates(): Promise<PendingUpdate[]> {
   return entriesOf(await get(KEY_PENDING_UPDATES));
@@ -157,7 +171,10 @@ export async function readPendingUpdates(
 }
 
 /** `changeId` merken, höchstens `MAX_SENT_CHANGE_IDS`, älteste fallen raus. */
-function rememberSent(sent: readonly string[], changeId: string): string[] {
+export function rememberSent(
+  sent: readonly string[],
+  changeId: string,
+): string[] {
   if (sent.includes(changeId)) return [...sent];
   return [...sent, changeId].slice(-MAX_SENT_CHANGE_IDS);
 }
@@ -373,231 +390,4 @@ export function markOrphanedGone(
     }
     return { next: marked > 0 ? entries : undefined, result: marked };
   });
-}
-
-// --- Übertragung ---
-
-/**
- * Stand direkt vor dem PUT (Muster `stillOpen`): `null`, wenn der Eintrag
- * fehlt oder markiert ist. Die `changeId` steht danach in `sentChangeIds`
- * (persistiert vor dem Senden).
- */
-function prepareSend(sub: string, uuid: string): Promise<PendingUpdate | null> {
-  return change((entries) => {
-    const entry = entries.find((e) => isEntry(e, sub, uuid));
-    if (!entry || entry.state) return { result: null };
-    const sent = rememberSent(entry.sentChangeIds ?? [], entry.changeId);
-    const changed = sent.length !== (entry.sentChangeIds ?? []).length;
-    entry.sentChangeIds = sent;
-    return {
-      next: changed ? entries : undefined,
-      result: deepCopyJSON(entry),
-    };
-  });
-}
-
-/**
- * Der Server hat `sent` (bzw. dessen `changeId`) als `detail`. Unverändert
- * (gleiche `changeId`): Eintrag weg (`done`). Inzwischen bearbeitet: neue
- * Basis aus der Antwort, `sentChangeIds` leer, Eintrag bleibt (`changed`).
- * Eintrag inzwischen entfernt: `done`.
- */
-function settleSent(
-  sub: string,
-  sent: PendingUpdate,
-  detail: RecipeDetail,
-): Promise<"done" | "changed"> {
-  const base = storable(detailToRecipe(detail));
-  return change((entries) => {
-    const entry = entries.find((e) => isEntry(e, sub, uuidOf(sent)));
-    if (!entry) return { result: "done" as const };
-    if (entry.changeId === sent.changeId) {
-      return {
-        next: entries.filter((e) => e !== entry),
-        result: "done" as const,
-      };
-    }
-    entry.base = base;
-    entry.baseRevision = detail.revision;
-    entry.sentChangeIds = [];
-    delete entry.baseUnknown;
-    return { next: entries, result: "changed" as const };
-  });
-}
-
-/**
- * 409 mit eigener früherer Revision: `current` wird Basis, `sentChangeIds`
- * leer. Die `changeId` bleibt (noch nicht geschrieben). Schutz: Gliche sie
- * der neuen Basis (409 auf genau diesen Stand; der Server antwortet dann
- * eigentlich 200, `routes/recipes.py`), bekäme der nächste PUT 422; deshalb
- * dann eine neue.
- */
-function rebase(
-  sub: string,
-  uuid: string,
-  current: RecipeDetail,
-): Promise<void> {
-  const base = storable(detailToRecipe(current));
-  const fresh = generateUUID();
-  return change((entries) => {
-    const entry = entries.find((e) => isEntry(e, sub, uuid));
-    if (!entry) return { result: undefined };
-    entry.base = base;
-    entry.baseRevision = current.revision;
-    entry.sentChangeIds = [];
-    delete entry.baseUnknown;
-    if (entry.changeId === current.revision) entry.changeId = fresh;
-    return { next: entries, result: undefined };
-  });
-}
-
-/** Eintrag markieren (falls noch vorhanden). */
-function mark(
-  sub: string,
-  uuid: string,
-  patch: Pick<PendingUpdate, "state"> & Partial<PendingUpdate>,
-): Promise<void> {
-  return change((entries) => {
-    const entry = entries.find((e) => isEntry(e, sub, uuid));
-    if (!entry) return { result: undefined };
-    Object.assign(entry, patch);
-    return { next: entries, result: undefined };
-  });
-}
-
-export interface UpdateHandlers {
-  /** Zum Löschen vorgemerkt (`pendingDeletes`): nicht senden */
-  held?: ReadonlySet<string>;
-  /**
-   * Antwort des Servers (Erfolg, 409): in Detail-Cache und, solange kein
-   * Eintrag mehr offen ist, in die Liste. `settled`: Der Eintrag ist danach
-   * erledigt (weg); sonst bleibt er offen und die Liste zeigt weiter ihn.
-   */
-  onServerVersion: (detail: RecipeDetail, settled: boolean) => void;
-  /** 403: Rolle neu laden (einmal je Lauf) */
-  onForbidden: () => void;
-}
-
-export interface UpdateReport {
-  transferred: number;
-  rejected: number;
-  conflicts: number;
-  gone: number;
-}
-
-/** `forbidden`: 403, zählt als `rejected` und lädt die Rolle neu */
-type Outcome = keyof UpdateReport | "forbidden" | "skipped" | "outage";
-
-/**
- * Vorgemerkte Änderungen des Nutzers `sub` übertragen (nur mit gültiger
- * Sitzung, im Übertragungslauf). Ausfall beendet den Lauf; IndexedDB-Fehler
- * werden geworfen.
- */
-export async function transferUpdates(
-  sub: string,
-  handlers: UpdateHandlers,
-): Promise<UpdateReport> {
-  const report: UpdateReport = {
-    transferred: 0,
-    rejected: 0,
-    conflicts: 0,
-    gone: 0,
-  };
-  const listed = (await readPendingUpdates(sub))
-    .filter((e) => !e.state)
-    .sort((a, b) => a.queuedAt - b.queuedAt);
-  let forbidden = false;
-  try {
-    for (const listedEntry of listed) {
-      const uuid = uuidOf(listedEntry);
-      if (handlers.held?.has(uuid)) continue;
-      const outcome = await transferOne(sub, uuid, handlers);
-      if (outcome === "outage") break;
-      if (outcome === "skipped") continue;
-      if (outcome === "forbidden") {
-        forbidden = true;
-        report.rejected++;
-      } else {
-        report[outcome]++;
-      }
-    }
-  } finally {
-    if (forbidden) handlers.onForbidden();
-  }
-  return report;
-}
-
-/** Ein Rezept übertragen (höchstens `MAX_UPDATES` PUTs). */
-async function transferOne(
-  sub: string,
-  uuid: string,
-  { onServerVersion }: UpdateHandlers,
-): Promise<Outcome> {
-  for (let puts = 0; puts < MAX_UPDATES; puts++) {
-    const entry = await prepareSend(sub, uuid);
-    if (!entry) return "skipped";
-    let detail: RecipeDetail;
-    try {
-      detail = await recipeApi.update(uuid, {
-        ...recipeToPayload(entry.recipe),
-        base_revision: entry.baseRevision,
-        revision: entry.changeId,
-      });
-    } catch (e) {
-      const failed = await onFailure(sub, entry, e, onServerVersion);
-      if (failed === "resend") continue;
-      return failed;
-    }
-    const settled = await settleSent(sub, entry, detail);
-    onServerVersion(detail, settled === "done");
-    if (settled === "done") return "transferred";
-  }
-  return "skipped";
-}
-
-/**
- * Fehler eines PUT auswerten. `resend`: eigene frühere Revision auf dem
- * Server, neue Basis gesetzt.
- */
-async function onFailure(
-  sub: string,
-  entry: PendingUpdate,
-  e: unknown,
-  onServerVersion: UpdateHandlers["onServerVersion"],
-): Promise<Outcome | "resend"> {
-  const uuid = uuidOf(entry);
-  if (e instanceof ConflictError) {
-    const revision = e.current.revision;
-    // `revision === changeId` gibt es hier nicht: Dann antwortet der Server
-    // 200 (Wiederholung, `routes/recipes.py`). Käme es doch, greift der
-    // Schutz in `rebase` (die `changeId` steht schon in `sentChangeIds`).
-    // Der Eintrag bleibt offen (neue Basis bzw. `conflict`)
-    onServerVersion(e.current, false);
-    if (entry.sentChangeIds.includes(revision)) {
-      await rebase(sub, uuid, e.current);
-      return "resend";
-    }
-    await mark(sub, uuid, {
-      state: "conflict",
-      server: storable(detailToRecipe(e.current)),
-      serverRevision: revision,
-    });
-    return "conflicts";
-  }
-  if (!isClientError(e)) {
-    console.warn("Pending update not transferred, will retry", e);
-    return "outage";
-  }
-  const status = (e as ApiError).status;
-  if (status === 404) {
-    await mark(sub, uuid, { state: "gone" });
-    return "gone";
-  }
-  const reason = serverDetail((e as ApiError).detail);
-  await mark(sub, uuid, {
-    state: "rejected",
-    status,
-    ...(typeof reason === "string" ? { reason } : {}),
-  });
-  return status === 403 ? "forbidden" : "rejected";
 }

@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/store/pendingCreates", () => ({
   readPending: vi.fn(async () => ({ pending: [], deleted: new Set() })),
   listPending: vi.fn(async () => []),
+}));
+vi.mock("@/store/createTransfer", () => ({
   transferPending: vi.fn(async () => ({
     transferred: 0,
     rejected: [],
@@ -17,6 +19,8 @@ vi.mock("@/store/pendingFavorites", () => ({
 }));
 vi.mock("@/store/pendingUpdates", () => ({
   readPendingUpdates: vi.fn(async () => []),
+}));
+vi.mock("@/store/updateTransfer", () => ({
   transferUpdates: vi.fn(async () => ({
     transferred: 0,
     rejected: 0,
@@ -35,12 +39,13 @@ vi.mock("@/store/imageUploads", () => ({
 import {
   listPending,
   readPending,
-  transferPending,
   type PendingState,
 } from "@/store/pendingCreates";
+import { transferPending } from "@/store/createTransfer";
 import { transferFavorites } from "@/store/pendingFavorites";
 import { heldDeletions } from "@/store/pendingDeletes";
-import { readPendingUpdates, transferUpdates } from "@/store/pendingUpdates";
+import { readPendingUpdates } from "@/store/pendingUpdates";
+import { transferUpdates } from "@/store/updateTransfer";
 import type { PendingUpdate } from "@/store/pendingUpdates";
 import { uploadQueuedImages } from "@/store/imageUploads";
 import {

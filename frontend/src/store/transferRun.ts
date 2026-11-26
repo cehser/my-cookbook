@@ -14,20 +14,16 @@
  */
 
 import type { RecipeDetail } from "@/api/recipes";
-import {
-  listPending,
-  readPending,
-  transferPending,
-  type TransferReport,
-} from "@/store/pendingCreates";
+import { transferPending, type TransferReport } from "@/store/createTransfer";
+import { listPending, readPending } from "@/store/pendingCreates";
 import { heldDeletions } from "@/store/pendingDeletes";
 import { transferFavorites } from "@/store/pendingFavorites";
+import { readPendingUpdates } from "@/store/pendingUpdates";
 import {
-  readPendingUpdates,
   transferUpdates,
   type UpdateHandlers,
   type UpdateReport,
-} from "@/store/pendingUpdates";
+} from "@/store/updateTransfer";
 import {
   uploadQueuedImages,
   type ImageUploadHandlers,
@@ -118,7 +114,7 @@ export async function transferOwnFavorites(
 }
 
 /**
- * Vorgemerkte Änderungen von `sub` übertragen (`store/pendingUpdates.ts`),
+ * Vorgemerkte Änderungen von `sub` übertragen (`store/updateTransfer.ts`),
  * ohne die zum Löschen vorgemerkten Rezepte. Ohne `sub` geschieht nichts;
  * Fehler der Vormerkung bleiben still (Einträge bleiben, nächster Lauf).
  */
