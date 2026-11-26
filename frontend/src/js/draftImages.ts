@@ -219,8 +219,9 @@ export interface QueuedPhoto {
 }
 
 /**
- * Vorgemerkte Titelfotos eines Nutzers, ohne die Vorlagenseiten zu
- * dekodieren. Einträge ohne Foto-Änderung fehlen. Lesefehler → leere Liste
+ * Vorgemerkte Titelfotos eines Nutzers. `get` liest jeden Eintrag ganz
+ * (auch die Vorlagenseiten); zu Blobs wird nur das Titelfoto. Einträge ohne
+ * Foto-Änderung fehlen. Lesefehler → leere Liste
  * (die Anzeige zeigt dann den Server).
  */
 export async function listQueuedPhotos(sub: string): Promise<QueuedPhoto[]> {

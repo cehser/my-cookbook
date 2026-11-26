@@ -26,7 +26,8 @@ function storageManager(): StorageManager | undefined {
 }
 
 /**
- * Dauerhaften Speicher anfragen (einmal je Seitenladen; Aufruf nur angemeldet, `usePersistentStorage`). Liefert das Ergebnis von
+ * Dauerhaften Speicher anfragen (einmal je Seitenladen; aufgerufen nur
+ * angemeldet über `usePersistentStorage`). Liefert das Ergebnis von
  * `persist()`, `true` bei schon gewährtem, `null` ohne API, bei einem
  * Fehler und bei jedem weiteren Aufruf.
  */
@@ -48,8 +49,8 @@ export async function requestPersistentStorage(): Promise<boolean | null> {
 }
 
 /**
- * Wenig Speicher frei? `true` nur beim ersten Mal je Seitenladen (dann Hinweis
- * zeigen), danach immer `false`. Ohne API oder bei Fehlern `false`.
+ * Wenig Speicher frei? `true` nur beim ersten Mal je Seitenladen (dann
+ * Hinweis zeigen), danach immer `false`. Ohne API oder bei Fehlern `false`.
  */
 export async function storageLow(): Promise<boolean> {
   if (lowWarned) return false;

@@ -42,6 +42,9 @@ vi.mock("@/api/images", () => ({
     delete: vi.fn(async () => undefined),
   },
 }));
+vi.mock("@/store/idbCleanup", () => ({
+  scheduleIdbCleanup: vi.fn(() => null),
+}));
 vi.mock("@/api/recipes", () => ({
   recipeApi: {
     get: vi.fn(),
@@ -50,6 +53,8 @@ vi.mock("@/api/recipes", () => ({
 }));
 
 import { get } from "idb-keyval";
+import { ensureAuth, isAuthenticated } from "@/auth/session";
+import { scheduleIdbCleanup, type CleanupReport } from "@/store/idbCleanup";
 import { queueImageUploads } from "@/js/draftImages";
 import { queueUpdate } from "@/store/pendingUpdates";
 import { useRecipeStore } from "@/store/recipeStore";
@@ -85,7 +90,7 @@ const refresh = (sub: string | null = "user-a") =>
   refreshQueuedPhotos(sub, apply);
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   idb.data.clear();
   idb.sub = "user-a";
   created = 0;
@@ -272,6 +277,75 @@ describe("Store: vorgemerkte Fotos", () => {
     await store.forgetImages("r1");
 
     expect(store.queuedPhotos).toEqual({});
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:test/1");
+  });
+
+  it("nach dem Neuladen (`loadAllOnce`, offline): vorgemerktes Foto aus der IndexedDB", async () => {
+    vi.mocked(ensureAuth).mockResolvedValue("offline");
+    await queueImageUploads("user-a", "r1", { photo: jpeg("neu") });
+    await queueImageUploads("user-a", "r2", { photo: null });
+    const store = useRecipeStore();
+    expect(store.queuedPhotos).toEqual({});
+
+    await store.loadAllOnce();
+
+    await vi.waitFor(() =>
+      expect(store.queuedPhotos).toEqual({ r1: "blob:test/1", r2: "" }),
+    );
+  });
+
+  it("Aufräumen entfernt verwaiste Upload-Vormerkung: URL freigegeben", async () => {
+    vi.mocked(ensureAuth).mockResolvedValue("offline");
+    await queueImageUploads("user-a", "r1", { photo: jpeg("neu") });
+    vi.mocked(scheduleIdbCleanup).mockImplementationOnce(async () => {
+      idb.data.delete("imageUploads:user-a:r1");
+      return { uploads: 1 } as CleanupReport;
+    });
+    const store = useRecipeStore();
+
+    await store.loadAllOnce();
+
+    await vi.waitFor(() => {
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:test/1");
+      expect(store.queuedPhotos).toEqual({});
+    });
+  });
+
+  it("„Meine als Kopie behalten“: Foto wandert zur Kopie (neue Kennung), alte URL freigegeben", async () => {
+    vi.mocked(ensureAuth).mockResolvedValue("offline");
+    vi.mocked(isAuthenticated).mockResolvedValue(false);
+    const store = await storeWithPhoto();
+    await queueUpdate("user-a", recipe("r1", { recipe_name: "lokal" }), {
+      recipe: recipe("r1"),
+      revision: "rev-1",
+    });
+    // Eintrag als Konflikt markieren (wie nach einem 409)
+    const entries = idb.data.get("pendingUpdates") as Record<string, unknown>[];
+    idb.data.set(
+      "pendingUpdates",
+      entries.map((e) => ({
+        ...e,
+        state: "conflict",
+        server: recipe("r1", { recipe_name: "Server" }),
+        serverRevision: "rev-2",
+      })),
+    );
+    await store.refreshUpdates();
+    const before = idb.data.get("imageUploads:user-a:r1") as {
+      photoId: string;
+    };
+
+    const result = await store.keepAsCopy("r1");
+
+    expect(result.status).toBe("copied");
+    const copyId = (result as { recipe: Recipe }).recipe.recipe_uuid;
+    const moved = idb.data.get(`imageUploads:user-a:${copyId}`) as {
+      photoId: string;
+    };
+    expect(moved.photoId).toBeTruthy();
+    expect(moved.photoId).not.toBe(before.photoId);
+    expect(idb.data.has("imageUploads:user-a:r1")).toBe(false);
+    expect(store.queuedPhotos).toEqual({ [copyId]: "blob:test/2" });
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:test/1");
   });
 });

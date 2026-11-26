@@ -557,7 +557,7 @@ export const useRecipeStore = defineStore("recipe", {
       // Verwaiste Fotos und Upload-Vormerkungen (W.53): erst jetzt, mit
       // bekanntem `sub` und nach der Übertragung; im Leerlauf, ohne Warten
       if (this.userSub) {
-        void scheduleIdbCleanup({
+        const cleanup = scheduleIdbCleanup({
           sub: this.userSub,
           listFromApi: sources[1] === "api",
           // Nicht die überlagerte Liste: Sie hängt Zeilen offener Änderungen
@@ -567,6 +567,10 @@ export const useRecipeStore = defineStore("recipe", {
             this.recipes
               .map((r) => r.recipe_uuid)
               .filter((id) => !(id in this.updateStates) || inApiList(id)),
+        });
+        // Verwaiste Upload-Vormerkungen entfernt: deren URLs freigeben (12.8)
+        void cleanup?.then((report) => {
+          if (report.uploads > 0) return this.refreshQueuedPhotos();
         });
       }
     },
