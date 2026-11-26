@@ -1,6 +1,6 @@
 # Auftrag W.71: FAB, Toast-Lage und Bilder beim Zurück (iPhone)
 
-> Erstellt 2026-11-26 vom Master · Roadmap: `ROADMAP.md` Punkte W.71, W.79, W.80 · Basis: `main` nach Merge von 12.6 · Aufwand: S · Modell: Opus · Start: auto · Exklusiv: nein
+> Erstellt 2026-11-26 vom Master · Roadmap: `ROADMAP.md` Punkte W.71, W.79, W.80, W.81 · Basis: `main` nach Merge von 12.6 · Aufwand: S · Modell: Opus · Start: auto · Exklusiv: nein
 
 ## Ziel
 Drei Befunde vom PO am iPhone (installierte PWA, Live nach Deploy 2026-11-26):
@@ -8,10 +8,14 @@ Drei Befunde vom PO am iPhone (installierte PWA, Live nach Deploy 2026-11-26):
 - **W.79:** Beim Zurück aus einem Rezept in die Übersicht sind die Bilder der Karten manchmal kurz weg.
 - **W.80:** Toasts schweben über dem FAB, mitten im Bild. Das wirkt unnatürlich.
 
+- **W.81 (Nachtrag PO 2026-11-26):** Beim Zurück aus einem Rezept scrollt die Übersicht sichtbar animiert an die alte Stelle. Unnötig und störend.
+
 ## Ursachen (Master, aus dem Code, am Gerät nicht geprüft)
 - **W.71:** `views/HomeView.vue` Z. ~379 setzt das FAB auf `bottom: calc(var(--bottom-nav-height) + var(--space-4))`. Die Bottom-Bar ist auf dem iPhone um `env(safe-area-inset-bottom)` (ca. 34 px) höher; das FAB rechnet das nicht mit.
 - **W.79:** `App.vue` hat kein `KeepAlive` um die `router-view`. Die Startseite wird beim Verlassen abgebaut und beim Zurück neu aufgebaut, jede Karte erzeugt ihr `<img>` neu (`RecipeCard.vue` Z. ~176). Auch aus dem SW-Cache lädt und dekodiert das Bild asynchron, iOS zeigt bis dahin nichts.
 - **W.80:** Seit W.68 hebt `useToastClearance("fab", …)` auf Home den Toast-Container über Bottom-Bar **und** FAB (`App.vue` Z. ~391–400, Klassen `toasts-clear-nav`/`-fab` an `body`).
+
+- **W.81:** Bootstrap setzt in `_reboot.scss` `:root { scroll-behavior: smooth }` (bei `prefers-reduced-motion: no-preference`, Schalter `$enable-smooth-scroll`). `views/HomeView.vue` Z. ~128 stellt die Position per `window.scrollTo(0, scrollPos)` nach dem Mount wieder her, und das läuft dadurch animiert. `views/Recipe.vue` Z. ~106 (`scrollTo(0, 0)`) ebenso.
 
 ## Entscheidungen (PO 2026-11-26)
 - **W.79:** Variante A. Die Startseite bleibt beim Wechsel erhalten (`KeepAlive` nur für Home), dazu ein Platzhalter im Bildbereich als Rückfall beim ersten Laden.
@@ -46,15 +50,16 @@ Drei Befunde vom PO am iPhone (installierte PWA, Live nach Deploy 2026-11-26):
    - Alles, was Home beim Betreten bisher auffrischt, läuft zusätzlich bei `onActivated`: Entwürfe, `dialogOpen` des KI-Imports, Toast- und FAB-Klassen. `onBeforeUnmount` wird zu `onDeactivated`, wo es um das Verlassen geht.
    - Die Scrollposition bleibt erhalten, das ist erwünscht.
    - Zusätzlich hat der Bildbereich der Karte eine Hintergrundfarbe aus Tokens, bis das Bild geladen ist, damit beim allerersten Laden kein „Loch“ entsteht. Das Bild erscheint sanft (`opacity` nach `load`), bei `prefers-reduced-motion` sofort.
-4. **Tests:**
+4. **Scrollen ohne Animation (W.81):** Programmatisches Wiederherstellen bzw. Zurücksetzen der Scrollposition springt sofort (`behavior: "instant"` bzw. `"auto"` mit `scroll-behavior` auf `auto`). Prüfen, ob `scroll-behavior: smooth` global überhaupt gewollt ist; Empfehlung: global aus (`$enable-smooth-scroll: false` bzw. `:root { scroll-behavior: auto }`), weil die App keine Sprunganker nutzt, die davon profitieren. `Administration.vue` (Sprung zum Abschnitt) und `MobileIngredientsBar` (`scrollTo` mit eigenem `behavior`) prüfen. Mit KeepAlive (W.79) bleibt die Wiederherstellung nötig: `window.scrollY` gehört dem Dokument, nicht der Komponente; den Zeitpunkt passend wählen (`onActivated`), damit nichts sichtbar springt. Test: `scrollTo` wird ohne `smooth` aufgerufen bzw. die Regel ist gesetzt.
+5. **Tests:**
    - FAB-Abstand: die Variablen bzw. Klassen gesetzt, mit und ohne Bottom-Bar.
    - Toast: Variable bzw. Klasse bei 0 und 1 Toast, FAB-Ausweichen per Klasse. Lage mittig unter 768 px, unten rechts darüber.
    - KeepAlive: Navigation Home → Rezept → Home, die Karten-Komponente wird nicht neu gemountet (z. B. Mount-Zähler), `onActivated` frischt die Entwürfe auf.
    - Die bestehenden HomeView-, App- und ImportNotice-Specs bleiben grün; angepasste Assertions begründen.
-5. **Screenshots:**
+6. **Screenshots:**
    - iPhone (390 und 375 px) und Desktop, hell und dunkel: FAB mit Bottom-Bar und Toast mit ausgewichenem FAB.
    - Die Safe-Area kann der Harness nicht nachstellen. Im Bericht nennen, der PO prüft am Gerät.
-6. **Doku:** Rule `frontend.md` nachziehen (Toast-Lage W.68 ersetzt, FAB, KeepAlive Home, `onActivated`).
+7. **Doku:** Rule `frontend.md` nachziehen (Toast-Lage W.68 ersetzt, FAB, KeepAlive Home, `onActivated`).
 
 ## Nicht in diesem Auftrag
 - Toast-Gestaltung und -Texte
