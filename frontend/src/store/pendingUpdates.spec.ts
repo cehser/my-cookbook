@@ -311,6 +311,29 @@ describe("pendingUpdates: Übertragung (12.5)", () => {
     expect(entry("r2")!.sentChangeIds).toEqual([]);
   });
 
+  it("`changeId` steht schon während des PUT in `sentChangeIds` der IndexedDB (W.82)", async () => {
+    await queueUpdate("user-a", recipe("r1"), base("r1"));
+    const { changeId } = entry("r1")!;
+    const answer = deferred<RecipeDetail>();
+    const atSend: string[][] = [];
+    vi.mocked(recipeApi.update).mockImplementation(() => {
+      // Stand der IndexedDB in dem Moment, in dem der PUT rausgeht: Geht die
+      // Antwort verloren und endet der Tab, kennt der nächste Lauf die
+      // `changeId` als eigene (409 → neue Basis statt Konflikt)
+      atSend.push([...(entry("r1")?.sentChangeIds ?? [])]);
+      return answer.promise;
+    });
+
+    const run = storeWith("r1").transferPending();
+    await vi.waitFor(() => expect(recipeApi.update).toHaveBeenCalledOnce());
+    expect(atSend).toEqual([[changeId]]);
+    expect(entry("r1")!.sentChangeIds).toEqual([changeId]);
+
+    answer.resolve(detail("r1", changeId));
+    await run;
+    expect(stored()).toEqual([]);
+  });
+
   it("403: `rejected`, Rolle neu laden, nächstes Rezept wird trotzdem versucht", async () => {
     await queueUpdate("user-a", recipe("r1"), base("r1"), 10);
     await queueUpdate("user-a", recipe("r2"), base("r2"), 20);
