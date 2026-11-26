@@ -142,6 +142,16 @@ export async function heldDeletions(): Promise<Set<string>> {
   return new Set([...entries.map((e) => e.uuid), ...held]);
 }
 
+/**
+ * Vorgemerkte Löschungen des Nutzers `sub`, fällig oder nicht (Abmelde-
+ * Rückfrage, 12.9); wirft bei Lesefehler.
+ */
+export async function readPendingDeletions(
+  sub: string,
+): Promise<PendingDelete[]> {
+  return (await readAll()).filter((e) => sameUser(e.sub, sub));
+}
+
 /** Fällige Löschungen des angemeldeten Nutzers (Frist abgelaufen). */
 export async function dueDeletions(now = Date.now()): Promise<string[]> {
   try {

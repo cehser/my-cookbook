@@ -34,6 +34,7 @@ import {
   showCachedData,
 } from "@/store/loadSources";
 import { heldDeletions } from "@/store/pendingDeletes";
+import { pendingSummaryOf, type PendingSummary } from "@/store/pendingSummary";
 import {
   readPendingUpdate,
   readPendingUpdates,
@@ -486,6 +487,15 @@ export const useRecipeStore = defineStore("recipe", {
     /** `sub` aus dem Store, vor `loadAllOnce` aus der Sitzung. */
     async knownSub(): Promise<string | null> {
       return this.userSub ?? (await currentUserSub().catch(() => null));
+    },
+
+    /**
+     * Noch nicht übertragene Vormerkungen des angemeldeten Nutzers (12.9,
+     * Abmelde-Rückfrage), `null`, wenn nicht lesbar; siehe
+     * `store/pendingSummary.ts`. Vor `logout()` aufrufen.
+     */
+    async pendingSummary(): Promise<PendingSummary | null> {
+      return pendingSummaryOf(await this.knownSub());
     },
 
     /**
