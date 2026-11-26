@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DOMWrapper,
   flushPromises,
@@ -71,6 +71,33 @@ afterEach(() => {
   wrapper?.unmount();
   wrapper = undefined;
   setWidth(1024);
+});
+
+describe("RecipeDisplay: Abschnitts-Beobachter (W.82)", () => {
+  it("ohne Schritte: eine Wiederholung zur Zeit, nach dem Abbau keine mehr", async () => {
+    vi.useFakeTimers();
+    try {
+      const lookups = () =>
+        query.mock.calls.filter(([s]) => s === "[data-step-section]").length;
+      const query = vi.spyOn(document, "querySelectorAll");
+      const w = await render(lasagne({ steps: [], sections: [] }));
+      // Rezeptwechsel startet keine zweite Schleife daneben
+      await w.setProps({ recipe: lasagne({ recipe_uuid: "r2", steps: [] }) });
+      await vi.advanceTimersByTimeAsync(50);
+      query.mockClear();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(lookups()).toBe(10);
+
+      w.unmount();
+      wrapper = undefined;
+      query.mockClear();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(lookups()).toBe(0);
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("RecipeDisplay am Tablet", () => {

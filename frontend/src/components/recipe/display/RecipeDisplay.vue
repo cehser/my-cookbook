@@ -153,11 +153,19 @@ const updateActiveSection = useDebounceFn(() => {
   if (best) scrolledSection.value = best;
 }, 100);
 
+// Erneuter Versuch, solange noch keine Abschnitte gerendert sind. Höchstens
+// einer zur Zeit und nicht nach dem Abbau: Ohne Schritte gäbe es nie welche,
+// die Schleife liefe sonst endlos weiter (W.82)
+let retryTimer: ReturnType<typeof setTimeout> | undefined;
+let unmounted = false;
+
 function observeStepSections() {
+  clearTimeout(retryTimer);
+  if (unmounted) return;
   if (observer) observer.disconnect();
   const els = document.querySelectorAll("[data-step-section]");
   if (!els.length) {
-    setTimeout(observeStepSections, 100);
+    retryTimer = setTimeout(observeStepSections, 100);
     return;
   }
   observer = new IntersectionObserver(() => updateActiveSection(), {
@@ -176,6 +184,8 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  unmounted = true;
+  clearTimeout(retryTimer);
   if (observer) observer.disconnect();
 });
 
