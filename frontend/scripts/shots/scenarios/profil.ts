@@ -42,4 +42,21 @@ export const scenarios: Scenario[] = [
     themes: ["hell"],
     waitForText: "Wartet auf Freigabe",
   },
+  {
+    name: "profil-abmelden-offen",
+    description:
+      "Abmelden mit offener Vormerkung (12.9): „Trotzdem abmelden?“, „1 Änderung ist noch nicht übertragen …“, Abmelden / Angemeldet bleiben",
+    route: "/settings",
+    seed: {
+      user: profileUser,
+      // Löschung mit Frist weit in der Zukunft: wird beim Laden nicht gesendet
+      idb: {
+        pendingDeletes: [
+          { sub: profileUser.sub, uuid: "del-1", dueAt: 4102444800000 },
+        ],
+      },
+    },
+    waitForText: "lena@example.org",
+    clicks: [".profile-link-item.text-danger", { waitFor: "[role='dialog']" }],
+  },
 ];
