@@ -6,6 +6,7 @@
 
 import type { Scenario } from "../types.ts";
 import { scenarios as editor } from "./editor.ts";
+import { scenarios as fotos } from "./fotos.ts";
 import { scenarios as home } from "./home.ts";
 import { scenarios as kiImport } from "./ki-import.ts";
 import { scenarios as offline } from "./offline.ts";
@@ -24,5 +25,6 @@ export const scenarios: Scenario[] = [
   ...verwaltung,
   ...kiImport,
   ...offline,
+  ...fotos,
   ...toast,
 ];
