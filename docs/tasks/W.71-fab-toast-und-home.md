@@ -1,6 +1,6 @@
 # Auftrag W.71: FAB, Toast-Lage und Bilder beim Zurück (iPhone)
 
-> Erstellt 2026-11-26 vom Master · Roadmap: `ROADMAP.md` Punkte W.71, W.79, W.80, W.81 · Basis: `main` nach Merge von W.77 · Aufwand: S · Modell: Opus · Start: auto · Exklusiv: nein
+> Erstellt 2026-11-26 vom Master · Roadmap: `ROADMAP.md` Punkte W.71, W.79, W.80, W.81 · Basis: `main@f197a5a` · Aufwand: S · Modell: Opus · Start: auto · Exklusiv: nein
 
 ## Ziel
 Drei Befunde vom PO am iPhone (installierte PWA, Live nach Deploy 2026-11-26):
