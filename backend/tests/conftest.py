@@ -8,6 +8,7 @@ import ipaddress
 import os
 import uuid
 from collections.abc import AsyncIterator, Callable
+from pathlib import Path
 from typing import Any
 
 # Pflichtwerte der Settings vor dem App-Import setzen (es gibt keine Code-Defaults).
@@ -23,6 +24,7 @@ from app.database import get_db  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models.user import AppUser  # noqa: E402
 from app.services import image_download  # noqa: E402
+from app.services import images as image_service  # noqa: E402
 
 ROLES = ("pending", "readonly", "editor", "admin")
 
@@ -51,6 +53,21 @@ def make_user(role: str) -> AppUser:
         role=role,
         settings=None,
     )
+
+
+@pytest.fixture(autouse=True)
+def _isolated_upload_dir(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> Path:
+    """Kein Test schreibt ins echte ``UPLOAD_DIR`` (Vorgabe ``/app/uploads``).
+
+    Unter Windows legt ``mkdir`` ``C:\\app\\uploads`` stillschweigend an, in der CI (Linux,
+    ohne Schreibrecht auf ``/app``) scheitert der Test (W.78). Tests, die das Verzeichnis
+    prüfen, setzen ``image_service.UPLOAD_DIR`` weiterhin selbst.
+    """
+    uploads = tmp_path_factory.mktemp("uploads")
+    monkeypatch.setattr(image_service, "UPLOAD_DIR", uploads)
+    return uploads
 
 
 @pytest.fixture
