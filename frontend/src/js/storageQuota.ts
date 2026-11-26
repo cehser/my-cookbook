@@ -1,13 +1,13 @@
 /**
  * Speicher des Geräts (12.8, Konzept 12 3.3 „Speichergrenzen“).
  *
- * - `requestPersistentStorage`: einmal je Start den Browser bitten, den
+ * - `requestPersistentStorage`: einmal je Seitenladen den Browser bitten, den
  *   Speicher zu behalten (`navigator.storage.persist()`), nur wenn verfügbar
  *   und noch nicht `persisted()`. Das Ergebnis wird nur protokolliert; ob
  *   iOS es einer Home-Screen-PWA gewährt, prüft 12.10 am Gerät.
  * - `storageLow`: vor dem Ablegen eines Fotos (Entwurf, Upload-Vormerkung)
  *   `estimate()`; `true` bei weniger als `LOW_STORAGE_BYTES` frei
- *   (`quota - usage`), höchstens einmal je Sitzung (Tab). Ohne API `false`.
+ *   (`quota - usage`), höchstens einmal je Seitenladen. Ohne API `false`.
  *
  * Ein Schreibfehler bleibt wie bisher Sache des Aufrufers (7.1: Hinweis,
  * Status „Nicht gespeichert“).
@@ -26,7 +26,7 @@ function storageManager(): StorageManager | undefined {
 }
 
 /**
- * Dauerhaften Speicher anfragen (einmal je Start). Liefert das Ergebnis von
+ * Dauerhaften Speicher anfragen (einmal je Seitenladen; Aufruf nur angemeldet, `usePersistentStorage`). Liefert das Ergebnis von
  * `persist()`, `true` bei schon gewährtem, `null` ohne API, bei einem
  * Fehler und bei jedem weiteren Aufruf.
  */
@@ -48,7 +48,7 @@ export async function requestPersistentStorage(): Promise<boolean | null> {
 }
 
 /**
- * Wenig Speicher frei? `true` nur beim ersten Mal je Sitzung (dann Hinweis
+ * Wenig Speicher frei? `true` nur beim ersten Mal je Seitenladen (dann Hinweis
  * zeigen), danach immer `false`. Ohne API oder bei Fehlern `false`.
  */
 export async function storageLow(): Promise<boolean> {
