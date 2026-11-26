@@ -64,6 +64,7 @@ import { useRecipeStore } from "@/store/recipeStore";
 import {
   changeEntry,
   MAX_SENT_CHANGE_IDS,
+  queueTagsEntry,
   queueUpdate,
   readPendingUpdates,
   type PendingUpdate,
@@ -174,6 +175,52 @@ describe("pendingUpdates: Vormerkung (12.5)", () => {
 
     // Ohne Eintrag und ohne Basis: nichts
     expect(await queueUpdate("user-a", recipe("r2"), null)).toBe("missing");
+    expect(stored()).toHaveLength(1);
+  });
+
+  it("Tag-Änderung (12.9): Tags in Eintrag bzw. Basis, Basis bleibt, ohne beides nichts", async () => {
+    // Ohne Eintrag: Fassung der Basis mit neuen Tags, Basis unverändert
+    const added = await queueTagsEntry("user-a", "r1", ["neu"], base("r1"), 10);
+    expect(added).toMatchObject({
+      outcome: "added",
+      recipe: { recipe_name: "r1", tags: ["neu"] },
+    });
+    expect(entry("r1")).toMatchObject({
+      recipe: { tags: ["neu"], steps: [{ step: "Backen" }] },
+      baseRevision: "b0",
+    });
+    expect(entry("r1")!.base.tags).toBeUndefined();
+
+    // Mit Eintrag: nur die Tags im vorgemerkten Stand, übergebene Basis zählt nicht
+    await queueUpdate(
+      "user-a",
+      recipe("r1", "Bearbeitet", { tags: ["neu"] }),
+      null,
+    );
+    const edited = await queueTagsEntry(
+      "user-a",
+      "r1",
+      ["anders"],
+      base("r1", "b9"),
+    );
+    expect(edited).toMatchObject({
+      outcome: "edited",
+      recipe: { recipe_name: "Bearbeitet", tags: ["anders"] },
+    });
+    expect(entry("r1")).toMatchObject({
+      recipe: { recipe_name: "Bearbeitet", tags: ["anders"] },
+      baseRevision: "b0",
+    });
+
+    expect((await queueTagsEntry("user-a", "r2", ["x"], null)).outcome).toBe(
+      "missing",
+    );
+    await expect(
+      queueTagsEntry("user-a", "r2", ["x"], {
+        recipe: { ...recipe("r2"), listOnly: true },
+        revision: "b0",
+      }),
+    ).rejects.toThrow();
     expect(stored()).toHaveLength(1);
   });
 

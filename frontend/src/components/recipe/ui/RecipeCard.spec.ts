@@ -338,6 +338,26 @@ describe("RecipeCard", () => {
     expect(toast).not.toHaveBeenCalled();
   });
 
+  it("Tag offline vorgemerkt (12.9): Tag bleibt mit Kennzeichen „Geändert“, keine Meldung", async () => {
+    let status: LocalStatus | null = null;
+    store.setRecipeTags.mockImplementation(async () => {
+      // Store: Eintrag angelegt, Zeile zeigt die Vormerkung
+      status = "changed";
+      return { status: "local", update: { changeId: "c1", queued: "added" } };
+    });
+    const w = render({ role: "editor" });
+    store.localStatus = () => status;
+    await openTags(w);
+    await option("Kuchen").trigger("click");
+    await w.setProps({ recipe: { ...recipe, tags: ["Herbst", "Kuchen"] } });
+    await flushPromises();
+
+    expect(toast).not.toHaveBeenCalled();
+    expect(shownChips(w)).toEqual(["Herbst", "Kuchen"]);
+    expect(option("Kuchen").attributes("aria-checked")).toBe("true");
+    expect(w.find(".local-badge").text()).toBe("Geändert");
+  });
+
   it.each([
     ["pending", "Nur auf diesem Gerät"],
     // Kurztexte an der Karte (12.6 Nacharbeit 1), voller Text im Kopf

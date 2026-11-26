@@ -206,6 +206,8 @@ export interface QueuedUpdate {
   changeId?: string;
   /** Markierung danach (`conflict`, `gone` bleiben; `rejected` entfällt) */
   state?: UpdateState;
+  /** Vorgemerkte Fassung danach (nicht bei `missing`) */
+  recipe?: Recipe;
 }
 
 /**
@@ -238,12 +240,57 @@ export function queueUpdateEntry(
     return Promise.reject(new IncompleteRecipeError());
   }
   const copy = storable(recipe);
+  return queueEntry(sub, copy.recipe_uuid, () => copy, base, now, sent);
+}
+
+/**
+ * Tag-Änderung an der Karte vormerken (T-B, 12.9, O12): Die Karte kennt nur
+ * die Listenzeile, gesetzt werden die Tags deshalb in der vollständigen
+ * Fassung, in derselben Transaktion: mit Eintrag in dessen `recipe` (Basis
+ * bleibt, wie `queueUpdate`), sonst in `base.recipe` (Detail-Cache samt
+ * Revision), die zugleich Basis wird. Ohne beides `missing`. Die Listenzeile
+ * selbst wird nie vorgemerkt. Wirft bei IndexedDB-Fehlern.
+ */
+export function queueTagsEntry(
+  sub: string,
+  uuid: string,
+  tags: readonly string[],
+  base: UpdateBase | null,
+  now = Date.now(),
+  sent?: SentRevisions,
+): Promise<QueuedUpdate> {
+  if (base?.recipe.listOnly) {
+    return Promise.reject(new IncompleteRecipeError());
+  }
+  return queueEntry(
+    sub,
+    uuid,
+    (current) => ({ ...current, tags: [...tags] }),
+    base,
+    now,
+    sent,
+  );
+}
+
+/**
+ * Gemeinsamer Ablauf von `queueUpdateEntry` und `queueTagsEntry`: `make`
+ * bildet aus der vorgemerkten Fassung (mit Eintrag) bzw. der Basis (ohne)
+ * die neue; synchron, sie läuft in der Transaktion.
+ */
+function queueEntry(
+  sub: string,
+  uuid: string,
+  make: (current: Recipe) => Recipe,
+  base: UpdateBase | null,
+  now: number,
+  sent: SentRevisions | undefined,
+): Promise<QueuedUpdate> {
   const baseCopy = base ? storable(base.recipe) : null;
   const changeId = generateUUID();
   return change<QueuedUpdate>((entries) => {
-    const entry = entries.find((e) => isEntry(e, sub, copy.recipe_uuid));
+    const entry = entries.find((e) => isEntry(e, sub, uuid));
     if (entry) {
-      entry.recipe = copy;
+      entry.recipe = make(entry.recipe);
       entry.changeId = changeId;
       for (const id of sent?.sent ?? []) {
         entry.sentChangeIds = rememberSent(entry.sentChangeIds ?? [], id);
@@ -255,13 +302,18 @@ export function queueUpdateEntry(
       }
       return {
         next: entries,
-        result: { outcome: "edited", changeId, state: entry.state },
+        result: {
+          outcome: "edited",
+          changeId,
+          state: entry.state,
+          recipe: entry.recipe,
+        },
       };
     }
     if (!base || !baseCopy) return { result: { outcome: "missing" } };
     const added: PendingUpdate = {
       sub,
-      recipe: copy,
+      recipe: make(storable(baseCopy)),
       base: baseCopy,
       baseRevision: base.revision,
       changeId: sent?.changeId ?? changeId,
@@ -275,7 +327,11 @@ export function queueUpdateEntry(
     };
     return {
       next: [...entries, added],
-      result: { outcome: "added", changeId: added.changeId },
+      result: {
+        outcome: "added",
+        changeId: added.changeId,
+        recipe: added.recipe,
+      },
     };
   });
 }
