@@ -276,6 +276,29 @@ describe("useDraft: draftState und Zeitstempel", () => {
     vi.unstubAllGlobals();
   });
 
+  it("nach dem Abbau schreibt der verzögerte Watcher nicht mehr (W.82)", async () => {
+    // Abbau-Schreiben scheitert (Speicher voll); der verzögerte Watcher stand
+    // noch aus. Früher schrieb er 2 s später doch, in den dann wieder
+    // verfügbaren Speicher, mit neuem Zeitpunkt (wackeliger Edit.spec).
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const real = localStorage;
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => real.getItem(k),
+      removeItem: (k: string) => real.removeItem(k),
+      setItem: () => {
+        throw new DOMException("voll", "QuotaExceededError");
+      },
+    });
+    const { rec, wrapper } = setup();
+    rec.value!.recipe_name = "B";
+    await nextTick();
+    wrapper.unmount();
+    vi.unstubAllGlobals();
+
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(localStorage.getItem("draft:r1")).toBeNull();
+  });
+
   it("discardDraft setzt none; putDraft legt den Entwurf mit seiner Zeit wieder ab", () => {
     const entry = { savedAt: "2026-11-17T13:20:00Z", recipe: recipe("E") };
     localStorage.setItem("draft:r1", JSON.stringify(entry));

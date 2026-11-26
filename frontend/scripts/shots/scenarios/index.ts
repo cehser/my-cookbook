@@ -11,6 +11,7 @@ import { scenarios as kiImport } from "./ki-import.ts";
 import { scenarios as offline } from "./offline.ts";
 import { scenarios as profil } from "./profil.ts";
 import { scenarios as rezept } from "./rezept.ts";
+import { scenarios as toast } from "./toast.ts";
 import { scenarios as verwaltung } from "./verwaltung.ts";
 import { scenarios as vormerkung } from "./vormerkung.ts";
 
@@ -23,4 +24,5 @@ export const scenarios: Scenario[] = [
   ...verwaltung,
   ...kiImport,
   ...offline,
+  ...toast,
 ];

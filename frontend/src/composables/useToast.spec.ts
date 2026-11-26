@@ -72,6 +72,28 @@ describe("useToast", () => {
     expect(texts.join()).toContain("Normal");
     expect(texts.join()).not.toContain("Rezept gelöscht.");
   });
+  it("Farben (W.84): Klasse je Art, Vorgabe Hinweis, keine Bootstrap-Variante", async () => {
+    vi.useFakeTimers();
+    mountApp();
+    toast("Vorgabe");
+    for (const variant of ["info", "success", "warning", "danger"] as const) {
+      toast(variant, variant);
+    }
+    await flushPromises();
+    const classes = [...document.querySelectorAll(".toast")].map((el) => [
+      el.textContent,
+      [...el.classList].filter((c) => c.startsWith("app-toast-")),
+      [...el.classList].some((c) => c.startsWith("text-bg-")),
+    ]);
+    expect(classes).toEqual([
+      ["Vorgabe", ["app-toast-info"], false],
+      ["info", ["app-toast-info"], false],
+      ["success", ["app-toast-success"], false],
+      ["warning", ["app-toast-warning"], false],
+      ["danger", ["app-toast-danger"], false],
+    ]);
+  });
+
   it.each([
     [true, "start-50", "mittig unter 768 px"],
     [false, "end-0", "unten rechts ab 768 px"],

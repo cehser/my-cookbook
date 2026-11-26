@@ -105,6 +105,25 @@ async function openMenu(w: ReturnType<typeof render>) {
   await w.find("button[title='Menü']").trigger("click");
 }
 
+describe("Recipe: beginnt oben (W.83)", () => {
+  it("beim Öffnen und beim Wechsel des Rezepts sofort nach oben, ohne Animation", async () => {
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    const w = render({ role: "readonly" });
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({
+      top: 0,
+      behavior: "instant",
+    });
+
+    scrollTo.mockClear();
+    await w.setProps({ id: "r2" });
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({
+      top: 0,
+      behavior: "instant",
+    });
+    scrollTo.mockRestore();
+  });
+});
+
 describe("Recipe: Stern und Löschen", () => {
   beforeEach(() => {
     vi.clearAllMocks();

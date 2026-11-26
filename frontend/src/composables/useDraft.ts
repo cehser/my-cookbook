@@ -277,14 +277,21 @@ export function useDraft(
     { deep: true, flush: "sync" },
   );
 
-  // Verzögertes Sichern, nur wenn tatsächlich geändert
-  const { stop: stopWatch } = watchDebounced(recipe, writeCurrent, {
-    deep: true,
-    debounce: 2000,
-  });
+  // Verzögertes Sichern, nur wenn tatsächlich geändert. `stop()` beendet nur
+  // den Watcher, nicht den ausstehenden Timer von `watchDebounced`; ohne
+  // `active` schriebe er nach dem Abbau noch (W.82).
+  let active = true;
+  const { stop: stopWatch } = watchDebounced(
+    recipe,
+    () => {
+      if (active) writeCurrent();
+    },
+    { deep: true, debounce: 2000 },
+  );
 
   onBeforeUnmount(() => {
     writeCurrent();
+    active = false;
     stopWatch();
     stopPending();
   });

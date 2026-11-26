@@ -1,7 +1,19 @@
 import { h } from "vue";
 import { useToast as useBootstrapToast } from "bootstrap-vue-next";
-import type { ColorVariant } from "bootstrap-vue-next";
 import { trackToast } from "@/composables/toastStack";
+
+/**
+ * Art des Toasts (W.84): Hinweis neutral (Vorgabe), Erfolg und Warnung
+ * gedämpft, Fehler kräftig. Farben aus den Tokens über `app-toast-<art>` in
+ * `bootstrap-theme.css`, nicht über die `variant` von bootstrap-vue-next:
+ * Die setzt `text-bg-<variant>` mit `!important` und Bootstraps eigenen
+ * Farben (Hinweis türkis).
+ */
+export type ToastVariant = "info" | "success" | "warning" | "danger";
+
+/** Klassen am Toast; exportiert für Specs. */
+export const toastClass = (variant: ToastVariant): string =>
+  `app-toast app-toast-${variant}`;
 
 // Anzeigedauer: bootstrap-vue-next 0.44 setzte sie selbst (5 s), ab 1.x
 // zeigt create() ohne modelValue nichts an.
@@ -50,15 +62,14 @@ export function useToast() {
 
   const showToast = (
     message: string,
-    variant: ColorVariant = "primary",
+    variant: ToastVariant = "info",
     options: ToastOptions = {},
   ): ToastHandle => {
     const { action, durationMs = TOAST_DURATION_MS, noHoverPause } = options;
     const toast = create({
       position: toastPosition(),
       body: message,
-      variant,
-      solid: true,
+      toastClass: toastClass(variant),
       modelValue: durationMs,
       noHoverPause,
       slots: action

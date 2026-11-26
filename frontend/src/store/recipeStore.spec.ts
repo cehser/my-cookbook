@@ -203,6 +203,58 @@ describe("recipeStore: Rolle und Bearbeitungsrecht", () => {
   });
 });
 
+describe("recipeStore.showCachedData: nur ohne verbindliche Daten (W.82)", () => {
+  const cached = { name: "aus dem Cache" } as const;
+  const loaded = { name: "geladen" } as const;
+  const row = (name: string) =>
+    ({
+      recipe_uuid: name,
+      recipe_name: name,
+      ingredients: [],
+      steps: [],
+    }) as unknown as Recipe;
+
+  it.each(["api", "cache"] as const)(
+    "Lesungen enden erst nach dem Laden (%s): nichts übernommen",
+    async (source) => {
+      const recipes = deferred<Recipe[]>();
+      vi.mocked(readRecipes).mockReturnValue(recipes.promise);
+      vi.mocked(readSettings).mockResolvedValue({ role: "admin" });
+      vi.mocked(readFavorites).mockResolvedValue([cached.name]);
+      const store = useRecipeStore();
+      const preview = store.showCachedData();
+
+      // Inzwischen verbindlich geladen (API bzw. Cache-Pfad von `loadAll`)
+      store.recipes = [row(loaded.name)];
+      store.listRevisions = { [loaded.name]: "rev-1" };
+      store.settings = { role: "editor" };
+      store.roleKnown = true;
+      store.favorites = [loaded.name];
+      store.dataSource = source;
+      recipes.resolve([row(cached.name)]);
+      await preview;
+
+      expect(store.recipes.map((r) => r.recipe_name)).toEqual([loaded.name]);
+      expect(store.listRevisions).toEqual({ [loaded.name]: "rev-1" });
+      expect(store.settings.role).toBe("editor");
+      expect(store.favorites).toEqual([loaded.name]);
+      expect(store.dataSource).toBe(source);
+    },
+  );
+
+  it("Gegenstück `none`: übernommen", async () => {
+    vi.mocked(readRecipes).mockResolvedValue([row(cached.name)]);
+    vi.mocked(readSettings).mockResolvedValue({ role: "admin" });
+    vi.mocked(readFavorites).mockResolvedValue([cached.name]);
+    const store = useRecipeStore();
+    await store.showCachedData();
+    expect(store.recipes.map((r) => r.recipe_name)).toEqual([cached.name]);
+    expect(store.settings.role).toBe("admin");
+    expect(store.favorites).toEqual([cached.name]);
+    expect(store.dataSource).toBe("cache");
+  });
+});
+
 function deferred<T>() {
   let resolve!: (v: T) => void;
   const promise = new Promise<T>((res) => (resolve = res));
