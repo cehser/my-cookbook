@@ -40,9 +40,10 @@ const MAX_UPDATES = 3;
 function prepareSend(sub: string, uuid: string): Promise<PendingUpdate | null> {
   return changeEntry(sub, uuid, (entry) => {
     if (!entry || entry.state) return { result: null };
-    const sent = rememberSent(entry.sentChangeIds ?? [], entry.changeId);
-    const changed = sent.length !== (entry.sentChangeIds ?? []).length;
-    entry.sentChangeIds = sent;
+    const before = entry.sentChangeIds ?? [];
+    // Nicht an der Länge erkennen: Bei voller Liste fällt die älteste raus
+    const changed = !before.includes(entry.changeId);
+    entry.sentChangeIds = rememberSent(before, entry.changeId);
     return {
       write: changed ? "update" : undefined,
       result: deepCopyJSON(entry),

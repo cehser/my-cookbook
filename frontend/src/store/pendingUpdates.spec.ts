@@ -62,6 +62,7 @@ import {
 } from "@/api/recipes";
 import { useRecipeStore } from "@/store/recipeStore";
 import {
+  changeEntry,
   MAX_SENT_CHANGE_IDS,
   queueUpdate,
   readPendingUpdates,
@@ -252,6 +253,29 @@ describe("pendingUpdates: Vormerkung (12.5)", () => {
     expect(entry("r1")!.reason).toBeUndefined();
     expect(entry("r2")!.state).toBe("conflict");
     expect(entry("r2")!.recipe.recipe_name).toBe("neu");
+  });
+
+  it("`changeEntry` ohne `write` schreibt nichts, auch wenn `fn` den Eintrag ändert (W.85)", async () => {
+    await queueUpdate("user-a", recipe("r1", "Erst"), base("r1"));
+    const before = structuredClone(stored());
+
+    const result = await changeEntry("user-a", "r1", (e) => {
+      e!.recipe.recipe_name = "an Ort und Stelle";
+      e!.sentChangeIds.push("fremd");
+      e!.state = "gone";
+      return { result: e!.recipe.recipe_name };
+    });
+
+    expect(result).toBe("an Ort und Stelle");
+    expect(stored()).toEqual(before);
+
+    // Mit `write` gilt die Änderung
+    await changeEntry("user-a", "r1", (e) => {
+      e!.recipe.recipe_name = "geschrieben";
+      return { write: "update", result: undefined };
+    });
+    expect(entry("r1")!.recipe.recipe_name).toBe("geschrieben");
+    expect(entry("r1")!.state).toBeUndefined();
   });
 
   it(`\`sentChangeIds\` bleibt auf ${MAX_SENT_CHANGE_IDS} begrenzt`, async () => {
