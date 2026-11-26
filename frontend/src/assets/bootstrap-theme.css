@@ -231,9 +231,7 @@ html[data-bs-theme="dark"] {
   --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%235a6c32'/%3e%3c/svg%3e");
 }
 
-html[data-bs-theme="dark"]
-  .form-switch
-  .form-check-input:focus:not(:checked) {
+html[data-bs-theme="dark"] .form-switch .form-check-input:focus:not(:checked) {
   --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%238fa85c'/%3e%3c/svg%3e");
 }
 
@@ -260,6 +258,64 @@ html[data-bs-theme="dark"]
 }
 
 /* .text-warning folgt --bs-warning-rgb (oben) = Hinweis-Schrift */
+
+/* --- Toasts (W.84) -------------------------
+   `useToast` setzt `app-toast app-toast-<art>` statt der `variant` von
+   bootstrap-vue-next (`text-bg-*` mit `!important` und Bootstrap-Farben).
+   Hinweis neutral (Vorgabe, auch Löschen mit Rückgängig), Erfolg und
+   Warnung gedämpft wie die Alerts, Fehler kräftig. Fortschritt und
+   Schließen-Kreuz folgen der Art. Kontraste in Guidelines 6.5. */
+.toast.app-toast {
+  --toast-accent: var(--color-primary);
+  --bs-toast-color: var(--color-text);
+  --bs-toast-bg: var(--color-surface-raised);
+  --bs-toast-border-color: var(--color-border-strong);
+}
+
+.toast.app-toast-success {
+  --toast-accent: var(--color-success);
+  --bs-toast-color: var(--color-success);
+  --bs-toast-bg: var(--color-success-bg);
+  --bs-toast-border-color: var(--color-success);
+}
+
+.toast.app-toast-warning {
+  --toast-accent: var(--color-warning-text);
+  --bs-toast-color: var(--color-warning-text);
+  --bs-toast-bg: var(--color-warning-bg);
+  --bs-toast-border-color: var(--color-warning-text);
+}
+
+.toast.app-toast-danger {
+  --toast-accent: var(--color-text-on-danger);
+  --bs-toast-color: var(--color-text-on-danger);
+  --bs-toast-bg: var(--color-danger);
+  --bs-toast-border-color: var(--color-danger);
+}
+
+/* Fortschritt: Restzeit in der Akzentfarbe, ohne eigene Spur */
+.toast.app-toast .progress {
+  --bs-progress-bg: transparent;
+  --bs-progress-bar-bg: var(--toast-accent);
+  --bs-progress-border-radius: 0;
+}
+
+/* Schließen-Kreuz (Bootstrap-SVG schwarz, im dunklen Theme per Filter weiß)
+   deckend statt 0,5: sonst unter 3:1 auf den farbigen Flächen */
+.toast.app-toast .btn-close {
+  --bs-btn-close-opacity: 1;
+  --bs-btn-close-hover-opacity: 1;
+}
+
+/* Auf Fehler-Rot hell: weißes Kreuz wie `--color-text-on-danger` … */
+.toast.app-toast-danger .btn-close {
+  --bs-btn-close-filter: invert(1) grayscale(100%) brightness(200%);
+}
+
+/* … dunkel: dunkle Schrift auf Rot, also das schwarze Kreuz ohne Filter */
+html[data-bs-theme="dark"] .toast.app-toast-danger .btn-close {
+  --bs-btn-close-filter: none;
+}
 
 /* Favoriten-Stern: auf Flächen kräftiges Bernstein, auf Chrome und Bildern
    das helle Gelb (Klasse favorite-on-dark) */
