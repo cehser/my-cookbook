@@ -17,6 +17,7 @@ Drei Befunde vom PO am iPhone (installierte PWA, Live nach Deploy 2026-11-26):
 - **W.79:** Variante A. Die Startseite bleibt beim Wechsel erhalten (`KeepAlive` nur für Home), dazu ein Platzhalter im Bildbereich als Rückfall beim ersten Laden.
 - **W.80:** Variante A. Der Toast liegt direkt über der Bottom-Bar (samt Safe-Area). Das FAB weicht nach oben aus, solange ein Toast sichtbar ist (animiert), und kehrt danach zurück. Das ersetzt die Regel „Toast über dem FAB“ aus W.68.
 - **W.80, Nachtrag PO 2026-11-26:** Unter 768 px sitzen Toasts **horizontal mittig** (statt unten rechts), mit seitlichem Rand (`--space-3`), Breite höchstens die Bildschirmbreite abzüglich Rand. Ab 768 px bleibt es unten rechts.
+- **W.80, Nachtrag 2 PO 2026-11-26:** In der Rezeptansicht ragt der Toast unten rechts in die Bildschirmrundung des iPhones. Toasts halten **auf jeder Seite** die Safe-Area ein (`env(safe-area-inset-bottom|left|right)`), auch ohne Bottom-Bar. In der Rezeptansicht liegen sie über der festen Zutatenleiste unten, wie über der Bottom-Bar auf Home.
 
 ## Erst lesen
 - `App.vue` (Router-Ansicht samt Übergang `out-in`, Toast-Regeln, `--bottom-nav-height`, `--z-*`)
@@ -37,6 +38,7 @@ Drei Befunde vom PO am iPhone (installierte PWA, Live nach Deploy 2026-11-26):
    - Das FAB weicht aus, solange mindestens ein Toast sichtbar ist: nach oben um die Höhe des Toast-Stapels, animiert, bei `prefers-reduced-motion` ohne Animation.
    - Den Stapel ermitteln, ohne bootstrap-vue-next zu patchen, z. B. `ResizeObserver` auf den Toast-Container oder Zähler im `useToast`-Wrapper, und als CSS-Variable an `body` setzen.
    - Ein offenes FAB-Menü bleibt bedienbar.
+   - **Safe-Area überall** (Nachtrag 2): Der Toast-Container hält unten, links und rechts die Safe-Area ein, auf jeder Seite. In der Rezeptansicht liegt er über der festen Zutatenleiste (gleiches Muster wie die Bottom-Bar: Variable bzw. Klasse, solange die Leiste sichtbar ist). Shot Rezeptansicht mit Toast (z. B. „Bildschirm bleibt an“ o. Ä.).
    - **Unter 768 px mittig** (Nachtrag PO): Toast-Container horizontal zentriert, seitlicher Rand, ohne `!important`-Kaskade. Die Position kommt aus `useToast` (`position`, z. B. `bottom-center` unter 768 px, sonst `bottom-end`) oder per CSS-Variable; der Umsetzer wählt und begründet. Gilt auch ohne Bottom-Bar (Editor), dort ohne Anhebung.
    - Ohne Bottom-Bar (Editor u. a.) bleibt es wie heute.
 3. **Bilder beim Zurück (W.79):**
