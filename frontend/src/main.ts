@@ -4,6 +4,7 @@ import App from "./App.vue";
 
 import router from "./router";
 import { setupSwUpdate } from "./js/swUpdate";
+import { requestPersistentStorage } from "./js/storageQuota";
 
 // Import Bootstrap and BootstrapVueNext CSS files
 import "bootstrap/dist/css/bootstrap.css";
@@ -18,6 +19,8 @@ app.use(router);
 app.use(createPinia());
 
 setupSwUpdate(router);
+// Browser bitten, IndexedDB (Vormerkungen, Fotos) zu behalten (12.8)
+void requestPersistentStorage();
 
 // Global Vue error handler — prevents white screen on render errors
 app.config.errorHandler = (err, instance, info) => {
