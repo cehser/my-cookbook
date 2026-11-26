@@ -120,7 +120,9 @@ interface Change<T> {
 /**
  * Lesen, ändern, schreiben in einer Transaktion. `fn` ist synchron (ein
  * `await` beendete die Transaktion). Fehler werden geworfen, dann wird
- * nichts geschrieben.
+ * nichts geschrieben. Ohne `next` schreibt `update()` trotzdem, und zwar die
+ * gelesene Liste: `fn` darf die übergebenen Einträge deshalb nur ändern,
+ * wenn es `next` liefert (W.85; `changeEntry` reicht dafür eine Kopie).
  */
 async function change<T>(
   fn: (entries: PendingUpdate[]) => Change<T>,
@@ -136,9 +138,10 @@ async function change<T>(
 /**
  * Schreib-API für die Übertragung (`store/updateTransfer.ts`): den Eintrag
  * des Nutzers `sub` zu `uuid` (bzw. `undefined`) in einer Transaktion
- * ändern. `fn` ist synchron und ändert den Eintrag an Ort und Stelle;
- * `write` `update` schreibt ihn, `remove` entfernt ihn, ohne `write` (oder
- * ohne Eintrag) wird nichts geschrieben.
+ * ändern. `fn` ist synchron und ändert eine Kopie des Eintrags an Ort und
+ * Stelle; `write` `update` schreibt sie, `remove` entfernt den Eintrag, ohne
+ * `write` (oder ohne Eintrag) bleibt der gespeicherte Stand unverändert (W.85).
+ * Kopiert wird nur der eine Eintrag, nicht die Liste.
  */
 export function changeEntry<T>(
   sub: string,
@@ -149,11 +152,14 @@ export function changeEntry<T>(
   },
 ): Promise<T> {
   return change((entries) => {
-    const entry = entries.find((e) => isEntry(e, sub, uuid));
+    const index = entries.findIndex((e) => isEntry(e, sub, uuid));
+    const entry = index < 0 ? undefined : deepCopyJSON(entries[index]);
     const { write, result } = fn(entry);
     if (!entry || !write) return { result };
     const next =
-      write === "remove" ? entries.filter((e) => e !== entry) : entries;
+      write === "remove"
+        ? entries.filter((_, i) => i !== index)
+        : entries.map((e, i) => (i === index ? entry : e));
     return { next, result };
   });
 }
