@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRecipeStore } from "@/store/recipeStore";
 import { useDraftIndex } from "@/composables/useDraftIndex";
 import { useSessionSub } from "@/composables/useSessionSub";
@@ -80,6 +80,13 @@ const highlightedNameParts = computed(() => {
 
   return parts.length > 0 ? parts : [{ text: text, highlight: false }];
 });
+
+// Bild erst nach `load` sichtbar, bis dahin die Fläche aus Tokens (W.79)
+const imageLoaded = ref(false);
+watch(
+  () => props.picture_src,
+  () => (imageLoaded.value = false),
+);
 
 const recipeLink = computed(() =>
   recipeUrl(props.recipe.recipe_uuid, props.recipe.recipe_name),
@@ -185,7 +192,13 @@ const menu = ref<InstanceType<typeof AppMenu> | null>(null);
 <template>
   <div class="card recipe_card_container" :class="{ 'no-image': !picture_src }">
     <router-link :to="recipeLink" class="recipe-card-link">
-      <img v-if="picture_src" :src="picture_src" alt="" />
+      <img
+        v-if="picture_src"
+        :src="picture_src"
+        alt=""
+        :class="{ loaded: imageLoaded }"
+        @load="imageLoaded = true"
+      />
       <!-- Ohne Bild: gedämpfter Platzhalter aus Tokens (H-07) -->
       <div v-else class="card-img-placeholder" aria-hidden="true">
         <i class="bi bi-image"></i>
@@ -316,12 +329,15 @@ const menu = ref<InstanceType<typeof AppMenu> | null>(null);
 </template>
 
 <style scoped>
+/* Fläche hinter dem Bild, bis es geladen ist (W.79): kein „Loch“ */
 .recipe-card-link {
   text-decoration: none;
   color: inherit;
   display: block;
   position: absolute;
   inset: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-placeholder-bg);
 }
 
 .recipe_card_container img {
@@ -332,6 +348,18 @@ const menu = ref<InstanceType<typeof AppMenu> | null>(null);
   width: 100%;
   height: 100%;
   margin: auto;
+  opacity: 0;
+  transition: opacity var(--transition-normal);
+}
+
+.recipe_card_container img.loaded {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .recipe_card_container img {
+    transition: none;
+  }
 }
 
 /* Platzhalter ohne Bild (H-07): Fläche und Symbol aus Tokens */
