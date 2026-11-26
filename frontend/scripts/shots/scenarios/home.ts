@@ -1,5 +1,6 @@
 /** Home: Karten, Kartenmenü, Tags an der Karte, FAB (U.14). */
 
+import type { Recipe } from "../../../src/types/recipe.ts";
 import type { Scenario, ServerRecipe } from "../types.ts";
 import { apfelkuchen, user } from "./common.ts";
 
@@ -72,6 +73,52 @@ const draftsSeed = {
   }),
 };
 
+/**
+ * Lange Liste (W.83): Startseite scrollt auch auf dem Desktop. Das Ziel
+ * „Zwiebelkuchen“ ist eine vorgemerkte Anlage (POST 503): Sie steht
+ * vollständig im Store und erscheint sofort in voller Länge. Ein Serverrezept
+ * zeigte erst die kurze Listenzeile, der Browser klemmte die Position dabei
+ * auf 0, und der Fall aus W.71 (Rezept übernimmt die Position der
+ * Startseite) wäre nicht zu sehen.
+ */
+const zwiebelkuchen: Recipe = {
+  recipe_uuid: "1d5b2a40-2222-4c1a-9a01-000000000099",
+  recipe_name: "Zwiebelkuchen",
+  tags: ["Alltag"],
+  ingredients: [
+    { name: "Zwiebeln", amounts: [{ amount: 1, unit: "kg" }], section: "" },
+  ],
+  steps: Array.from({ length: 30 }, (_, n) => ({
+    step: `Schritt ${n + 1}: Zwiebeln schneiden, dünsten und abschmecken.`,
+    section: "",
+  })),
+  sections: [{ section: "" }],
+  lastUpdated: "2026-11-26T10:00:00Z",
+};
+
+const longSeed = {
+  user,
+  serverRecipes: [
+    ...recipes,
+    ...[
+      "Kartoffelsalat",
+      "Linsencurry",
+      "Minestrone",
+      "Nudelauflauf",
+      "Ofengemüse",
+      "Pfannkuchen",
+      "Quiche",
+      "Risotto",
+      "Spätzle",
+      "Tomatensuppe",
+      "Waffeln",
+    ].map((name, i) =>
+      card(`1d5b2a40-2222-4c1a-9a01-0000000000${10 + i}`, name, ["Alltag"]),
+    ),
+  ],
+  pending: [{ recipe: zwiebelkuchen }],
+};
+
 export const scenarios: Scenario[] = [
   {
     name: "suche",
@@ -138,6 +185,40 @@ export const scenarios: Scenario[] = [
       "button[aria-label='Aktionen für Bohneneintopf']",
       "[role=menu] [role=menuitem]:has-text('Löschen')",
       { scrollTo: ".toast" },
+    ],
+  },
+  {
+    name: "home-rezept-oben",
+    description:
+      "Home ganz nach unten gescrollt → Rezept öffnen (W.83): Rezept beginnt oben",
+    route: "/",
+    seed: longSeed,
+    responses: { "POST /recipes": { status: 503 } },
+    devices: ["iphone", "desktop"],
+    themes: ["hell"],
+    waitForText: "Zwiebelkuchen",
+    clicks: [
+      { scrollTo: "a:has(h3:has-text('Zwiebelkuchen'))" },
+      "a:has(h3:has-text('Zwiebelkuchen'))",
+      { waitFor: "#recipe h1" },
+    ],
+  },
+  {
+    name: "home-rezept-zurueck",
+    description:
+      "… und zurück (W.79/W.83): Startseite wieder an der gemerkten Stelle",
+    route: "/",
+    seed: longSeed,
+    responses: { "POST /recipes": { status: 503 } },
+    devices: ["iphone", "desktop"],
+    themes: ["hell"],
+    waitForText: "Zwiebelkuchen",
+    clicks: [
+      { scrollTo: "a:has(h3:has-text('Zwiebelkuchen'))" },
+      "a:has(h3:has-text('Zwiebelkuchen'))",
+      { waitFor: "#recipe h1" },
+      ".view-header button[title='Zurück']",
+      { waitFor: ".home-view, h3:has-text('Zwiebelkuchen')" },
     ],
   },
   {

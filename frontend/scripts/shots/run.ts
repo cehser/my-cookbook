@@ -248,6 +248,8 @@ async function runStep(page: Page, step: Step): Promise<void> {
     if (step.waitFor) await page.locator(step.waitFor).first().waitFor();
   } else if ("fill" in step) {
     await page.locator(step.fill).first().fill(step.text);
+  } else if ("waitFor" in step) {
+    await page.locator(step.waitFor).first().waitFor();
   } else {
     await page.locator(step.scrollTo).first().scrollIntoViewIfNeeded();
   }
