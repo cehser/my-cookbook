@@ -6,12 +6,10 @@ Aufwand: XS ≲ 30 min · S ≲ 1 h · M ≈ 2–4 h · L ≈ 1 Tag+
 Erledigt (Archiv): Sprints 0–3, UX-1 bis UX-7, Sprint 9 (Design-System) → [ui-roadmap-2025-26.md](docs/plans/ui-roadmap-2025-26.md)
 
 ## W — Wartung 🔜
-Projektstandard, Altlasten, Qualitätssicherung und Zuverlässigkeit. Reihenfolge der offenen Punkte: W.82 + W.83 + W.84 in Arbeit; W.21 nach Release von PostgreSQL 19.1 (vor dem Umzug Gesamtexport ziehen).
+Projektstandard, Altlasten, Qualitätssicherung und Zuverlässigkeit. Reihenfolge der offenen Punkte: W.85; W.21 nach Release von PostgreSQL 19.1 (vor dem Umzug Gesamtexport ziehen).
 Erledigt (Archiv): W.1, W.2, W.3, W.4, W.5, W.6, W.7, W.8, W.9, W.10, W.11, W.12, W.13, W.14, W.15, W.16, W.17, W.18, W.19, W.20, W.22, W.23, W.25, W.26, W.27, W.28, W.29, W.30, W.31, W.32, W.33, W.34, W.35, W.36, W.37, W.38, W.40, W.41, W.42, W.43, W.45, W.46, W.47, W.48, W.49, W.50, W.52, W.53 · verworfen: W.39, W.51 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
-- [~] W.82 Testlücken und wackliger Test: Spec, dass `prepareSend` die `changeId` vor dem PUT speichert; Spec, dass `showCachedData` nur bei `dataSource === "none"` übernimmt; wackligen Test in `Edit.spec.ts` (zwei `render()` in einem Test, zweimal einmalig rot) stabilisieren · S (mit W.83, W.84) · Opus · Bericht W.77 · 2026-11-26 · [Auftrag](docs/tasks/W.82-tests-scroll-toastfarben.md)
-- [~] W.83 Rezeptansicht beginnt immer oben (Router ohne `scrollBehavior` nimmt die Position der Startseite mit) · XS · Opus · Bericht W.71 · 2026-11-26 · [Auftrag](docs/tasks/W.82-tests-scroll-toastfarben.md)
-- [~] W.84 Toast-Farben aus den Farb-Tokens der App statt Bootstrap-Varianten (Löschen-Toast grell türkis) · XS · Opus · Prüfung W.71 · 2026-11-26 · [Auftrag](docs/tasks/W.82-tests-scroll-toastfarben.md)
+- [ ] W.85 `changeEntry` (`store/pendingUpdates.ts`): Doc-Kommentar sagt „ohne `write` kein Schreiben“, `idb-keyval` `update()` schreibt aber immer; Kommentar korrigieren oder ohne `write` die unveränderte Kopie liefern, Test · XS · Opus · Bericht W.82
 - [ ] W.21 PostgreSQL 16 → 19: Dump/Restore als Skript mit Zielversion als Parameter (`scripts/pg-major-upgrade.sh`: Backup, Stopp, neues Volume an `/var/lib/postgresql` – ab 18 liegt PGDATA unter `/<major>/docker`, Restore, Gegenprüfung; altes Volume als Rückweg), CI, DB-Tests, Compose-Beispiel und Doku auf 19, Probelauf mit Kopie der Produktivdaten, Checkpoint vor dem Live-Schritt · M · Opus · nach Release von 19.1 (voraussichtlich 2027-02; PG 16 hat Support bis 2028-11) · Server ohne Git-Checkout (Skript per `scp`), vorher Backup laut README
 
 ## U — UX-2
