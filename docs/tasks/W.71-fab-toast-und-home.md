@@ -16,6 +16,7 @@ Drei Befunde vom PO am iPhone (installierte PWA, Live nach Deploy 2026-11-26):
 ## Entscheidungen (PO 2026-11-26)
 - **W.79:** Variante A. Die Startseite bleibt beim Wechsel erhalten (`KeepAlive` nur für Home), dazu ein Platzhalter im Bildbereich als Rückfall beim ersten Laden.
 - **W.80:** Variante A. Der Toast liegt direkt über der Bottom-Bar (samt Safe-Area). Das FAB weicht nach oben aus, solange ein Toast sichtbar ist (animiert), und kehrt danach zurück. Das ersetzt die Regel „Toast über dem FAB“ aus W.68.
+- **W.80, Nachtrag PO 2026-11-26:** Unter 768 px sitzen Toasts **horizontal mittig** (statt unten rechts), mit seitlichem Rand (`--space-3`), Breite höchstens die Bildschirmbreite abzüglich Rand. Ab 768 px bleibt es unten rechts.
 
 ## Erst lesen
 - `App.vue` (Router-Ansicht samt Übergang `out-in`, Toast-Regeln, `--bottom-nav-height`, `--z-*`)
@@ -36,6 +37,7 @@ Drei Befunde vom PO am iPhone (installierte PWA, Live nach Deploy 2026-11-26):
    - Das FAB weicht aus, solange mindestens ein Toast sichtbar ist: nach oben um die Höhe des Toast-Stapels, animiert, bei `prefers-reduced-motion` ohne Animation.
    - Den Stapel ermitteln, ohne bootstrap-vue-next zu patchen, z. B. `ResizeObserver` auf den Toast-Container oder Zähler im `useToast`-Wrapper, und als CSS-Variable an `body` setzen.
    - Ein offenes FAB-Menü bleibt bedienbar.
+   - **Unter 768 px mittig** (Nachtrag PO): Toast-Container horizontal zentriert, seitlicher Rand, ohne `!important`-Kaskade. Die Position kommt aus `useToast` (`position`, z. B. `bottom-center` unter 768 px, sonst `bottom-end`) oder per CSS-Variable; der Umsetzer wählt und begründet. Gilt auch ohne Bottom-Bar (Editor), dort ohne Anhebung.
    - Ohne Bottom-Bar (Editor u. a.) bleibt es wie heute.
 3. **Bilder beim Zurück (W.79):**
    - `KeepAlive` nur für die Startseite, gezielt über Name bzw. `include`. Den Übergang (`transition mode="out-in"`) erhalten.
@@ -44,7 +46,7 @@ Drei Befunde vom PO am iPhone (installierte PWA, Live nach Deploy 2026-11-26):
    - Zusätzlich hat der Bildbereich der Karte eine Hintergrundfarbe aus Tokens, bis das Bild geladen ist, damit beim allerersten Laden kein „Loch“ entsteht. Das Bild erscheint sanft (`opacity` nach `load`), bei `prefers-reduced-motion` sofort.
 4. **Tests:**
    - FAB-Abstand: die Variablen bzw. Klassen gesetzt, mit und ohne Bottom-Bar.
-   - Toast: Variable bzw. Klasse bei 0 und 1 Toast, FAB-Ausweichen per Klasse.
+   - Toast: Variable bzw. Klasse bei 0 und 1 Toast, FAB-Ausweichen per Klasse. Lage mittig unter 768 px, unten rechts darüber.
    - KeepAlive: Navigation Home → Rezept → Home, die Karten-Komponente wird nicht neu gemountet (z. B. Mount-Zähler), `onActivated` frischt die Entwürfe auf.
    - Die bestehenden HomeView-, App- und ImportNotice-Specs bleiben grün; angepasste Assertions begründen.
 5. **Screenshots:**

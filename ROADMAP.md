@@ -11,7 +11,7 @@ Erledigt (Archiv): W.1, W.2, W.3, W.4, W.5, W.6, W.7, W.8, W.9, W.10, W.11, W.12
 
 - [~] W.71 FAB liegt auf dem iPhone teilweise hinter der Bottom-Bar (Safe-Area nicht mitgerechnet) · S (mit W.79, W.80) · Opus · PO am Gerät · nach 12.6 · 2026-11-26 · [Auftrag](docs/tasks/W.71-fab-toast-und-home.md)
 - [~] W.79 Bilder beim Zurück in die Übersicht kurz weg: `KeepAlive` für Home (`onActivated`), Platzhalter im Bildbereich (Variante A, PO) · Opus · 2026-11-26 · [Auftrag](docs/tasks/W.71-fab-toast-und-home.md)
-- [~] W.80 Toast direkt über der Bottom-Bar, FAB weicht aus, solange ein Toast steht (ersetzt „Toast über FAB“ aus W.68; Variante A, PO) · Opus · 2026-11-26 · [Auftrag](docs/tasks/W.71-fab-toast-und-home.md)
+- [~] W.80 Toast direkt über der Bottom-Bar, FAB weicht aus, solange ein Toast steht; unter 768 px horizontal mittig (ersetzt „Toast über FAB“ aus W.68; Variante A, PO) · Opus · 2026-11-26 · [Auftrag](docs/tasks/W.71-fab-toast-und-home.md)
 - [ ] W.21 PostgreSQL 16 → 19: Dump/Restore als Skript mit Zielversion als Parameter (`scripts/pg-major-upgrade.sh`: Backup, Stopp, neues Volume an `/var/lib/postgresql` – ab 18 liegt PGDATA unter `/<major>/docker`, Restore, Gegenprüfung; altes Volume als Rückweg), CI, DB-Tests, Compose-Beispiel und Doku auf 19, Probelauf mit Kopie der Produktivdaten, Checkpoint vor dem Live-Schritt · M · Opus · nach Release von 19.1 (voraussichtlich 2027-02; PG 16 hat Support bis 2028-11) · Server ohne Git-Checkout (Skript per `scp`), vorher Backup laut README
 
 ## U — UX-2
