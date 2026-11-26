@@ -51,8 +51,11 @@ export interface RevisionHost {
   hasOpenUpdate: (uuid: string) => boolean;
   /** Offener Eintrag in `pendingUpdates` (IDB, Editor und Ansicht) oder `null` */
   readOpenUpdate: (uuid: string) => Promise<PendingUpdate | null>;
-  /** Änderung vorgemerkt (`local` mit `update`): Kennzeichen setzen usw. */
-  onLocalUpdate: (uuid: string, update: LocalUpdate) => void;
+  /**
+   * Änderung vorgemerkt (`local` mit `update`): Kennzeichen setzen usw.;
+   * `true`, wenn sie jetzt übertragen wird (Sitzung, Eintrag war offen)
+   */
+  onLocalUpdate: (uuid: string, update: LocalUpdate) => Promise<boolean>;
   /** Ablehnung aufheben (`rejectedIds`) */
   clearRejected: (uuid: string) => void;
   /** `recipeStore.saveRecipes` */
@@ -192,7 +195,10 @@ export async function saveRecipe(
     return result;
   }
   if (result.status === "local" && result.update) {
-    host.onLocalUpdate(copy.recipe_uuid, result.update);
+    result.update.sending = await host.onLocalUpdate(
+      copy.recipe_uuid,
+      result.update,
+    );
   }
   // Detail-Cache aus der Antwort: Inhalt und Revision gehören zusammen
   if (result.status === "saved") {
@@ -232,7 +238,7 @@ export async function saveTags(
     return result;
   }
   if (result.status === "local" && result.update) {
-    host.onLocalUpdate(uuid, result.update);
+    result.update.sending = await host.onLocalUpdate(uuid, result.update);
   }
   if (result.status === "saved") {
     void writeRecipeDetail(

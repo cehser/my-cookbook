@@ -35,6 +35,7 @@ import {
   queueUpdateEntry,
   readPendingUpdate,
   type SentRevisions,
+  type UpdateBase,
   type UpdateState,
 } from "@/store/pendingUpdates";
 import type { Recipe } from "@/types/recipe";
@@ -50,6 +51,8 @@ export interface LocalUpdate {
   state?: UpdateState;
   /** `added`: neu vorgemerkt (offline, Ausfall); `edited`: Eintrag war offen */
   queued: "added" | "edited";
+  /** Wird jetzt übertragen (Sitzung, Eintrag war offen; setzt der Store) */
+  sending?: boolean;
 }
 
 /**
@@ -238,7 +241,7 @@ async function openUpdate(
 async function queueLocal(
   sub: string,
   recipe: Recipe,
-  base: { recipe: Recipe; revision: string } | null,
+  base: UpdateBase | null,
   sent?: SentRevisions,
 ): Promise<SaveChangeResult> {
   try {
@@ -275,16 +278,20 @@ async function queueOffline(
 ): Promise<SaveChangeResult> {
   const revision = condition?.baseRevision;
   if (!sub || !revision || recipe.listOnly) return { status: "failed", error };
-  const baseRecipe =
+  // Ohne echte Basis (weder aus dem Editor noch im Detail-Cache) nie die
+  // eigene Fassung als Serverstand ausgeben: als unbekannt markieren,
+  // „Meine verwerfen“ lädt dann vom Server (Nacharbeit 1)
+  const known =
     condition.baseRecipe ??
-    (await readRecipeDetailEntry(recipe.recipe_uuid).catch(() => null))
-      ?.recipe ??
-    recipe;
+    (await readRecipeDetailEntry(recipe.recipe_uuid).catch(() => null))?.recipe;
+  const base: UpdateBase = known
+    ? { recipe: known, revision }
+    : { recipe, revision, unknown: true };
   const sent: SentRevisions | undefined = afterSend
     ? {
         changeId: condition.revision,
         sent: [...(condition.sent ?? []), condition.revision],
       }
     : undefined;
-  return queueLocal(sub, recipe, { recipe: baseRecipe, revision }, sent);
+  return queueLocal(sub, recipe, base, sent);
 }

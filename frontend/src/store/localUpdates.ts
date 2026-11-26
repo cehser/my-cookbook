@@ -36,7 +36,7 @@ import {
   type PendingUpdate,
   type UpdateState,
 } from "@/store/pendingUpdates";
-import type { AppendResult } from "@/store/recipeStore";
+import type { AppendResult, TransferKick } from "@/store/recipeStore";
 import type { Recipe } from "@/types/recipe";
 
 /** Markierung je Rezept: offen (`changed`) bzw. Zustand des Eintrags. */
@@ -106,16 +106,29 @@ export interface LocalUpdateHost {
     recipe: Recipe,
     options?: { onlyNew?: boolean },
   ) => Promise<AppendResult>;
-  /** Übertragung anstoßen, nur mit gültiger Sitzung (`transferPending`) */
-  transfer: () => Promise<void>;
+  /**
+   * Fassung vom Server samt Revision (in den Detail-Cache); wirft ohne
+   * Verbindung (`OfflineError`) bzw. bei Fehlern der API
+   */
+  loadServer: (uuid: string) => Promise<{ recipe: Recipe; revision: string }>;
+  /** Übertragung anstoßen, nur mit gültiger Sitzung (`kickTransfer`) */
+  transfer: () => Promise<TransferKick>;
 }
 
 /** Ergebnis einer Entscheidung; `missing`: kein passender Eintrag (mehr). */
 export type DecisionResult =
   | { status: "missing" }
   | { status: "failed"; error: unknown }
-  | { status: "queued" | "transferred" | "discarded" }
-  | { status: "copied" | "recreated"; result: AppendResult; recipe: Recipe };
+  | {
+      status: "queued" | "deferred" | "conflict" | "transferred" | "discarded";
+    }
+  | {
+      status: "copied" | "recreated";
+      result: AppendResult;
+      recipe: Recipe;
+      /** Kopie angelegt, Fotos nicht umgeschlüsselt: Konflikt bleibt offen */
+      incomplete?: boolean;
+    };
 
 async function entryOf(
   host: LocalUpdateHost,
@@ -153,8 +166,11 @@ async function forgetEditing(sub: string, uuid: string): Promise<void> {
 
 /**
  * „Meine übernehmen“ (`conflict`): Serverfassung wird Basis, Übertragung
- * anstoßen (PUT gegen `serverRevision`). `transferred`, wenn der Eintrag
- * danach erledigt ist, sonst `queued` (offline, Ausfall, erneut Konflikt).
+ * anstoßen (PUT gegen `serverRevision`). Ausgang (Nacharbeit 1):
+ * `transferred` (Eintrag erledigt), `conflict` (erneut fremder Stand, der
+ * Toast der Übertragung meldet es), `deferred` (ein anderer Tab überträgt
+ * gerade; er bzw. der nächste Auslöser sendet), `queued` (ohne Sitzung bzw.
+ * Ausfall des Servers).
  */
 export async function keepMine(
   host: LocalUpdateHost,
@@ -166,9 +182,11 @@ export async function keepMine(
       return { status: "missing" };
     }
     host.marks()[uuid] = { state: "changed" };
-    await host.transfer();
+    const kick = await host.transfer();
     const open = await readPendingUpdate(found.sub, uuid);
-    return { status: open ? "queued" : "transferred" };
+    if (!open) return { status: "transferred" };
+    if (open.state === "conflict") return { status: "conflict" };
+    return { status: kick === "skipped" ? "deferred" : "queued" };
   } catch (e) {
     return { status: "failed", error: e };
   }
@@ -189,24 +207,42 @@ export async function discardMine(
     const found = await entryOf(host, uuid);
     if (!found) return { status: "missing" };
     const { sub, entry } = found;
+    // Serverstand vorher bestimmen: Ist er unbekannt (Basis unbekannt, kein
+    // Detail-Cache) und nicht ladbar, bleibt der Eintrag (Nacharbeit 1)
+    const server =
+      entry.state === "gone" ? null : await serverVersion(host, entry);
     await dropPendingUpdate(sub, uuid);
     delete host.marks()[uuid];
     await forgetEditing(sub, uuid);
-    if (entry.state === "gone") {
-      host.dropRow(uuid);
-      return { status: "discarded" };
-    }
-    if (entry.state === "conflict" && entry.server && entry.serverRevision) {
-      showVersion(host, entry.server, entry.serverRevision);
-      return { status: "discarded" };
-    }
-    const cached = await readRecipeDetailEntry(uuid).catch(() => undefined);
-    if (cached) showVersion(host, cached.recipe, cached.revision ?? null);
-    else showVersion(host, entry.base, entry.baseRevision);
+    if (!server) host.dropRow(uuid);
+    else showVersion(host, server.recipe, server.revision);
     return { status: "discarded" };
   } catch (e) {
     return { status: "failed", error: e };
   }
+}
+
+/**
+ * Serverstand für „Meine verwerfen“: bei `conflict` die Fassung des Servers
+ * aus dem Eintrag, sonst Detail-Cache (neuester bekannter Stand), sonst die
+ * Basis; ist die Basis unbekannt (`baseUnknown`), vom Server (wirft ohne
+ * Verbindung, dann bleibt der Eintrag).
+ */
+async function serverVersion(
+  host: LocalUpdateHost,
+  entry: PendingUpdate,
+): Promise<{ recipe: Recipe; revision: string | null }> {
+  if (entry.state === "conflict" && entry.server && entry.serverRevision) {
+    return { recipe: entry.server, revision: entry.serverRevision };
+  }
+  const uuid = entry.recipe.recipe_uuid;
+  const cached = await readRecipeDetailEntry(uuid).catch(() => undefined);
+  if (cached)
+    return { recipe: cached.recipe, revision: cached.revision ?? null };
+  if (!entry.baseUnknown) {
+    return { recipe: entry.base, revision: entry.baseRevision };
+  }
+  return host.loadServer(uuid);
 }
 
 /** Eigene Fassung als neues Rezept: neue ID, Titelzusatz, ohne Serverfotos. */
@@ -248,6 +284,13 @@ export async function keepAsCopy(
     return { status: "failed", error: result.error };
   try {
     await moveRecipeImages(sub, uuid, copy.recipe_uuid);
+  } catch (e) {
+    // Fotos nicht umschlüsselbar (Lese- bzw. Schreibfehler): Eintrag und
+    // Kennzeichen bleiben, sonst lüden die Fotos aufs Original hoch
+    console.warn("Images not moved to copy, conflict kept", e);
+    return { status: "copied", result, recipe: copy, incomplete: true };
+  }
+  try {
     moveDraftToCopy(sub, uuid, copy, result);
     await dropPendingUpdate(sub, uuid);
     delete host.marks()[uuid];
@@ -293,7 +336,10 @@ function moveDraftToCopy(
  * `onlyNew` (der Server hat keinen Grabstein; Ersteller ist dann der
  * Nutzer). Ein 409 eines fremden Rezepts scheitert wie beim Anlegen
  * (`foreign`). Danach ist der Eintrag erledigt; offline übernimmt die
- * Vormerkung der Anlage (`pendingCreates`).
+ * Vormerkung der Anlage (`pendingCreates`). Ein eigenes 409 mit fremdem
+ * letzten Stand legt beim Anlegen einen `conflict`-Eintrag an
+ * (`keepCreateConflict`); der bleibt stehen, entfernt wird nur ein noch
+ * als `gone` markierter Eintrag (Nacharbeit 1).
  */
 export async function recreate(
   host: LocalUpdateHost,
@@ -311,11 +357,10 @@ export async function recreate(
   if (result.status === "failed")
     return { status: "failed", error: result.error };
   try {
-    await dropPendingUpdate(sub, uuid);
+    if (await dropPendingUpdate(sub, uuid, "gone")) delete host.marks()[uuid];
   } catch (e) {
     console.warn("Recreated recipe still marked as gone", e);
   }
-  delete host.marks()[uuid];
   // Fotos, die auf den Eintrag warteten
   if (result.status === "created") await host.transfer();
   return { status: "recreated", result, recipe: entry.recipe };

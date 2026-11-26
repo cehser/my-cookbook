@@ -348,31 +348,35 @@ describe("Übertragung unter dem Lock (W.55)", () => {
     });
   });
 
-  it("zweiter Aufruf im selben Tab während des Laufs: kein zweiter Lauf", async () => {
+  it("Aufrufe im selben Tab während des Laufs: genau ein Nachlauf danach (12.6, Nacharbeit 1)", async () => {
     const { store, uploads } = await everythingPending();
     const locks = installLocks();
     const slowCreate = deferred<RecipeDetail>();
     vi.mocked(recipeApi.create).mockReturnValueOnce(slowCreate.promise);
 
     const first = store.transferPending();
+    let second: Promise<boolean> | undefined;
     try {
       await vi.waitFor(() => expect(recipeApi.create).toHaveBeenCalled());
       const flush = vi.spyOn(store, "flushDueDeletes");
-      // Kehrt zurück, ohne auf den laufenden Lauf zu warten (ran: false)
-      let secondDone = false;
-      void store.transferPending().then(() => (secondDone = true));
-      await vi.waitFor(() => expect(secondDone).toBe(true));
+      // Nicht übersprungen: wartet auf den Lauf und bekommt einen Nachlauf
+      second = store.transferPending();
+      void store.transferPending();
+      await Promise.resolve();
       expect(flush).not.toHaveBeenCalled();
-      expect(uploads).not.toHaveBeenCalled();
+      slowCreate.resolve(created("lokal-1"));
+      expect(await second).toBe(true);
+      expect(flush).toHaveBeenCalledOnce();
     } finally {
       // Immer freigeben: Ein hängender Lauf bliebe als Modulzustand stehen
       slowCreate.resolve(created("lokal-1"));
       await first;
+      await second;
     }
     expect(recipeApi.delete).toHaveBeenCalledOnce();
     expect(recipeApi.create).toHaveBeenCalledOnce();
     expect(favoritesApi.add).toHaveBeenCalledOnce();
-    expect(uploads).toHaveBeenCalledOnce();
+    expect(uploads).toHaveBeenCalledTimes(2);
     expect(locks.held(TRANSFER_LOCK)).toBe(false);
   });
 });

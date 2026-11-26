@@ -69,6 +69,11 @@ export interface PendingUpdate {
   recipe: Recipe;
   /** Serverfassung beim Beginn der Bearbeitung */
   base: Recipe;
+  /**
+   * `base` ist nur Platzhalter, die Serverfassung war beim Vormerken
+   * unbekannt; „Meine verwerfen“ holt sie vom Server (Nacharbeit 1)
+   */
+  baseUnknown?: true;
   /** Revision dieser Fassung */
   baseRevision: string;
   /** Revision, die der nächste PUT setzen soll */
@@ -86,10 +91,15 @@ export interface PendingUpdate {
   reason?: string;
 }
 
-/** Basis einer neuen Vormerkung: Serverfassung samt Revision. */
+/**
+ * Basis einer neuen Vormerkung: Serverfassung samt Revision. `unknown`: Die
+ * Fassung ist nicht bekannt (offline ohne Editor-Basis und Detail-Cache),
+ * `recipe` ist dann nur Platzhalter (Nacharbeit 1).
+ */
 export interface UpdateBase {
   recipe: Recipe;
   revision: string;
+  unknown?: boolean;
 }
 
 function entriesOf(value: unknown): PendingUpdate[] {
@@ -232,6 +242,7 @@ export function queueUpdateEntry(
       base: baseCopy,
       baseRevision: base.revision,
       changeId: sent?.changeId ?? changeId,
+      ...(base.unknown ? { baseUnknown: true as const } : {}),
       sentChangeIds: sent
         ? [...sent.sent, sent.changeId]
             .filter((id, i, all) => all.indexOf(id) === i)
@@ -271,6 +282,7 @@ export function acceptMine(sub: string, uuid: string): Promise<boolean> {
     }
     entry.base = entry.server;
     entry.baseRevision = entry.serverRevision;
+    delete entry.baseUnknown;
     entry.changeId = changeId;
     entry.sentChangeIds = [];
     delete entry.state;
@@ -315,14 +327,25 @@ export function noteCreateConflict(
   }));
 }
 
-/** Eintrag des Nutzers zu `uuid` entfernen (gelöscht, verworfen). */
-export function dropPendingUpdate(sub: string, uuid: string): Promise<void> {
+/**
+ * Eintrag des Nutzers zu `uuid` entfernen (gelöscht, verworfen). Mit
+ * `onlyState` nur, wenn er (noch) diese Markierung trägt (Nacharbeit 1:
+ * „Wieder anlegen“ darf einen inzwischen entstandenen Konflikt nicht
+ * verwerfen). Liefert, ob entfernt wurde.
+ */
+export function dropPendingUpdate(
+  sub: string,
+  uuid: string,
+  onlyState?: UpdateState,
+): Promise<boolean> {
   return change((entries) => {
-    const rest = entries.filter((e) => !isEntry(e, sub, uuid));
-    return {
-      next: rest.length !== entries.length ? rest : undefined,
-      result: undefined,
-    };
+    const rest = entries.filter(
+      (e) =>
+        !isEntry(e, sub, uuid) ||
+        (onlyState !== undefined && e.state !== onlyState),
+    );
+    const dropped = rest.length !== entries.length;
+    return { next: dropped ? rest : undefined, result: dropped };
   });
 }
 
@@ -397,6 +420,7 @@ function settleSent(
     entry.base = base;
     entry.baseRevision = detail.revision;
     entry.sentChangeIds = [];
+    delete entry.baseUnknown;
     return { next: entries, result: "changed" as const };
   });
 }
@@ -421,6 +445,7 @@ function rebase(
     entry.base = base;
     entry.baseRevision = current.revision;
     entry.sentChangeIds = [];
+    delete entry.baseUnknown;
     if (entry.changeId === current.revision) entry.changeId = fresh;
     return { next: entries, result: undefined };
   });

@@ -15,6 +15,7 @@ import {
   LOCAL_DECISION_TEXT,
   LOCAL_PENDING_TEXT,
   LOCAL_REJECTED_TEXT,
+  LOCAL_SENDING_TEXT,
   saveFailedMessage,
 } from "@/js/appendFeedback";
 import { deepCopyJSON } from "@/js/deepCopy";
@@ -174,6 +175,9 @@ export function useEditSave(o: EditSaveOptions) {
     else if (result.update?.state) {
       answer.localRevision = result.update.changeId;
       toast(LOCAL_DECISION_TEXT, "warning");
+    } else if (result.update?.sending) {
+      answer.localRevision = result.update.changeId;
+      toast(LOCAL_SENDING_TEXT, "info");
     } else {
       answer.localRevision = result.update?.changeId;
       toast(LOCAL_PENDING_TEXT, "warning");

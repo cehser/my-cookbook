@@ -76,7 +76,9 @@ import { useRecipeStore } from "@/store/recipeStore";
 import { LocalSaveError } from "@/store/pendingCreates";
 import { queueUpdate, type PendingUpdate } from "@/store/pendingUpdates";
 import { COPY_SUFFIX } from "@/store/localUpdates";
-import { uninstallLocks } from "@/test/fakeLocks";
+import { installLocks, uninstallLocks } from "@/test/fakeLocks";
+import { TRANSFER_LOCK } from "@/store/transferLock";
+import { scheduleIdbCleanup, type CleanupContext } from "@/store/idbCleanup";
 import type { Recipe } from "@/types/recipe";
 
 const recipe = (uuid: string, name = uuid, extra: Partial<Recipe> = {}) =>
@@ -666,5 +668,189 @@ describe("pendingCreates: verlorene POST-Antwort (12.6, offene Frage aus 12.5)",
       { id: "n1", base: "g1", revision: expect.any(String) },
     ]);
     expect(stored()).toEqual([]);
+  });
+});
+
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((res) => (resolve = res));
+  return { promise, resolve };
+}
+
+describe("12.6 Nacharbeit 1", () => {
+  it("Wieder anlegen: eigenes 409 mit fremdem letzten Stand → Konflikt bleibt, nicht verworfen", async () => {
+    await queueUpdate("user-a", recipe("r1", "Meins"), {
+      recipe: recipe("r1"),
+      revision: "b0",
+    });
+    idb.data.set("pendingUpdates", [{ ...entry("r1")!, state: "gone" }]);
+    vi.mocked(recipeApi.create).mockRejectedValue(new ApiError(409, ""));
+    vi.mocked(recipeApi.get).mockResolvedValue(
+      detail("r1", "g1", "Von Bea", { updated_by: "user-b" }),
+    );
+    const store = storeWith();
+    await store.refreshUpdates();
+
+    const result = await store.recreateRecipe("r1");
+
+    expect(result).toMatchObject({
+      status: "recreated",
+      result: { status: "created", updateError: expect.any(ConflictError) },
+    });
+    expect(recipeApi.update).not.toHaveBeenCalled();
+    expect(entry("r1")).toMatchObject({
+      state: "conflict",
+      recipe: { recipe_name: "Meins" },
+      serverRevision: "g1",
+    });
+    expect(store.localStatus("r1")).toBe("conflict");
+    expect(store.recipes.map((r) => r.recipe_name)).toEqual(["Meins"]);
+  });
+
+  it("Bearbeitung während eines laufenden Laufs: Nachlauf überträgt sie (kein Liegenbleiben)", async () => {
+    // r2 überträgt gerade (PUT hängt), r1 ist abgelehnt und wird bearbeitet
+    await queueUpdate("user-a", recipe("r2", "Zwei"), {
+      recipe: recipe("r2"),
+      revision: "b0",
+    });
+    await queueUpdate("user-a", recipe("r1", "Eins"), {
+      recipe: recipe("r1"),
+      revision: "b0",
+    });
+    idb.data.set(
+      "pendingUpdates",
+      stored().map((e) =>
+        e.recipe.recipe_uuid === "r1"
+          ? { ...e, state: "rejected", status: 403 }
+          : e,
+      ),
+    );
+    const slow = deferred<RecipeDetail>();
+    vi.mocked(recipeApi.update)
+      .mockReturnValueOnce(slow.promise)
+      .mockImplementation(async (id, body) =>
+        detail(id, (body as RecipeUpdatePayload).revision!),
+      );
+    const store = storeWith("r1", "r2");
+    await store.refreshUpdates();
+
+    const run = store.transferPending();
+    await vi.waitFor(() => expect(recipeApi.update).toHaveBeenCalledOnce());
+    const saved = await editorSave(store, recipe("r1", "Eins neu"));
+    expect(saved).toMatchObject({
+      status: "local",
+      update: { queued: "edited", sending: true },
+    });
+    slow.resolve(detail("r2", entry("r2")!.changeId));
+    await run;
+
+    await vi.waitFor(() => expect(stored()).toEqual([]));
+    expect(puts().map((p) => p.id)).toEqual(["r2", "r1"]);
+  });
+
+  it("Meine übernehmen: Ausgang je Lage (übertragen, erneut Konflikt, anderer Tab, offline)", async () => {
+    const locks = installLocks();
+    const store = storeWith("r1");
+
+    // Anderer Tab hält den Lock: „wird gleich übertragen“
+    await conflictEntry("r1");
+    await store.refreshUpdates();
+    const release = locks.holdElsewhere(TRANSFER_LOCK);
+    expect((await store.keepMine("r1")).status).toBe("deferred");
+    release();
+    expect(recipeApi.update).not.toHaveBeenCalled();
+
+    // Erneut fremder Stand: Konflikt (meldet der Toast der Übertragung)
+    await conflictEntry("r1");
+    await store.refreshUpdates();
+    vi.mocked(recipeApi.update).mockRejectedValueOnce(
+      new ConflictError({}, detail("r1", "noch-fremder")),
+    );
+    expect((await store.keepMine("r1")).status).toBe("conflict");
+
+    // Offline: „sobald eine Verbindung besteht“
+    await conflictEntry("r1");
+    await store.refreshUpdates();
+    goOffline();
+    expect((await store.keepMine("r1")).status).toBe("queued");
+  });
+
+  it("Meine verwerfen ohne bekannte Basis: lädt vom Server; offline bleibt der Eintrag", async () => {
+    goOffline();
+    const store = useRecipeStore();
+    store.recipes = [recipe("r1", "r1 Server")];
+    store.settings = { role: "editor" };
+    // Kein Detail-Cache, keine Basis aus dem Editor
+    const saved = await store.setRecipe(recipe("r1", "Offline"), {
+      baseRevision: "b0",
+      revision: "c1",
+    });
+    expect(saved.status).toBe("local");
+    expect(entry("r1")!.baseUnknown).toBe(true);
+
+    // Offline: nicht verwerfbar, die eigene Fassung gilt nie als Serverstand
+    const offline = await store.discardMine("r1");
+    expect(offline.status).toBe("failed");
+    expect(entry("r1")).toBeDefined();
+    expect(store.recipes[0].recipe_name).toBe("Offline");
+
+    goOnline();
+    vi.mocked(recipeApi.get).mockResolvedValue(
+      detail("r1", "b5", "Vom Server"),
+    );
+    expect((await store.discardMine("r1")).status).toBe("discarded");
+    expect(store.recipes[0].recipe_name).toBe("Vom Server");
+    expect(store.listRevisions.r1).toBe("b5");
+    expect(stored()).toEqual([]);
+  });
+
+  it("Meine als Kopie: Fotos nicht lesbar → Konflikt bleibt, Fotos bleiben beim Original", async () => {
+    await conflictEntry("r1");
+    idb.data.set("imageUploads:user-a:r1", { sub: "user-a", uuid: "r1" });
+    vi.mocked(recipeApi.create).mockImplementation(async (id, payload) =>
+      detail(id, "k1", payload.recipe_name),
+    );
+    const { get } = await import("idb-keyval");
+    vi.mocked(get).mockImplementation(async (k) => {
+      if (k === "imageUploads:user-a:r1") throw new Error("IDB gesperrt");
+      return structuredClone(idb.data.get(k as string));
+    });
+    const store = storeWith("r1");
+    await store.refreshUpdates();
+
+    const result = await store.keepAsCopy("r1");
+
+    expect(result).toMatchObject({ status: "copied", incomplete: true });
+    expect(entry("r1")!.state).toBe("conflict");
+    expect(store.localStatus("r1")).toBe("conflict");
+    expect(idb.data.has("imageUploads:user-a:r1")).toBe(true);
+  });
+
+  it("Aufräumen: Eintrag zu einem auf dem Server gelöschten Rezept wird `gone`", async () => {
+    // r9 hat eine offene Änderung, steht aber nicht mehr in der API-Liste
+    await queueUpdate("user-a", recipe("r9", "Weg"), {
+      recipe: recipe("r9"),
+      revision: "b0",
+    });
+    vi.mocked(recipeApi.listAll).mockResolvedValue([listItem("r1", "b0")]);
+    vi.mocked(recipeApi.update).mockRejectedValue(new ApiError(503, ""));
+    vi.mocked(recipeApi.get).mockRejectedValue(new ApiError(404, ""));
+    const store = useRecipeStore();
+    await store.loadAllOnce();
+    // Überlagert: r9 bleibt sichtbar (Kennzeichen „Geändert“)
+    expect(store.recipes.map((r) => r.recipe_uuid).sort()).toEqual([
+      "r1",
+      "r9",
+    ]);
+
+    const ctx = vi.mocked(scheduleIdbCleanup).mock
+      .calls[0][0] as CleanupContext;
+    expect([...ctx.recipeIds()]).toEqual(["r1"]);
+    const { cleanupIdb } =
+      await vi.importActual<typeof import("@/store/idbCleanup")>(
+        "@/store/idbCleanup",
+      );
+    await cleanupIdb(ctx, { base: false });
+    expect(entry("r9")!.state).toBe("gone");
   });
 });

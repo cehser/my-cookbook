@@ -37,7 +37,14 @@ export const LOCAL_PENDING_TEXT =
  */
 export const LOCAL_DECISION_TEXT =
   "Auf diesem Gerät gespeichert. Übertragen wird erst nach deiner " +
-  "Entscheidung zum Konflikt.";
+  "Entscheidung (Kennzeichen am Rezept).";
+
+/**
+ * Bearbeitung mit offenem Eintrag bei bestehender Verbindung (Nacharbeit 1):
+ * Der Eintrag geht gleich raus; „sobald eine Verbindung besteht“ wäre falsch.
+ */
+export const LOCAL_SENDING_TEXT =
+  "Auf diesem Gerät gespeichert, wird jetzt übertragen.";
 
 /**
  * Klartext-`detail` einer Backend-Antwort (FastAPI: `{"detail": "…"}`), etwa

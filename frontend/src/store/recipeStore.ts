@@ -14,7 +14,7 @@ import {
   writeRecipes,
   writeSettings,
 } from "@/js/offlineCache";
-import { api, ApiError, isClientError } from "@/api/client";
+import { api, ApiError, isClientError, OfflineError } from "@/api/client";
 import { recipeApi, type RecipeDetail } from "@/api/recipes";
 import { canDeleteRecipe, canEdit } from "@/auth/role";
 import {
@@ -171,6 +171,24 @@ const default_settings: Settings = {
 let loadAllInFlight: Promise<void> | null = null;
 let loadAllRerun = false;
 
+// Single-Flight für transferPending() je Tab (Nacharbeit 1, Muster
+// loadAll): Ein Aufruf während eines Laufs in diesem Tab wird nicht
+// übersprungen, sondern löst direkt danach genau einen weiteren Lauf aus
+// (sonst blieben eben bearbeitete bzw. freigegebene Änderungen bis zum
+// nächsten Auslöser liegen). Hält ein anderer Tab den Lock, bleibt es beim
+// Überspringen (`ran: false`).
+let transferInFlight: Promise<boolean> | null = null;
+let transferRerun = false;
+
+/** IDs der letzten Rezeptliste aus der API (Aufräumen, Nacharbeit 1). */
+let apiListIds: ReadonlySet<string> = new Set();
+
+/**
+ * Ergebnis des Anstoßens einer Übertragung (Entscheidungen, 12.6):
+ * gelaufen, übersprungen (anderer Tab hält den Lock) oder ohne Sitzung.
+ */
+export type TransferKick = "ran" | "skipped" | "offline";
+
 /** Login folgt: nichts speichern, der Aufrufer meldet „Bitte neu anmelden“. */
 function sessionExpired(): AppendResult {
   return { status: "failed", error: new ApiError(401, "Sitzung abgelaufen") };
@@ -302,8 +320,37 @@ export const useRecipeStore = defineStore("recipe", {
      * unter dem Übertragungs-Lock (`store/transferLock.ts`): Läuft er schon
      * (anderer Tab), wird übersprungen.
      */
-    async transferPending(): Promise<void> {
-      await withTransferLock(() => this.transferPendingLocked());
+    /**
+     * Liefert `true`, wenn ein Lauf dieses Tabs die Anfrage abgedeckt hat,
+     * `false`, wenn ein anderer Tab den Lock hielt. Ein Aufruf während eines
+     * Laufs dieses Tabs bekommt einen Nachlauf (`transferRerun`).
+     */
+    transferPending(): Promise<boolean> {
+      if (transferInFlight) {
+        transferRerun = true;
+        return transferInFlight;
+      }
+      transferInFlight = (async () => {
+        try {
+          let ran: boolean;
+          do {
+            transferRerun = false;
+            ran = (await withTransferLock(() => this.transferPendingLocked()))
+              .ran;
+          } while (ran && transferRerun);
+          return ran;
+        } finally {
+          transferInFlight = null;
+          transferRerun = false;
+        }
+      })();
+      return transferInFlight;
+    },
+
+    /** Übertragung anstoßen, nur mit gültiger Sitzung (`TransferKick`). */
+    async kickTransfer(): Promise<TransferKick> {
+      if (!(await isAuthenticated())) return "offline";
+      return (await this.transferPending()) ? "ran" : "skipped";
     },
 
     /**
@@ -423,9 +470,14 @@ export const useRecipeStore = defineStore("recipe", {
           this.saveRecipes();
         },
         appendRecipe: (recipe, options) => this.appendRecipe(recipe, options),
-        transfer: async () => {
-          if (await isAuthenticated()) await this.transferPending();
+        loadServer: async (uuid) => {
+          if (!(await isAuthenticated())) throw new OfflineError();
+          const detail = await recipeApi.get(uuid);
+          const recipe = detailToRecipe(detail);
+          void writeRecipeDetail(recipe, detail.revision);
+          return { recipe, revision: detail.revision };
         },
+        transfer: () => this.kickTransfer(),
       };
     },
 
@@ -506,7 +558,13 @@ export const useRecipeStore = defineStore("recipe", {
         void scheduleIdbCleanup({
           sub: this.userSub,
           listFromApi: sources[1] === "api",
-          recipeIds: () => this.recipes.map((r) => r.recipe_uuid),
+          // Nicht die überlagerte Liste: Sie hängt Zeilen offener Änderungen
+          // selbst an, ein auf dem Server gelöschtes Rezept gälte sonst als
+          // gelistet und würde nie `gone` (Nacharbeit 1)
+          recipeIds: () =>
+            this.recipes
+              .map((r) => r.recipe_uuid)
+              .filter((id) => !(id in this.updateStates) || apiListIds.has(id)),
         });
       }
     },
@@ -930,16 +988,16 @@ export const useRecipeStore = defineStore("recipe", {
      * Änderung vorgemerkt (12.6): Kennzeichen „geändert“ (`conflict` und
      * `gone` bleiben), keine Listen-Revision mehr (die Zeile zeigt die lokale
      * Fassung). War der Eintrag schon offen und besteht eine Sitzung, geht er
-     * gleich raus; nach einem Ausfall wartet er auf den nächsten Auslöser.
+     * gleich raus (`true`: wird jetzt übertragen; läuft schon ein Lauf, folgt
+     * ein Nachlauf); nach einem Ausfall wartet er auf den nächsten Auslöser.
      */
-    onLocalUpdate(uuid: string, update: LocalUpdate) {
+    async onLocalUpdate(uuid: string, update: LocalUpdate): Promise<boolean> {
       this.updateStates[uuid] = { state: update.state ?? "changed" };
       delete this.listRevisions[uuid];
-      if (update.queued === "edited" && !update.state) {
-        void isAuthenticated().then((valid) => {
-          if (valid) void this.transferPending();
-        });
-      }
+      if (update.queued !== "edited" || update.state) return false;
+      if (!(await isAuthenticated())) return false;
+      void this.transferPending();
+      return true;
     },
 
     /**
@@ -1059,6 +1117,7 @@ export const useRecipeStore = defineStore("recipe", {
       const fromApi = listed.map(listItemToRecipe);
       const merged = mergeFetched(seq, fromApi);
       if (!merged) return;
+      apiListIds = new Set(listed.map((item) => item.id));
       // Vorgemerkte (noch nicht übertragene) Rezepte bleiben sichtbar.
       this.recipes = withoutHeld(
         this.withUpdates(this.withPendingIds(merged, pending), updates),

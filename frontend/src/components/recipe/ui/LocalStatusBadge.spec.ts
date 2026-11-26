@@ -46,4 +46,28 @@ describe("LocalStatusBadge", () => {
       expect(render(status, { actionable: true }).element.tagName).toBe("SPAN");
     },
   );
+
+  it.each([
+    ["changed", "Geändert"],
+    ["conflict", "Konflikt"],
+    ["gone", "Gelöscht"],
+    ["updateRejected", "Abgelehnt"],
+    ["rejected", "Abgelehnt"],
+    ["pending", "Nur auf diesem Gerät"],
+  ] as const)(
+    "Kurztext an der Karte (`short`) %s: „%s“, voller Text im `title`",
+    (status, text) => {
+      const w = render(status, { short: true, reason: "Grund" });
+      expect(w.text()).toBe(text);
+      expect(w.attributes("title")).toContain(
+        status === "updateRejected" ? "Vom Server abgelehnt: Grund" : "",
+      );
+    },
+  );
+
+  it("Knopf: Text in eigenem Element (kürzbar), Pfeil daneben (nie gekürzt)", () => {
+    const w = render("gone", { actionable: true, short: true });
+    expect(w.find(".local-badge-text").text()).toBe("Gelöscht");
+    expect(w.find(".bi-chevron-right").exists()).toBe(true);
+  });
 });

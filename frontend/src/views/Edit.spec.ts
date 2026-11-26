@@ -11,6 +11,7 @@ import type { Settings } from "@/types/settings";
 import type { ToastOptions } from "@/composables/useToast";
 import type { LocalStatus } from "@/js/localStatus";
 
+const loadCalls = vi.hoisted(() => [] as unknown[]);
 const { store, toast, choose, confirm, router, current, leave } = vi.hoisted(
   () => ({
     store: {
@@ -55,7 +56,9 @@ vi.mock("@/composables/useRecipeHelper", () => ({
       own_picture_src: ref(current.picture),
       setYieldsUnit: vi.fn(),
       setYieldsValue: vi.fn(),
-      loadRecipe: vi.fn(),
+      loadRecipe: vi.fn(async (r: Recipe) => {
+        loadCalls.push(r);
+      }),
     };
   },
 }));
@@ -99,6 +102,7 @@ import {
   LOCAL_DECISION_TEXT,
   LOCAL_PENDING_TEXT,
   LOCAL_REJECTED_TEXT,
+  LOCAL_SENDING_TEXT,
 } from "@/js/appendFeedback";
 import { initRecipe } from "@/js/recipes";
 import { deepCopyJSON } from "@/js/deepCopy";
@@ -1810,5 +1814,60 @@ describe("12.6: offline speichern im Editor", () => {
     );
     expect(store.discardMine).toHaveBeenCalledWith("r1");
     expect(router.replace).toHaveBeenCalledWith("/");
+  });
+
+  it("online mit offenem Eintrag: „wird jetzt übertragen“ statt „sobald eine Verbindung besteht“", async () => {
+    store.setRecipe.mockResolvedValue({
+      status: "local",
+      update: { changeId: "c7", queued: "edited", sending: true },
+    });
+    const w = await render();
+    await editAndSave(w);
+    expect(toast).toHaveBeenCalledWith(LOCAL_SENDING_TEXT, "info");
+    expect(toast).not.toHaveBeenCalledWith(LOCAL_PENDING_TEXT, "warning");
+  });
+
+  it("Entscheidung von außen (Toast „Ansehen“): Editor ohne Änderungen lädt neu bzw. geht zur Übersicht", async () => {
+    const status = ref<LocalStatus | null>("changed");
+    store.localStatus = (id) => (id === "r1" ? status.value : null);
+    store.recipes = [structuredClone(ORIGINAL)];
+    await render();
+    expect(choose).not.toHaveBeenCalled();
+    const loadsBefore = loadCalls.length;
+
+    // Verworfen bzw. übertragen: neu laden
+    status.value = null;
+    await flushPromises();
+    expect(loadCalls.length).toBe(loadsBefore + 1);
+
+    // Konflikt aus der Übertragung: kein Sheet, nichts geladen
+    status.value = "changed";
+    await flushPromises();
+    status.value = "conflict";
+    await flushPromises();
+    expect(choose).not.toHaveBeenCalled();
+    expect(loadCalls.length).toBe(loadsBefore + 1);
+
+    // „gelöscht“ verworfen: Rezept weg → Übersicht
+    store.recipes = [];
+    status.value = null;
+    await flushPromises();
+    expect(router.replace).toHaveBeenCalledWith("/");
+  });
+
+  it("Entscheidung von außen mit ungesicherten Änderungen: Editor bleibt, nichts geladen", async () => {
+    const status = ref<LocalStatus | null>("conflict");
+    store.localStatus = (id) => (id === "r1" ? status.value : null);
+    store.updateStates = { r1: { state: "conflict" } };
+    store.recipes = [structuredClone(ORIGINAL)];
+    choose.mockResolvedValue(null);
+    const w = await render();
+    await edit(w);
+    const loadsBefore = loadCalls.length;
+    status.value = null;
+    await flushPromises();
+    expect(loadCalls.length).toBe(loadsBefore);
+    expect(vmOf(w).current_recipe.recipe_name).toBe("Birnenkuchen");
+    store.recipes = [];
   });
 });

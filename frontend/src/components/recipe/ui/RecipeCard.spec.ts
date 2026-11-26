@@ -331,12 +331,12 @@ describe("RecipeCard", () => {
 
   it.each([
     ["pending", "Nur auf diesem Gerät"],
-    ["rejected", "Vom Server abgelehnt"],
-    // Vorgemerkte Änderung (12.6, O11)
-    ["changed", "Geändert auf diesem Gerät"],
+    // Kurztexte an der Karte (12.6 Nacharbeit 1), voller Text im Kopf
+    ["rejected", "Abgelehnt"],
+    ["changed", "Geändert"],
     ["conflict", "Konflikt"],
-    ["gone", "Auf dem Server gelöscht"],
-    ["updateRejected", "Vom Server abgelehnt: keine Berechtigung"],
+    ["gone", "Gelöscht"],
+    ["updateRejected", "Abgelehnt"],
   ] as const)(
     "Kennzeichnung %s: Text an der Karte, auch kompakt",
     (local, text) => {
@@ -357,9 +357,17 @@ describe("RecipeCard", () => {
   it.each(["conflict", "gone", "updateRejected"] as const)(
     "Kennzeichen %s: für Bearbeiter ein Knopf außerhalb des Links, öffnet das Sheet (12.6)",
     async (local) => {
+      store.updateReason = () => "keine Berechtigung";
       const w = render({ role: "editor" }, { local });
       const button = w.find("button.local-badge");
       expect(button.exists()).toBe(true);
+      // Pfeil immer da; voller Text samt Grund im `title`
+      expect(button.find(".bi-chevron-right").exists()).toBe(true);
+      if (local === "updateRejected") {
+        expect(button.attributes("title")).toBe(
+          "Vom Server abgelehnt: keine Berechtigung – entscheiden",
+        );
+      }
       expect(w.find(".recipe-card-link .local-badge").exists()).toBe(false);
       await button.trigger("click");
       expect(decide).toHaveBeenCalledExactlyOnceWith("r1");

@@ -19,6 +19,19 @@ export const LOCAL_STATUS_TEXT: Record<LocalStatus, string> = {
   updateRejected: "Vom Server abgelehnt",
 };
 
+/**
+ * Kurztexte an der Karte (Nacharbeit 1, Master-Vorgabe): passen auf schmale
+ * Karten ohne Kürzen; voller Text und Grund im Rezeptkopf und im Sheet.
+ */
+export const LOCAL_STATUS_SHORT_TEXT: Record<LocalStatus, string> = {
+  pending: "Nur auf diesem Gerät",
+  rejected: "Abgelehnt",
+  changed: "Geändert",
+  conflict: "Konflikt",
+  gone: "Gelöscht",
+  updateRejected: "Abgelehnt",
+};
+
 /** Braucht eine Entscheidung im Sheet (Kennzeichen als Knopf, 12.6). */
 export function needsDecision(status: LocalStatus | null | undefined): boolean {
   return (

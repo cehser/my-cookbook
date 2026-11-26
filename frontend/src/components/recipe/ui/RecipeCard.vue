@@ -197,6 +197,7 @@ const menu = ref<InstanceType<typeof AppMenu> | null>(null);
           class="card-local-badge"
           :status="localStatus"
           :reason="localReason"
+          short
         />
         <!-- Nur Anzeige; geändert wird über das Menü -->
         <div v-if="!compact && tags.length" class="recipe-tags-floating">
@@ -245,6 +246,7 @@ const menu = ref<InstanceType<typeof AppMenu> | null>(null);
         class="card-local-badge"
         :status="localStatus"
         :reason="localReason"
+        short
         actionable
         @decide="void decide(recipe.recipe_uuid)"
       />

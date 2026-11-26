@@ -11,6 +11,7 @@
  * (`store/localUpdates.ts`), hier nur Rückfrage und Meldung.
  */
 
+import { ApiTimeoutError, OfflineError } from "@/api/client";
 import { useConfirm } from "@/composables/useConfirm";
 import { useToast } from "@/composables/useToast";
 import { appendFailedMessage, appendToast } from "@/js/appendFeedback";
@@ -28,6 +29,12 @@ export type LocalChangeOutcome = {
   choice: LocalChangeChoice;
   copy?: Recipe;
 } | null;
+
+/** „Meine übernehmen“: Ein anderer Tab überträgt gerade (Lock belegt). */
+export const MINE_DEFERRED_TEXT = "Deine Fassung wird gleich übertragen.";
+/** „Meine übernehmen“ ohne Sitzung bzw. bei Ausfall des Servers. */
+export const MINE_QUEUED_TEXT =
+  "Deine Fassung wird übertragen, sobald eine Verbindung besteht.";
 
 const quoted = (name: string) => (name.trim() ? `„${name.trim()}“` : "Rezept");
 
@@ -51,7 +58,8 @@ export function useLocalChange() {
             "inzwischen wurde es anderswo gespeichert (anderes Gerät, Tab oder " +
             "Person). „Meine übernehmen“ überschreibt den neueren Stand mit " +
             "deiner Fassung. „Meine als Kopie behalten“ lässt den neueren Stand " +
-            "und legt deine Fassung als neues Rezept an. „Meine verwerfen“ lädt " +
+            "und legt deine Fassung als neues Rezept an (ohne das Foto vom Server; " +
+            "deine vorgemerkten Fotos gehen mit). „Meine verwerfen“ lädt " +
             "den neueren Stand; deine Änderungen und vorgemerkten Fotos gehen " +
             "verloren.",
           actions: [
@@ -96,8 +104,13 @@ export function useLocalChange() {
   function failed(result: DecisionResult): boolean {
     if (result.status === "failed") {
       toast(
-        "Entscheidung nicht ausgeführt: auf diesem Gerät nicht lesbar oder " +
-          "nicht speicherbar.",
+        result.error instanceof OfflineError ||
+          result.error instanceof ApiTimeoutError ||
+          result.error instanceof TypeError
+          ? "Nicht verworfen: Der Stand auf dem Server ist auf diesem Gerät " +
+              "nicht gespeichert. Verwerfen geht erst mit Verbindung."
+          : "Entscheidung nicht ausgeführt: auf diesem Gerät nicht lesbar " +
+              "oder nicht speicherbar.",
         "danger",
       );
       return true;
@@ -120,12 +133,11 @@ export function useLocalChange() {
       case "mine": {
         const result = await store.keepMine(uuid);
         if (failed(result)) return null;
-        // Übertragen meldet der Toast der Übertragung
-        if (result.status === "queued") {
-          toast(
-            "Deine Fassung wird übertragen, sobald eine Verbindung besteht.",
-            "info",
-          );
+        // Übertragen bzw. erneuter Konflikt: meldet der Toast der Übertragung
+        if (result.status === "deferred") {
+          toast(MINE_DEFERRED_TEXT, "info");
+        } else if (result.status === "queued") {
+          toast(MINE_QUEUED_TEXT, "info");
         }
         return { choice };
       }
@@ -148,6 +160,15 @@ export function useLocalChange() {
           return null;
         }
         if (failed(result) || result.status !== "copied") return null;
+        if (result.incomplete) {
+          toast(
+            `Rezept „${result.recipe.recipe_name}“ angelegt, aber die Fotos ` +
+              "konnten auf diesem Gerät nicht umgeschlüsselt werden. Der " +
+              "Konflikt bleibt offen.",
+            "warning",
+          );
+          return null;
+        }
         const { message, variant } = appendToast(
           result.result,
           `Deine Fassung ist jetzt das Rezept „${result.recipe.recipe_name}“.`,

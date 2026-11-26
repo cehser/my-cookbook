@@ -6,13 +6,15 @@
  * diesem Gerät“, „Konflikt“, „Auf dem Server gelöscht“, „Vom Server
  * abgelehnt“ mit Grund). Karte und Rezeptansicht.
  *
- * Braucht der Stand eine Entscheidung (`needsDecision`) und ist `actionable`
- * gesetzt, ist das Kennzeichen ein Knopf (`decide`), der das Minimal-Sheet
- * öffnet; sonst nur Text.
+ * `short` (Karte, Nacharbeit 1): Kurztexte ohne Grund; voller Text im
+ * `title`. Braucht der Stand eine Entscheidung (`needsDecision`) und ist
+ * `actionable` gesetzt, ist das Kennzeichen ein Knopf (`decide`) mit Pfeil,
+ * der nie gekürzt wird; er öffnet das Minimal-Sheet.
  */
 import { computed } from "vue";
 import {
   isAlertStatus,
+  LOCAL_STATUS_SHORT_TEXT,
   LOCAL_STATUS_TEXT,
   needsDecision,
   type LocalStatus,
@@ -24,16 +26,21 @@ const props = defineProps<{
   reason?: string;
   /** Als Knopf zeigen, wenn eine Entscheidung nötig ist */
   actionable?: boolean;
+  /** Kurztext (Karte) */
+  short?: boolean;
 }>();
 
 const emit = defineEmits<{ decide: [] }>();
 
-const text = computed(() => {
+const fullText = computed(() => {
   const base = LOCAL_STATUS_TEXT[props.status];
   return props.status === "updateRejected" && props.reason
     ? `${base}: ${props.reason}`
     : base;
 });
+const text = computed(() =>
+  props.short ? LOCAL_STATUS_SHORT_TEXT[props.status] : fullText.value,
+);
 const asButton = computed(
   () => props.actionable === true && needsDecision(props.status),
 );
@@ -47,17 +54,17 @@ const alert = computed(() => isAlertStatus(props.status));
     class="local-badge local-badge-action"
     :class="{ 'local-badge-rejected': alert }"
     aria-haspopup="dialog"
-    :title="`${text} – entscheiden`"
+    :title="`${fullText} – entscheiden`"
     @click.stop.prevent="emit('decide')"
   >
-    {{ text }}
+    <span class="local-badge-text">{{ text }}</span>
     <i class="bi bi-chevron-right" aria-hidden="true"></i>
   </button>
   <span
     v-else
     class="local-badge"
     :class="{ 'local-badge-rejected': alert }"
-    :title="text"
+    :title="fullText"
     >{{ text }}</span
   >
 </template>
@@ -85,11 +92,25 @@ const alert = computed(() => isAlertStatus(props.status));
   color: var(--color-text-on-primary);
 }
 
-/* Knopf: gleiche Fläche wie das Kennzeichen, etwas höher zum Antippen */
+/* Knopf: gleiche Fläche wie das Kennzeichen, etwas höher zum Antippen;
+   gekürzt wird nur der Text, nie der Pfeil */
 .local-badge-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
   border: none;
   min-height: 2rem;
   cursor: pointer;
+}
+
+.local-badge-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.local-badge-action .bi {
+  flex-shrink: 0;
 }
 
 .local-badge-action:focus-visible {

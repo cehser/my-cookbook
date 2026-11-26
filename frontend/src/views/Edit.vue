@@ -367,7 +367,10 @@ const opensDecision = () =>
  */
 async function decideOnOpen() {
   const uuid = props.id;
-  const outcome = await decide(uuid);
+  deciding = true;
+  const outcome = await decide(uuid).finally(() => {
+    deciding = false;
+  });
   if (!outcome || current_recipe.value?.recipe_uuid !== uuid) return;
   const row = store.recipes.find((r) => r.recipe_uuid === uuid);
   const leave = outcome.choice === "theirs" || outcome.choice === "copy";
@@ -384,6 +387,28 @@ async function decideOnOpen() {
   } else if (!row) await router.replace("/");
   else await loadRecipe(row);
 }
+
+/** Sheet aus dem Editor offen: dessen Folge regelt `decideOnOpen` */
+let deciding = false;
+
+/**
+ * Stand der vorgemerkten Änderung hat sich von außen geändert (Nacharbeit
+ * 1): übertragen, oder über „Ansehen“ im Toast bzw. in einem anderen Weg
+ * entschieden. Ohne ungesicherte Änderungen lädt der Editor den nun gültigen
+ * Stand (sonst bliebe seine Basis die alte `changeId`, das nächste Speichern
+ * wäre ein 409); ist das Rezept weg, geht es zur Übersicht. Mit
+ * ungesicherten Änderungen bleibt alles: Das Speichern trifft dann auf den
+ * neuen Stand und fragt über das Konflikt-Sheet aus 12.4, nichts wird still
+ * überschrieben. Ein neuer Konflikt aus der Übertragung öffnet hier kein
+ * Sheet (die Übertragung öffnet nie eins); der Toast bietet „Ansehen“.
+ */
+watch(localStatus, (now, before) => {
+  if (deciding || isNew.value || !isChangeStatus(before)) return;
+  if (now === "conflict" || now === "gone" || hasChanges.value) return;
+  const row = store.recipes.find((r) => r.recipe_uuid === props.id);
+  if (!row) void router.replace("/");
+  else void loadRecipe(row);
+});
 
 // Schließen: zurück bzw. Home; die Rückfrage kommt aus dem Route-Guard
 function close() {
