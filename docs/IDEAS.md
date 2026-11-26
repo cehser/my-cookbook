@@ -82,3 +82,22 @@
 - Ergebnis speichern (mit Revision, Neuberechnung bei Zutatenänderung) oder bei jedem Öffnen berechnen; Kennzeichnung als Schätzung.
 
 **Offene Fragen:** Lizenz und Bezug der Datenbank; Umgang mit Zutaten ohne Menge („Salz“, „Öl zum Braten“); Rohgewicht vs. Garverlust; Kosten je Berechnung; Anzeige nur auf Wunsch?
+
+---
+
+## 7. Push-Mitteilungen
+
+> Quelle: PO 2026-11-26. Nicht geschnitten; erst festlegen, welche Ereignisse eine Mitteilung auslösen.
+
+**Idee:** Die installierte PWA bekommt Mitteilungen auch bei geschlossener App (Web Push, iOS ab 16.4 nur als Home-Bildschirm-App; seit iOS 18.4 auch „Declarative Web Push“ ohne Service-Worker-Code, Quellen: WebKit-Blog „Web Push for Web Apps on iOS and iPadOS“ und „Meet Declarative Web Push“, WWDC25 Session 235).
+
+**Bausteine:**
+- Frontend: Schalter „Mitteilungen“ in den Einstellungen (Erlaubnis nur nach Tipp), `pushManager.subscribe()` mit öffentlichem VAPID-Schlüssel, Abo ans Backend; `push`-Handler im Service Worker (oder deklarativ).
+- Backend: Tabelle der Abos je Nutzer und Gerät (Migration), VAPID-Schlüsselpaar in `.env`, Versand per Web-Push-Protokoll (z. B. `pywebpush`, neue Abhängigkeit), abgelaufene Abos (410) löschen.
+- Kein Apple-Entwicklerkonto nötig; Server braucht ausgehend Zugriff auf die Push-Dienste.
+
+**Kandidaten für Ereignisse:** neues Rezept von jemand anderem; Rezept geändert, das ich favorisiert habe; neuer Nutzer wartet auf Freigabe (Admins); Erinnerungen mit Zeitplan (z. B. „Teig ansetzen“, braucht Scheduler).
+
+**Aufwand:** Grundgerüst mit einem Ereignis etwa M; jedes weitere Ereignis klein.
+
+**Offene Fragen:** welche Ereignisse; Bündelung bzw. Ruhezeiten; je Nutzer abschaltbar je Ereignisart?
