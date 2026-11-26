@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DOMWrapper, flushPromises, mount } from "@vue/test-utils";
-import { defineComponent, h, nextTick, ref } from "vue";
+import { KeepAlive, defineComponent, h, nextTick, ref } from "vue";
 import { canEdit } from "@/auth/role";
 import type { Recipe } from "@/types/recipe";
 import type { Settings } from "@/types/settings";
@@ -21,15 +21,16 @@ vi.mock("@/store/recipeStore", async () => {
   const live = reactive(store);
   return { useRecipeStore: () => live };
 });
-vi.mock("@/store/uiStore", () => ({
-  useUIStore: () => ({
-    restoreUIState: vi.fn(),
-    gallerySortBy: "name-asc",
-    galleryScrollPosition: 0,
-    setGalleryScrollPosition: vi.fn(),
-    setGallerySortBy: vi.fn(),
-  }),
+const ui = vi.hoisted(() => ({
+  restoreUIState: () => {},
+  gallerySortBy: "name-asc",
+  galleryScrollPosition: 0,
+  setGalleryScrollPosition(pos: number) {
+    ui.galleryScrollPosition = pos;
+  },
+  setGallerySortBy: () => {},
 }));
+vi.mock("@/store/uiStore", () => ({ useUIStore: () => ui }));
 vi.mock("vue-router", () => ({ useRouter: () => ({ push }) }));
 vi.mock("@/composables/useToast", () => ({
   useToast: () => ({ toast: vi.fn() }),
@@ -46,6 +47,7 @@ vi.mock("@/composables/useRecipeDelete", () => ({
 
 import { useImportPages } from "@/composables/useImportPages";
 import { writeNewRecipeDraft } from "@/composables/useNewRecipe";
+import { trackToast } from "@/composables/toastStack";
 import HomeView from "./HomeView.vue";
 
 function render(role: string) {
@@ -108,16 +110,122 @@ describe("HomeView: FAB nach Rolle", () => {
     w.unmount();
   });
 
-  it.each([
-    ["editor", true],
-    ["readonly", false],
-  ])("%s → Toasts über dem FAB: %s (W.68)", (role, lifted) => {
-    const has = () => document.body.classList.contains("toasts-clear-fab");
-    const w = render(role);
-    expect(has()).toBe(lifted);
+  // Ersetzt „Toasts über dem FAB“ (W.68): Der Toast liegt direkt über der
+  // Bottom Nav, das FAB weicht aus (W.80); `toasts-clear-fab` gibt es nicht mehr
+  it("FAB weicht aus, solange ein Toast sichtbar ist (W.80)", async () => {
+    const w = render("editor");
+    const fab = () => w.find(".fab-container");
+    expect(fab().classes()).not.toContain("fab-evade");
+    expect(document.body.classList.contains("toasts-clear-fab")).toBe(false);
+
+    let close!: () => void;
+    trackToast(new Promise<void>((resolve) => (close = resolve)));
+    await nextTick();
+    expect(fab().classes()).toContain("fab-evade");
+
+    close();
+    await flushPromises();
+    expect(fab().classes()).not.toContain("fab-evade");
     w.unmount();
-    // Startseite verlassen: wieder ohne FAB-Abstand
-    expect(has()).toBe(false);
+  });
+});
+
+describe("HomeView: bleibt beim Wechsel erhalten (KeepAlive, W.79)", () => {
+  const Other = defineComponent({ render: () => h("p", "Rezept") });
+  const show = ref(true);
+  const Host = defineComponent({
+    setup: () => () =>
+      h(KeepAlive, null, [show.value ? h(HomeView) : h(Other)]),
+  });
+
+  function mountHost() {
+    store.settings = { role: "editor" };
+    store.canEdit = true;
+    show.value = true;
+    return mount(Host, {
+      global: {
+        stubs: {
+          RecipeGrid: true,
+          RecipeCard: true,
+          AIRecipeImport: true,
+          AppSheet: true,
+          RouterLink: {
+            props: ["to"],
+            template: '<a class="draft-chip" :href="to"><slot /></a>',
+          },
+        },
+      },
+    });
+  }
+
+  async function away() {
+    show.value = false;
+    await flushPromises();
+  }
+  async function back() {
+    show.value = true;
+    await flushPromises();
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+    store.recipes = [];
+    store.userSub = "user-a";
+    ui.galleryScrollPosition = 0;
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    useImportPages().resetImport();
+  });
+
+  it("zurück auf die Startseite: Entwürfe neu gelesen (Editor meldet sie nicht)", async () => {
+    const w = mountHost();
+    await flushPromises();
+    expect(w.findAll("a.draft-chip")).toHaveLength(0);
+
+    await away();
+    // Entwurf aus dem Editor: ohne notifyDraftsChanged
+    localStorage.setItem(
+      "draft:user-a:n1",
+      JSON.stringify({
+        savedAt: null,
+        sub: "user-a",
+        isNew: true,
+        recipe: { recipe_uuid: "n1", recipe_name: "Zwetschgenkuchen" },
+      }),
+    );
+    await back();
+    expect(w.findAll("a.draft-chip").map((a) => a.text())).toEqual([
+      "Zwetschgenkuchen",
+    ]);
+    w.unmount();
+  });
+
+  it("verlassen bei offenem KI-Import: gilt als geschlossen (W.66)", async () => {
+    const w = mountHost();
+    await flushPromises();
+    useImportPages().dialogOpen.value = true;
+    await away();
+    expect(useImportPages().dialogOpen.value).toBe(false);
+    w.unmount();
+  });
+
+  it("Scrollposition: beim Verlassen gemerkt, beim Zurück sofort ohne Animation (W.81)", async () => {
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    const w = mountHost();
+    await flushPromises();
+    Object.defineProperty(window, "scrollY", {
+      configurable: true,
+      value: 640,
+    });
+    await away();
+    expect(ui.galleryScrollPosition).toBe(640);
+
+    scrollTo.mockClear();
+    await back();
+    expect(scrollTo).toHaveBeenCalledWith({ top: 640, behavior: "instant" });
+    Object.defineProperty(window, "scrollY", { configurable: true, value: 0 });
+    w.unmount();
   });
 });
 

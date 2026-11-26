@@ -70,7 +70,7 @@ const activeTab = computed(() => {
   display: flex;
   justify-content: space-around;
   align-items: center;
-  height: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0));
+  height: var(--bottom-nav-total);
   padding-bottom: env(safe-area-inset-bottom, 0);
   background: var(--color-chrome);
   border-top: 1px solid var(--color-chrome-border);

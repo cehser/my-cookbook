@@ -14,6 +14,15 @@
    hier je Theme als Zahl und müssen zu den Tokens in App.vue passen.
    ============================================ */
 
+/* Kein animiertes Scrollen (W.81): Bootstrap setzt `:root { scroll-behavior:
+   smooth }` (Reboot, bei `prefers-reduced-motion: no-preference`). Damit lief
+   jedes `scrollTo` animiert, sichtbar beim Zurück auf die Startseite. Die App
+   nutzt keine Sprunganker, die davon profitieren; wer animieren will, gibt
+   `behavior: "smooth"` beim Aufruf mit (MobileIngredientsBar, RecipeDisplay). */
+:root {
+  scroll-behavior: auto;
+}
+
 /* Beide Themes: Variablen, die direkt auf ein Token zeigen. Die Tokens
    wechseln selbst mit dem Theme (App.vue). */
 :root,

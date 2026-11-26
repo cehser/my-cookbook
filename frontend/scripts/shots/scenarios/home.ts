@@ -118,6 +118,29 @@ export const scenarios: Scenario[] = [
     clicks: [".fab-button"],
   },
   {
+    name: "home-fab-nav",
+    description:
+      "Home (W.71): FAB über der Bottom Nav (Safe-Area am Gerät, im Harness 0)",
+    route: "/",
+    seed: { user, serverRecipes: recipes },
+    devices: ["iphone", "iphone-se", "desktop"],
+    waitForText: "Hefezopf",
+  },
+  {
+    name: "home-toast",
+    description:
+      "Home (W.80): Toast „gelöscht“ direkt über der Bottom Nav (unter 768 px mittig), FAB weicht nach oben aus",
+    route: "/",
+    seed: { user: { ...user, role: "admin" }, serverRecipes: recipes },
+    devices: ["iphone", "iphone-se", "desktop"],
+    waitForText: "Hefezopf",
+    clicks: [
+      "button[aria-label='Aktionen für Bohneneintopf']",
+      "[role=menu] [role=menuitem]:has-text('Löschen')",
+      { scrollTo: ".toast" },
+    ],
+  },
+  {
     name: "home-kartenmenue",
     description:
       "Home (U.14, H-05): Kartenmenü der zweiten Reihe liegt über der Karte darunter",

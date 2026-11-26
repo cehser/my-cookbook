@@ -136,6 +136,15 @@ describe("RecipeCard", () => {
     expect(w.classes()).toContain("no-image");
   });
 
+  it("Bild erst nach dem Laden sichtbar, neues Bild beginnt wieder verborgen (W.79)", async () => {
+    const w = render({ role: "readonly" });
+    expect(w.find("img").classes()).not.toContain("loaded");
+    await w.find("img").trigger("load");
+    expect(w.find("img").classes()).toContain("loaded");
+    await w.setProps({ picture_src: "/anderes.jpg" });
+    expect(w.find("img").classes()).not.toContain("loaded");
+  });
+
   it("gefüllter Stern: Bernstein ohne Bild, helles Gelb auf dem Bild", async () => {
     const w = render({ role: "readonly" }, { favorites: ["r1"] });
     const icon = () => star(w).find("i");

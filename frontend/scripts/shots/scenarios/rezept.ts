@@ -329,6 +329,24 @@ export const scenarios: Scenario[] = [
       "[role=dialog] button:has-text('Erstellen')",
     ],
   },
+  // W.80: Toast über der Zutatenleiste (unter 768 px), sonst unten rechts
+  {
+    name: "rezept-toast",
+    description:
+      "Rezeptansicht (W.80): Toast über der festen Zutatenleiste, unter 768 px mittig; Desktop unten rechts",
+    route: `/recipe/${SERVER_ID}`,
+    seed: { user, serverRecipes: [apfelkuchen] },
+    responses: {
+      "POST /ai/recipes/:id/nutrition": { status: 503, delayMs: 120000 },
+    },
+    devices: ["iphone", "iphone-se", "desktop"],
+    waitForText: "Äpfel schälen.",
+    clicks: [
+      "button[title='Menü']",
+      "[role=menu] [role=menuitem]:has-text('Nährwerte schätzen')",
+      { scrollTo: ".toast" },
+    ],
+  },
   // U.15: ⋮-Menü
   {
     name: "rezept-menue-readonly",

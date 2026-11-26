@@ -3,6 +3,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { defineComponent, h } from "vue";
 import { BApp } from "bootstrap-vue-next";
 import { useToast } from "@/composables/useToast";
+import { resetToastStack, toastsVisible } from "@/composables/toastStack";
 
 // Sicherheitsnetz für den Wrapper: bootstrap-vue-next 1.x zeigt einen per
 // create() angelegten Toast ohne modelValue gar nicht an, ohne Fehlermeldung.
@@ -33,6 +34,7 @@ function mountApp() {
 
 afterEach(() => {
   wrappers.splice(0).forEach((w) => w.unmount());
+  resetToastStack();
   vi.useRealTimers();
 });
 
@@ -70,6 +72,46 @@ describe("useToast", () => {
     expect(texts.join()).toContain("Normal");
     expect(texts.join()).not.toContain("Rezept gelöscht.");
   });
+  it.each([
+    [true, "start-50", "mittig unter 768 px"],
+    [false, "end-0", "unten rechts ab 768 px"],
+  ])("Lage (W.80): schmal %s → %s (%s)", async (narrow, cls) => {
+    vi.useFakeTimers();
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query) =>
+        ({
+          matches: query === "(max-width: 767.98px)" && narrow,
+        }) as MediaQueryList,
+    );
+    mountApp();
+    toast("Gespeichert", "success");
+    await flushPromises();
+    const container = document.querySelector(".toast-container");
+    expect(container?.classList.contains("bottom-0")).toBe(true);
+    expect(container?.classList.contains(cls)).toBe(true);
+    vi.restoreAllMocks();
+  });
+
+  it("Stapel (W.80): sichtbar mit Höhe an body, danach entfernt", async () => {
+    vi.useFakeTimers();
+    mountApp();
+    const height = () =>
+      document.body.style.getPropertyValue("--toast-stack-height");
+    expect(toastsVisible.value).toBe(false);
+    expect(height()).toBe("");
+
+    toast("Gespeichert", "success");
+    await flushPromises();
+    expect(toastsVisible.value).toBe(true);
+    // happy-dom ohne Layout: Höhe 0, aber gesetzt
+    expect(height()).toBe("0px");
+
+    await vi.advanceTimersByTimeAsync(6000);
+    await flushPromises();
+    expect(toastsVisible.value).toBe(false);
+    expect(height()).toBe("");
+  });
+
   it("Aktion: Knopf ruft den Handler einmal auf und schließt den Toast", async () => {
     vi.useFakeTimers();
     mountApp();

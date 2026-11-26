@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
-import { ref } from "vue";
+import {
+  defineComponent,
+  h,
+  onActivated,
+  onMounted,
+  ref,
+  shallowRef,
+  type Component,
+} from "vue";
 
 const replace = vi.fn();
 const store = {
@@ -37,7 +45,7 @@ import App from "@/App.vue";
 
 const mounted: ReturnType<typeof mount>[] = [];
 
-function mountApp() {
+function mountApp(routerView: unknown = true) {
   const w = mount(App, {
     global: {
       stubs: {
@@ -46,7 +54,7 @@ function mountApp() {
         TransferNotice: true,
         ImportNotice: true,
         AppConfirmHost: true,
-        RouterView: true,
+        RouterView: routerView as true,
       },
     },
   });
@@ -184,6 +192,42 @@ describe("App.vue", () => {
     w.unmount();
     mounted.splice(mounted.indexOf(w), 1);
     expect(lifted()).toBe(false);
+  });
+
+  it("hält nur die Startseite vor: Home → Rezept → Home ohne neuen Mount (W.79)", async () => {
+    const counts = { home: 0, homeActivated: 0, recipe: 0 };
+    const Home = defineComponent({
+      name: "HomeView",
+      setup() {
+        onMounted(() => counts.home++);
+        onActivated(() => counts.homeActivated++);
+        return () => h("p", "Home");
+      },
+    });
+    const Recipe = defineComponent({
+      name: "RecipeView",
+      setup() {
+        onMounted(() => counts.recipe++);
+        return () => h("p", "Rezept");
+      },
+    });
+    // Router-Ansicht als Stub: reicht die aktuelle Komponente an den Slot
+    const current = shallowRef<Component>(Home);
+    const RouterViewStub = defineComponent({
+      setup:
+        (_, { slots }) =>
+        () =>
+          slots.default?.({ Component: h(current.value) }),
+    });
+
+    const w = mountApp(RouterViewStub);
+    await flushPromises();
+    for (const next of [Recipe, Home, Recipe, Home]) {
+      current.value = next;
+      await flushPromises();
+    }
+    expect(w.text()).toContain("Home");
+    expect(counts).toEqual({ home: 1, homeActivated: 3, recipe: 2 });
   });
 
   it("zeigt den Hinweis der Sitzung im Banner", async () => {

@@ -6,6 +6,7 @@ import IngredientFilterToggle from "./IngredientFilterToggle.vue";
 import AppSheet from "@/components/common/AppSheet.vue";
 import type { Ingredient, Section } from "@/types/recipe";
 import { effectiveSections } from "@/js/recipeSections";
+import { useToastClearance } from "@/composables/useToastClearance";
 
 const props = defineProps<{
   isExpanded: boolean;
@@ -24,6 +25,9 @@ defineEmits<{
   "update:portions": [value: number];
   "update:onlyCurrent": [value: boolean];
 }>();
+
+// Toasts liegen über der Leiste, solange sie da ist (W.80)
+useToastClearance("bar", true);
 
 // Abschnitte, die Zutaten haben: Filter und Chips nur, wenn es mehrere gibt
 const ingredientSections = computed(() =>
@@ -147,7 +151,8 @@ watch(
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  min-height: 56px;
+  /* Toast-Abstand nutzt dieselbe Höhe (App.vue, `toasts-clear-bar`) */
+  min-height: var(--mobile-bar-height);
   padding: var(--space-3) var(--space-5);
   cursor: pointer;
   font-weight: var(--font-weight-semibold);
