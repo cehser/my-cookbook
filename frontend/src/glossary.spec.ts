@@ -17,6 +17,15 @@ const FORBIDDEN: { pattern: RegExp; use: string }[] = [
   { pattern: /\bKohlehydrate/, use: "Kohlenhydrate" },
   // Speichern und Konflikt (12.4, O11)
   { pattern: /[Ss]ynchronisier/, use: "übertragen bzw. auf diesem Gerät" },
+  // Offline-Bearbeitung (12.6, O11): „auf diesem Gerät“, „übertragen“
+  {
+    pattern: /[Ll]okal gespeichert|[Oo]ffline gespeichert/,
+    use: "auf diesem Gerät gespeichert",
+  },
+  {
+    pattern: /Online-Start/,
+    use: "übertragen, sobald eine Verbindung besteht",
+  },
 ];
 
 const sources = import.meta.glob<string>(

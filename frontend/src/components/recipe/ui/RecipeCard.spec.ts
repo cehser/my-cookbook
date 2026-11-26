@@ -7,6 +7,7 @@ import type { RecipeDetail } from "@/api/recipes";
 import { canEdit } from "@/auth/role";
 import type { Settings } from "@/types/settings";
 import type { Recipe } from "@/types/recipe";
+import type { LocalStatus } from "@/js/localStatus";
 
 const store = vi.hoisted(() => ({
   settings: {} as Settings,
@@ -14,7 +15,8 @@ const store = vi.hoisted(() => ({
   recipes: [] as Recipe[],
   canEdit: false,
   canDelete: (() => false) as (r: Recipe) => boolean,
-  localStatus: (() => null) as (uuid: string) => "pending" | "rejected" | null,
+  localStatus: (() => null) as (uuid: string) => LocalStatus | null,
+  updateReason: (() => "") as (uuid: string) => string,
   addFavorite: vi.fn(),
   removeFavorite: vi.fn(),
   setRecipeTags: vi.fn(),
@@ -25,6 +27,10 @@ const push = vi.hoisted(() => vi.fn());
 vi.mock("vue-router", () => ({ useRouter: () => ({ push }) }));
 const toast = vi.hoisted(() => vi.fn());
 vi.mock("@/composables/useToast", () => ({ useToast: () => ({ toast }) }));
+const decide = vi.hoisted(() => vi.fn(async () => null));
+vi.mock("@/composables/useLocalChange", () => ({
+  useLocalChange: () => ({ decide }),
+}));
 vi.mock("@/composables/useDraftIndex", () => ({
   useDraftIndex: () => ({ hasDraft: () => false }),
 }));
@@ -51,7 +57,7 @@ function render(
   settings: Settings,
   {
     canDelete = false,
-    local = null as "pending" | "rejected" | null,
+    local = null as LocalStatus | null,
     compact = false,
     favorites = [] as string[],
   } = {},
@@ -326,12 +332,18 @@ describe("RecipeCard", () => {
   it.each([
     ["pending", "Nur auf diesem Gerät"],
     ["rejected", "Vom Server abgelehnt"],
+    // Vorgemerkte Änderung (12.6, O11)
+    ["changed", "Geändert auf diesem Gerät"],
+    ["conflict", "Konflikt"],
+    ["gone", "Auf dem Server gelöscht"],
+    ["updateRejected", "Vom Server abgelehnt: keine Berechtigung"],
   ] as const)(
     "Kennzeichnung %s: Text an der Karte, auch kompakt",
     (local, text) => {
       const settings: Settings = {
         role: "editor",
       };
+      store.updateReason = () => "keine Berechtigung";
       const full = render(settings, { local });
       expect(full.find(".local-badge").text()).toBe(text);
       full.unmount();
@@ -341,6 +353,32 @@ describe("RecipeCard", () => {
       expect(render(settings).find(".local-badge").exists()).toBe(false);
     },
   );
+
+  it.each(["conflict", "gone", "updateRejected"] as const)(
+    "Kennzeichen %s: für Bearbeiter ein Knopf außerhalb des Links, öffnet das Sheet (12.6)",
+    async (local) => {
+      const w = render({ role: "editor" }, { local });
+      const button = w.find("button.local-badge");
+      expect(button.exists()).toBe(true);
+      expect(w.find(".recipe-card-link .local-badge").exists()).toBe(false);
+      await button.trigger("click");
+      expect(decide).toHaveBeenCalledExactlyOnceWith("r1");
+      expect(push).not.toHaveBeenCalled();
+      decide.mockClear();
+    },
+  );
+
+  it("Kennzeichen ohne Entscheidung bzw. für Leser: nur Text im Link", () => {
+    const changed = render({ role: "editor" }, { local: "changed" });
+    expect(changed.find("button.local-badge").exists()).toBe(false);
+    expect(changed.find(".recipe-card-link .local-badge").exists()).toBe(true);
+    changed.unmount();
+    const reader = render({ role: "readonly" }, { local: "conflict" });
+    expect(reader.find("button.local-badge").exists()).toBe(false);
+    expect(reader.find(".recipe-card-link .local-badge").text()).toBe(
+      "Konflikt",
+    );
+  });
 });
 
 function deferredResult() {

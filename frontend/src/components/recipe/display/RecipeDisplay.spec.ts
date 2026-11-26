@@ -330,6 +330,50 @@ describe("RecipeDisplay: Kennzeichnung im Kopf", () => {
     const w = await render(lasagne());
     expect(w.find(".local-badge").exists()).toBe(false);
   });
+
+  it.each([
+    [1024, "changed", "Geändert auf diesem Gerät", false],
+    [375, "conflict", "Konflikt", true],
+    [375, "gone", "Auf dem Server gelöscht", true],
+    [1024, "updateRejected", "Vom Server abgelehnt: keine Berechtigung", true],
+  ] as const)(
+    "vorgemerkte Änderung (12.6), Breite %i, %s: „%s“",
+    async (width, status, text, alert) => {
+      setWidth(width);
+      wrapper = mount(RecipeDisplay, {
+        props: {
+          recipe: lasagne(),
+          imageSrc: "",
+          localStatus: status,
+          localReason: "keine Berechtigung",
+        },
+        attachTo: document.body,
+      });
+      await flushPromises();
+      const badge = wrapper.find("#recipe_title .local-badge");
+      expect(badge.text()).toBe(text);
+      expect(badge.classes("local-badge-rejected")).toBe(alert);
+      // Ohne `localActionable` nur Text
+      expect(badge.element.tagName).toBe("SPAN");
+    },
+  );
+
+  it("Konflikt mit `localActionable`: Knopf, meldet `decide-local` (12.6)", async () => {
+    wrapper = mount(RecipeDisplay, {
+      props: {
+        recipe: lasagne(),
+        imageSrc: "",
+        localStatus: "conflict",
+        localActionable: true,
+      },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    const badge = wrapper.find("#recipe_title button.local-badge");
+    expect(badge.text()).toBe("Konflikt");
+    await badge.trigger("click");
+    expect(wrapper.emitted("decide-local")).toHaveLength(1);
+  });
 });
 
 describe("RecipeDisplay: Rezeptinhalt (U.4)", () => {

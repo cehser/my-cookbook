@@ -9,6 +9,7 @@ import { ref } from "vue";
 import type { Recipe } from "@/types/recipe";
 import type { Settings } from "@/types/settings";
 import type { ToastOptions } from "@/composables/useToast";
+import type { LocalStatus } from "@/js/localStatus";
 
 const { store, toast, choose, confirm, router, current, leave } = vi.hoisted(
   () => ({
@@ -17,7 +18,10 @@ const { store, toast, choose, confirm, router, current, leave } = vi.hoisted(
       recipes: [] as Recipe[],
       listRevisions: {} as Record<string, string>,
       setRecipe: vi.fn(),
-      localStatus: (() => null) as (id: string) => "pending" | null,
+      localStatus: (() => null) as (id: string) => LocalStatus | null,
+      updateStates: {} as Record<string, { state: string }>,
+      discardMine: vi.fn(),
+      keepMine: vi.fn(),
     },
     toast: vi.fn(),
     choose: vi.fn(),
@@ -91,7 +95,11 @@ import {
   OfflineError,
 } from "@/api/client";
 import type { RecipeDetail } from "@/api/recipes";
-import { LOCAL_PENDING_TEXT, LOCAL_REJECTED_TEXT } from "@/js/appendFeedback";
+import {
+  LOCAL_DECISION_TEXT,
+  LOCAL_PENDING_TEXT,
+  LOCAL_REJECTED_TEXT,
+} from "@/js/appendFeedback";
 import { initRecipe } from "@/js/recipes";
 import { deepCopyJSON } from "@/js/deepCopy";
 import EditView from "./Edit.vue";
@@ -179,6 +187,7 @@ beforeEach(() => {
   localStorage.clear();
   leave.guard = null;
   store.localStatus = () => null;
+  store.updateStates = {};
 });
 afterEach(() => {
   wrappers.splice(0).forEach((w) => w.unmount());
@@ -1691,5 +1700,115 @@ describe("12.4: Basis im Editor und Konflikt", () => {
     await editAndSave(w);
     expect(condition(0).baseRevision).toBe("rev-bild");
     delete (store as { canEdit?: boolean }).canEdit;
+  });
+});
+
+describe("12.6: offline speichern im Editor", () => {
+  type Condition = {
+    baseRevision: string | null;
+    revision: string;
+    sent?: string[];
+    baseRecipe?: Recipe | null;
+  };
+  const condition = (call: number) =>
+    store.setRecipe.mock.calls[call]![1] as Condition;
+  /** Wie der Store bei Ausfall: vorgemerkt mit der gesendeten Revision */
+  const queuedWithSent = () =>
+    store.setRecipe.mockImplementation(async (_r: Recipe, cond: Condition) => ({
+      status: "local",
+      update: { changeId: cond.revision, queued: "added" },
+    }));
+
+  it("Timeout bzw. offline: Toast „wird übertragen“, Vormerkung mit derselben Revision, sie wird Basis", async () => {
+    queuedWithSent();
+    const w = await render();
+    await editAndSave(w);
+
+    // Der Store bekommt gesendete Revisionen und die Basisfassung mit
+    const first = condition(0);
+    expect(first.baseRevision).toBe("rev-1");
+    expect(first.sent).toEqual([first.revision]);
+    expect(first.baseRecipe?.recipe_name).toBe("Apfelkuchen");
+    expect(toast).toHaveBeenCalledWith(LOCAL_PENDING_TEXT, "warning");
+    expect(LOCAL_PENDING_TEXT).toBe(
+      "Auf diesem Gerät gespeichert, wird übertragen, sobald eine Verbindung besteht.",
+    );
+    expect(saveButton(w).attributes("disabled")).toBeDefined();
+
+    // Nächstes Speichern beruht auf der `changeId` des Eintrags
+    await edit(w, "Dritter Stand");
+    await saveButton(w).trigger("click");
+    await flushPromises();
+    expect(condition(1).baseRevision).toBe(first.revision);
+  });
+
+  it("Kopfleiste: „Geändert auf diesem Gerät“ bei offener Änderung, auch bei Konflikt", async () => {
+    store.localStatus = (id) => (id === "r1" ? "changed" : null);
+    expect(statusText(await render())).toBe("Geändert auf diesem Gerät");
+    store.localStatus = (id) => (id === "r1" ? "updateRejected" : null);
+    expect(statusText(await render())).toBe("Geändert auf diesem Gerät");
+  });
+
+  it("Bearbeitung bei Konflikt: Hinweis, dass erst nach der Entscheidung übertragen wird", async () => {
+    store.setRecipe.mockResolvedValue({
+      status: "local",
+      update: { changeId: "c9", state: "conflict", queued: "edited" },
+    });
+    const w = await render();
+    await editAndSave(w);
+    expect(toast).toHaveBeenCalledWith(LOCAL_DECISION_TEXT, "warning");
+  });
+
+  it("Öffnen mit Konflikt: Minimal-Sheet mit drei Optionen; Abbrechen lässt alles", async () => {
+    store.localStatus = (id) => (id === "r1" ? "conflict" : null);
+    store.updateStates = { r1: { state: "conflict" } };
+    store.recipes = [structuredClone(ORIGINAL)];
+    choose.mockResolvedValue(null);
+
+    const w = await render();
+
+    expect(choose).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        title: "„Apfelkuchen“ wurde inzwischen geändert",
+        actions: [
+          { key: "mine", label: "Meine übernehmen", variant: "primary" },
+          { key: "copy", label: "Meine als Kopie behalten" },
+          { key: "theirs", label: "Meine verwerfen", variant: "danger" },
+        ],
+        cancelLabel: "Abbrechen",
+      }),
+    );
+    expect(store.discardMine).not.toHaveBeenCalled();
+    expect(store.keepMine).not.toHaveBeenCalled();
+    expect(vmOf(w).current_recipe.recipe_name).toBe("Apfelkuchen");
+    store.recipes = [];
+  });
+
+  it("Öffnen mit „Auf dem Server gelöscht“: Verwerfen führt zur Übersicht", async () => {
+    store.localStatus = (id) => (id === "r1" ? "gone" : null);
+    store.updateStates = { r1: { state: "gone" } };
+    store.recipes = [structuredClone(ORIGINAL)];
+    // Verwerfen nimmt das Rezept von diesem Gerät
+    store.discardMine.mockImplementation(async () => {
+      store.updateStates = {};
+      store.recipes = [];
+      return { status: "discarded" };
+    });
+    choose.mockResolvedValue("theirs");
+
+    await render();
+    await flushPromises();
+
+    expect(choose).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "„Apfelkuchen“ wurde auf dem Server gelöscht",
+        actions: [
+          { key: "recreate", label: "Wieder anlegen", variant: "primary" },
+          { key: "theirs", label: "Verwerfen", variant: "danger" },
+        ],
+      }),
+    );
+    expect(store.discardMine).toHaveBeenCalledWith("r1");
+    expect(router.replace).toHaveBeenCalledWith("/");
   });
 });

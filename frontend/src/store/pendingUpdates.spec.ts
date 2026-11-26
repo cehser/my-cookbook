@@ -350,7 +350,7 @@ describe("pendingUpdates: Übertragung (12.5)", () => {
     expect(api.get).not.toHaveBeenCalled();
   });
 
-  it("409 mit fremder Revision: `conflict` mit Serverfassung, Liste zeigt den Server", async () => {
+  it("409 mit fremder Revision: `conflict` mit Serverfassung, Liste zeigt die eigene Fassung (12.6)", async () => {
     await queueUpdate("user-a", recipe("r1", "Meins"), base("r1"));
     const current = detail("r1", "fremd", "Von anderem Gerät");
     vi.mocked(recipeApi.update).mockRejectedValue(
