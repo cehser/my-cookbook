@@ -1,20 +1,8 @@
 import { defineStore } from "pinia";
-import { loadYamlCookbook, loadSample } from "@/js/recipes";
 import { deepCopyJSON } from "@/js/deepCopy";
-import {
-  detailToRecipe,
-  IncompleteRecipeError,
-  listItemToRecipe,
-} from "@/js/recipeMapping";
-import {
-  readFavorites,
-  readRecipes,
-  readSettings,
-  writeRecipeDetail,
-  writeRecipes,
-  writeSettings,
-} from "@/js/offlineCache";
-import { api, ApiError, isClientError, OfflineError } from "@/api/client";
+import { detailToRecipe } from "@/js/recipeMapping";
+import { writeRecipeDetail, writeRecipes } from "@/js/offlineCache";
+import { OfflineError } from "@/api/client";
 import { recipeApi, type RecipeDetail } from "@/api/recipes";
 import { canDeleteRecipe, canEdit } from "@/auth/role";
 import {
@@ -23,20 +11,30 @@ import {
   isAuthenticated,
   loginFollows,
 } from "@/auth/session";
-import {
-  addPending,
-  listPending,
-  LocalReadError,
-  markDeleted,
-  readPending,
-} from "@/store/pendingCreates";
-import { createWithClientId } from "@/store/createWithClientId";
-import { deleteOnServer } from "@/store/pendingCreateDeletes";
 import type { TransferReport } from "@/store/createTransfer";
+import {
+  appendRecipe,
+  insertCreated,
+  keepCreateConflict,
+  type AppendResult,
+} from "@/store/appendRecipe";
+import {
+  deleteRecipe,
+  forgetImages,
+  forgetRecipe,
+  forgetUpdate,
+  type DeleteResult,
+} from "@/store/deleteRecipe";
+import {
+  DEFAULT_SETTINGS,
+  inApiList,
+  loadRecipes,
+  loadRecipesFromApi,
+  loadSettings,
+  showCachedData,
+} from "@/store/loadSources";
 import { heldDeletions } from "@/store/pendingDeletes";
 import {
-  dropPendingUpdate,
-  noteCreateConflict,
   readPendingUpdate,
   readPendingUpdates,
   type PendingUpdate,
@@ -54,11 +52,7 @@ import {
   type UpdateMark,
 } from "@/store/localUpdates";
 import type { LocalStatus } from "@/js/localStatus";
-import {
-  withPendingFavorites,
-  type FavoriteAction,
-  type PendingFavorite,
-} from "@/store/pendingFavorites";
+import type { FavoriteAction, PendingFavorite } from "@/store/pendingFavorites";
 import {
   loadFavorites,
   ownPendingFavorites,
@@ -82,7 +76,6 @@ import {
 import {
   adoptLinkedImage,
   applySaved,
-  keepListRevisions,
   loadCompleteEntry,
   noteServerVersion,
   saveRecipe,
@@ -91,33 +84,23 @@ import {
   type RevisionHost,
 } from "@/store/listRevisions";
 import { scheduleIdbCleanup } from "@/store/idbCleanup";
-import { forgetRecipeImages } from "@/js/draftImages";
 import type { ImageUploadReport } from "@/store/imageUploads";
 import {
   commitDelete,
   flushDueDeletes,
   scheduleDelete,
   undoDelete,
-  withoutHeld,
   type DeleteHost,
   type DeleteRejected,
   type ScheduleResult,
   type UndoResult,
 } from "@/store/scheduledDeletes";
-import {
-  sessionError,
-  type LocalUpdate,
-  type SaveCondition,
-  type SaveResult,
+import type {
+  LocalUpdate,
+  SaveCondition,
+  SaveResult,
 } from "@/store/saveRecipe";
-import {
-  markListRows,
-  mergeFetched,
-  noteCreated,
-  noteDeleted,
-  startListFetch,
-  withPending,
-} from "@/store/listSync";
+import { noteDeleted, withPending } from "@/store/listSync";
 import type { Recipe } from "@/types/recipe";
 import type { Settings } from "@/types/settings";
 
@@ -128,22 +111,8 @@ import type { Settings } from "@/types/settings";
  */
 export type DataSource = "none" | "api" | "cache";
 
-/**
- * Ergebnis von `appendRecipe`:
- * - `created`: vom Backend angelegt (`detail.id` ist die Backend-ID); mit
- *   `updateError`: angelegt, aber die letzte Änderung abgelehnt
- * - `local`: auf diesem Gerät vorgemerkt (offline, Timeout, 5xx); wird beim
- *   nächsten Laden mit gültiger Sitzung übertragen (`store/pendingCreates.ts`)
- * - `failed`: vom Backend abgelehnt (4xx, z. B. fehlende Rolle, 422),
- *   Sitzung abgelaufen (401, Login folgt), ohne angemeldeten Nutzer
- *   (`NotSignedInError`), Vormerkung nicht speicherbar
- *   (`LocalSaveError`) oder nur eine Listenzeile (`IncompleteRecipeError`);
- *   nicht gespeichert
- */
-export type AppendResult =
-  | { status: "created"; detail: RecipeDetail; updateError?: unknown }
-  | { status: "local" }
-  | { status: "failed"; error: unknown };
+/** Ergebnisse von `appendRecipe` und `deleteRecipe`, siehe deren Module. */
+export type { AppendResult, DeleteResult };
 
 /**
  * Ergebnis der Übertragung vorgemerkter Änderungen (12.6, für den Toast):
@@ -153,18 +122,6 @@ export type AppendResult =
 export interface UpdateTransferReport extends UpdateReport {
   decide: string[];
 }
-
-/**
- * Ergebnis von `deleteRecipe`. `failed`: Das Rezept bleibt in der Liste
- * (`ApiError`, `OfflineError`, Netzfehler, `LocalReadError`).
- */
-export type DeleteResult =
-  { status: "deleted" } | { status: "failed"; error: unknown };
-
-// Bis die Rolle feststeht: keine Bearbeiten-Elemente (sicherer Vorgabewert)
-const default_settings: Settings = {
-  role: "readonly",
-};
 
 // Single-Flight für loadAll(): Anfragen während eines Laufs lösen genau einen
 // weiteren Lauf aus, falls der laufende keine API-Daten geliefert hat.
@@ -180,19 +137,11 @@ let loadAllRerun = false;
 let transferInFlight: Promise<boolean> | null = null;
 let transferRerun = false;
 
-/** IDs der letzten Rezeptliste aus der API (Aufräumen, Nacharbeit 1). */
-let apiListIds: ReadonlySet<string> = new Set();
-
 /**
  * Ergebnis des Anstoßens einer Übertragung (Entscheidungen, 12.6):
  * gelaufen, übersprungen (anderer Tab hält den Lock) oder ohne Sitzung.
  */
 export type TransferKick = "ran" | "skipped" | "offline";
-
-/** Login folgt: nichts speichern, der Aufrufer meldet „Bitte neu anmelden“. */
-function sessionExpired(): AppendResult {
-  return { status: "failed", error: new ApiError(401, "Sitzung abgelaufen") };
-}
 
 export const useRecipeStore = defineStore("recipe", {
   state: () => ({
@@ -204,7 +153,7 @@ export const useRecipeStore = defineStore("recipe", {
      * Basis wie vor 12.4).
      */
     listRevisions: {} as Record<string, string>,
-    settings: { ...default_settings } as Settings,
+    settings: { ...DEFAULT_SETTINGS } as Settings,
     /**
      * Rolle aus Server oder Cache bekannt? Bis dahin gilt der Vorgabewert
      * `readonly` nur für die Rechte; anzeigen (Profil) erst danach.
@@ -278,7 +227,8 @@ export const useRecipeStore = defineStore("recipe", {
   },
 
   actions: {
-    // --- Laden (Start, Login, Token-Erneuerung, wieder online) ---
+    // --- Laden (Start, Login, Token-Erneuerung, wieder online; Ladepfad in
+    // `store/loadSources.ts`) ---
 
     /**
      * Lädt Settings, Rezepte und Favoriten. Beim ersten Laden zeigt der
@@ -319,8 +269,7 @@ export const useRecipeStore = defineStore("recipe", {
      * vorgemerkten), dann Favoriten, zuletzt Fotos. Der ganze Lauf steht
      * unter dem Übertragungs-Lock (`store/transferLock.ts`): Läuft er schon
      * (anderer Tab), wird übersprungen.
-     */
-    /**
+     *
      * Liefert `true`, wenn ein Lauf dieses Tabs die Anfrage abgedeckt hat,
      * `false`, wenn ein anderer Tab den Lock hielt. Ein Aufruf während eines
      * Laufs dieses Tabs bekommt einen Nachlauf (`transferRerun`).
@@ -564,137 +513,24 @@ export const useRecipeStore = defineStore("recipe", {
           recipeIds: () =>
             this.recipes
               .map((r) => r.recipe_uuid)
-              .filter((id) => !(id in this.updateStates) || apiListIds.has(id)),
+              .filter((id) => !(id in this.updateStates) || inApiList(id)),
         });
       }
     },
 
     /** Zeigt vorhandene Cache-Daten als vorläufigen Stand. */
-    async showCachedData() {
-      const [
-        settings,
-        recipes,
-        favorites,
-        pending,
-        held,
-        pendingFavorites,
-        updates,
-      ] = await Promise.all([
-        readSettings(),
-        readRecipes(),
-        readFavorites(),
-        listPending(),
-        heldDeletions(),
-        this.ownPendingFavorites(),
-        this.ownUpdates(),
-      ]);
-      if (!settings && !recipes && !favorites) return;
-      // Nur übernehmen, solange nichts Verbindliches geladen ist
-      if (this.dataSource !== "none") return;
-      if (settings) {
-        this.settings = settings;
-        this.roleKnown = true;
-      }
-      if (recipes) {
-        this.listRevisions = {};
-        this.recipes = withoutHeld(
-          this.withUpdates(markListRows(recipes, pending), updates),
-          held,
-        );
-      }
-      if (favorites) {
-        this.favorites = withPendingFavorites(favorites, pendingFavorites);
-      }
-      this.dataSource = "cache";
+    showCachedData(): Promise<void> {
+      return showCachedData(this);
     },
 
-    // --- Settings ---
-    async loadSettings(useApi: boolean): Promise<DataSource> {
-      if (useApi) {
-        try {
-          // Nur die Rolle übernehmen; Altfelder der Antwort nicht cachen
-          const { role } = await api.get<Settings>("/me/settings");
-          const settings: Settings = { role };
-          this.settings = settings;
-          this.roleKnown = true;
-          void writeSettings(settings);
-          return "api";
-        } catch (e) {
-          if (isClientError(e)) {
-            // verbindliche Ablehnung: Standardwerte statt Cache
-            // (Vorgabewert, die Rolle selbst ist damit nicht bekannt)
-            this.settings = { ...default_settings };
-            this.roleKnown = false;
-            return "api";
-          }
-          console.warn(
-            "Failed to load settings from API, falling back to IDB",
-            e,
-          );
-        }
-      }
-      const val = await readSettings();
-      if (!val) return "none";
-      this.settings = val;
-      this.roleKnown = true;
-      return "cache";
+    /** Settings aus API bzw. Cache (`store/loadSources.ts`). */
+    loadSettings(useApi: boolean): Promise<DataSource> {
+      return loadSettings(this, useApi);
     },
 
-    // --- Recipes ---
-    async loadRecipes(useApi: boolean): Promise<DataSource> {
-      if (useApi) {
-        try {
-          await this.loadRecipesFromApi();
-          return "api";
-        } catch (e) {
-          if (isClientError(e)) {
-            // z. B. 403 für `pending`: verbindlich keine Rezepte, kein Cache
-            this.recipes = [];
-            this.listRevisions = {};
-            return "api";
-          }
-          console.warn("API load failed, falling back to IDB", e);
-        }
-      }
-
-      console.warn("Read recipes from idb");
-      // Zeilen ohne Serverantwort: keine Revision (Tag-PUT ohne Basis)
-      this.listRevisions = {};
-      const val = await readRecipes();
-      if (val) {
-        const pending = await listPending();
-        const updates = await this.ownUpdates();
-        const held = await heldDeletions();
-        this.recipes = withoutHeld(
-          this.withUpdates(
-            this.withPendingIds(markListRows(val, pending), pending),
-            updates,
-          ),
-          held,
-        );
-        return "cache";
-      }
-      console.warn("Fallback to localstorage");
-      let recipes: Recipe[];
-      let source: DataSource;
-      const recipesStr = localStorage.getItem("recipes");
-
-      if (recipesStr) {
-        recipes = loadYamlCookbook(recipesStr);
-        localStorage.removeItem("recipes");
-        source = "cache";
-      } else {
-        // Das Beispielrezept sind keine gelesenen Daten
-        console.warn("Fallback to sample");
-        recipes = [loadSample()];
-        source = "none";
-      }
-
-      recipes = this.withPendingIds(recipes, await listPending());
-      recipes = withoutHeld(recipes, await heldDeletions());
-      void writeRecipes(recipes);
-      this.recipes = recipes;
-      return source;
+    /** Rezeptliste aus API, sonst Cache, localStorage oder Beispiel. */
+    loadRecipes(useApi: boolean): Promise<DataSource> {
+      return loadRecipes(this, useApi);
     },
 
     saveRecipes() {
@@ -721,97 +557,26 @@ export const useRecipeStore = defineStore("recipe", {
         .map((e) => e.recipe.recipe_uuid);
     },
 
-    /**
-     * Löscht ein Rezept, Ergebnis siehe `DeleteResult`. Aus der Liste
-     * verschwindet es erst nach Erfolg; scheitert das Löschen, bleibt es und
-     * der Aufrufer meldet den Fehler. Unbekannter Index bzw. ID: `failed`.
-     * - vorgemerkt: Löschung vormerken (`markDeleted`), mit gültiger Sitzung
-     *   sofort `DELETE` (eine Übertragung kann es schon angelegt haben);
-     *   scheitert es, wiederholt die nächste Übertragung
-     * - Vormerkung nicht lesbar: bei einem bekannt vorgemerkten Rezept
-     *   Fehler, sonst wie nicht vorgemerkt
-     * - sonst `DELETE` nur mit gültiger Sitzung (offline nicht möglich,
-     *   12.1); 404 gilt als gelöscht
-     */
-    async deleteRecipe(idOrIndex: string | number): Promise<DeleteResult> {
-      const uuid =
-        typeof idOrIndex === "string"
-          ? idOrIndex
-          : this.recipes[idOrIndex]?.recipe_uuid;
-      if (!uuid) {
-        return { status: "failed", error: new Error("Rezept nicht gefunden") };
-      }
+    // --- Löschen und Vergessen (Ablauf in `store/deleteRecipe.ts`) ---
 
-      let wasPending: "none" | "removed" | "marked";
-      try {
-        wasPending = await markDeleted(uuid);
-      } catch (e) {
-        // Ohne lesbare Vormerkung wüsste die API nichts von dem Rezept
-        if (this.pendingIds.includes(uuid)) {
-          return { status: "failed", error: new LocalReadError(e) };
-        }
-        wasPending = "none";
-      }
-      if (wasPending !== "none") {
-        this.forgetRecipe(uuid);
-        // Fotos erst, wenn die Löschung erledigt ist (Ausfall: bleibt
-        // vorgemerkt; die Upload-Vormerkung verwirft sich später per 404)
-        const done =
-          wasPending === "removed" ||
-          ((await isAuthenticated()) && (await deleteOnServer(uuid)));
-        if (done) await this.forgetImages(uuid);
-        return { status: "deleted" };
-      }
-
-      const auth = await ensureAuth();
-      if (auth !== "valid")
-        return { status: "failed", error: sessionError(auth) };
-      try {
-        await recipeApi.delete(uuid);
-      } catch (e) {
-        if (!(e instanceof ApiError && e.status === 404)) {
-          console.warn("Failed to delete recipe via API", e);
-          return { status: "failed", error: e };
-        }
-      }
-      this.forgetRecipe(uuid);
-      await this.forgetImages(uuid);
-      return { status: "deleted" };
+    /** Löscht ein Rezept, Ergebnis siehe `DeleteResult` (Modul). */
+    deleteRecipe(idOrIndex: string | number): Promise<DeleteResult> {
+      return deleteRecipe(this, idOrIndex);
     },
 
-    /**
-     * Fotos im Entwurf und vorgemerkte Uploads eines gelöschten Rezepts (7.1).
-     * Vor `loadAllOnce` ist `userSub` noch `null`: dann die Sitzung lesen.
-     */
-    async forgetImages(uuid: string): Promise<void> {
-      const sub = await this.knownSub();
-      if (sub) await forgetRecipeImages(sub, uuid);
+    /** Entwurfsfotos und Upload-Vormerkung eines gelöschten Rezepts (7.1). */
+    forgetImages(uuid: string): Promise<void> {
+      return forgetImages(this, uuid);
     },
 
     /** Vorgemerkte Änderung eines gelöschten Rezepts verwerfen (still). */
-    async forgetUpdate(uuid: string): Promise<void> {
-      const sub = await this.knownSub();
-      if (!sub) return;
-      try {
-        await dropPendingUpdate(sub, uuid);
-      } catch (e) {
-        console.warn("Pending update of deleted recipe not dropped", e);
-      }
+    forgetUpdate(uuid: string): Promise<void> {
+      return forgetUpdate(this, uuid);
     },
 
-    /**
-     * Gelöschtes Rezept aus Liste, Vormerk-IDs und Listen-Abgleich tilgen,
-     * samt vorgemerkter Änderung (12.5, ohne Warten).
-     */
+    /** Gelöschtes Rezept aus Liste, Vormerk-IDs und Abgleich tilgen. */
     forgetRecipe(uuid: string) {
-      noteDeleted(uuid);
-      void this.forgetUpdate(uuid);
-      delete this.updateStates[uuid];
-      this.pendingIds = this.pendingIds.filter((id) => id !== uuid);
-      this.rejectedIds = this.rejectedIds.filter((id) => id !== uuid);
-      const index = this.recipes.findIndex((r) => r.recipe_uuid === uuid);
-      if (index >= 0) this.recipes.splice(index, 1);
-      this.saveRecipes();
+      forgetRecipe(this, uuid);
     },
 
     // --- Löschen mit Rückgängig (U.18, Ablauf in `store/scheduledDeletes.ts`) ---
@@ -849,6 +614,8 @@ export const useRecipeStore = defineStore("recipe", {
       return flushDueDeletes(this.deleteHost());
     },
 
+    // --- Anlegen (Ablauf in `store/appendRecipe.ts`) ---
+
     /**
      * Legt ein Rezept mit seiner `recipe_uuid` als Backend-ID an, Ergebnis
      * siehe `AppendResult`. Nach dem Anlegen kommt das Rezept aus der Antwort
@@ -858,103 +625,25 @@ export const useRecipeStore = defineStore("recipe", {
      * (neues Rezept im Editor, 7.1): ein 409 überschreibt nie ein vorhandenes
      * Rezept, auch nicht bei der späteren Übertragung.
      */
-    async appendRecipe(
+    appendRecipe(
       recipe: Recipe,
-      { onlyNew = false }: { onlyNew?: boolean } = {},
+      options: { onlyNew?: boolean } = {},
     ): Promise<AppendResult> {
-      // Kopie einer Listenzeile (Duplizieren, Export) wäre ein leeres Rezept
-      if (recipe.listOnly) {
-        return { status: "failed", error: new IncompleteRecipeError() };
-      }
-      const recipeCopy = deepCopyJSON(recipe);
-      // Ersteller setzt das Backend (Duplikat, Import: nicht übernehmen)
-      delete recipeCopy.created_by;
-      const auth = await ensureAuth();
-      if (loginFollows(auth)) return sessionExpired();
-      if (auth === "valid") {
-        try {
-          const outcome = await createWithClientId(recipeCopy, { onlyNew });
-          if (outcome.status === "rejected") {
-            console.warn("Recipe rejected by API, not saved", outcome.error);
-            return { status: "failed", error: outcome.error };
-          }
-          this.insertCreated(outcome.detail);
-          const { conflictBase, ...result } = outcome;
-          if (conflictBase) {
-            await this.keepCreateConflict(
-              recipeCopy,
-              conflictBase,
-              result.detail,
-            );
-          }
-          return result;
-        } catch (e) {
-          // 401 nach gescheiterter Erneuerung: neu anmelden statt vormerken
-          if (
-            e instanceof ApiError &&
-            e.status === 401 &&
-            loginFollows(await ensureAuth())
-          ) {
-            return sessionExpired();
-          }
-          console.warn("Failed to create recipe via API, saving locally", e);
-        }
-      }
-      try {
-        await addPending(recipeCopy, { onlyNew });
-      } catch (e) {
-        // Ohne Nutzer oder IndexedDB gescheitert: nicht als „gespeichert“
-        return { status: "failed", error: e };
-      }
-      if (!this.pendingIds.includes(recipeCopy.recipe_uuid)) {
-        this.pendingIds.push(recipeCopy.recipe_uuid);
-      }
-      if (!this.recipes.some((r) => r.recipe_uuid === recipeCopy.recipe_uuid)) {
-        this.recipes.push(recipeCopy);
-      }
-      this.saveRecipes();
-      return { status: "local" };
+      return appendRecipe(this, recipe, options);
     },
 
-    /**
-     * PUT nach eigenem 409 beim Anlegen traf auf einen fremden Stand (12.5):
-     * den gesendeten Stand als `conflict` vormerken. Scheitert das, bleibt es
-     * bei der Meldung „letzte Änderung nicht übertragen“ (`updateError`).
-     */
-    async keepCreateConflict(
+    /** Fremder Stand nach eigenem 409 beim Anlegen (12.5), siehe Modul. */
+    keepCreateConflict(
       recipe: Recipe,
       base: RecipeDetail,
       current: RecipeDetail,
     ): Promise<void> {
-      const sub = await this.knownSub();
-      try {
-        if (sub) await noteCreateConflict(sub, recipe, base, current);
-      } catch (e) {
-        console.warn("Conflicting change not kept on this device", e);
-      }
-      // Liste zeigt die lokale Fassung mit Kennzeichen „Konflikt“ (12.6)
-      await this.refreshUpdates();
+      return keepCreateConflict(this, recipe, base, current);
     },
 
     /** Vom Backend angelegtes Rezept in Liste und Cache übernehmen. */
     insertCreated(detail: RecipeDetail) {
-      const recipe = detailToRecipe(detail);
-      this.pendingIds = this.pendingIds.filter(
-        (id) => id !== recipe.recipe_uuid,
-      );
-      this.rejectedIds = this.rejectedIds.filter(
-        (id) => id !== recipe.recipe_uuid,
-      );
-      void writeRecipeDetail(recipe, detail.revision);
-      this.listRevisions[recipe.recipe_uuid] = detail.revision;
-      noteCreated(recipe);
-      const index = this.recipes.findIndex(
-        (r) => r.recipe_uuid === recipe.recipe_uuid,
-      );
-      // Ein übertragenes Rezept ersetzt seine lokale Fassung (gleiche ID)
-      if (index < 0) this.recipes.push(recipe);
-      else this.recipes.splice(index, 1, recipe);
-      this.saveRecipes();
+      insertCreated(this, detail);
     },
 
     // --- Speichern und Revision der Listenzeile (Ablauf in
@@ -1103,32 +792,10 @@ export const useRecipeStore = defineStore("recipe", {
     },
 
     // --- API-backed actions ---
-    async loadRecipesFromApi() {
-      const seq = startListFetch();
-      const items = await recipeApi.listAll();
-      const { pending, deleted } = await readPending();
-      // Offene Änderungen (12.6) überlagern die Zeilen des Servers
-      const updates = await this.ownUpdates();
-      // Zum Löschen vorgemerkte (Rückgängig, ausstehend) nicht wieder zeigen;
-      // zuletzt gelesen, danach läuft alles ohne `await` bis zur Zuweisung
-      const held = await heldDeletions();
-      // Gelöschte Vorgemerkte, deren `DELETE` aussteht, nicht wieder zeigen
-      const listed = items.filter((item) => !deleted.has(item.id));
-      const fromApi = listed.map(listItemToRecipe);
-      const merged = mergeFetched(seq, fromApi);
-      if (!merged) return;
-      apiListIds = new Set(listed.map((item) => item.id));
-      // Vorgemerkte (noch nicht übertragene) Rezepte bleiben sichtbar.
-      this.recipes = withoutHeld(
-        this.withUpdates(this.withPendingIds(merged, pending), updates),
-        held,
-      );
-      void writeRecipes(deepCopyJSON(this.recipes));
-      // Revision direkt aus der API-Liste, nie über das `Recipe` (O16)
-      const revisions = new Map(listed.map((item) => [item.id, item.revision]));
-      // Während des Abrufs angelegte Zeilen behalten ihre (`insertCreated`)
-      keepListRevisions(this.revisionHost(), revisions);
-      void this.prefetchRecipeDetails(revisions);
+
+    /** Rezeptliste aus der API samt lokalem Stand (`store/loadSources.ts`). */
+    loadRecipesFromApi(): Promise<void> {
+      return loadRecipesFromApi(this);
     },
 
     // --- Detail (Ablauf in `store/recipeDetails.ts`) ---
