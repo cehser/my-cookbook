@@ -119,17 +119,21 @@ const isFavorite = computed(() => {
   return store.favorites.includes(current_recipe.value.recipe_uuid);
 });
 
+/**
+ * Rezept beginnt oben (W.83), sofort, ohne Animation (W.81). Beim Öffnen
+ * (`onMounted`) und beim Wechsel des Rezepts in derselben Ansicht. Hier statt
+ * `scrollBehavior` im Router: Der liefe schon während des Ausblendens der
+ * alten Seite (`out-in`) und ließe die Startseite sichtbar nach oben springen;
+ * `onMounted` kommt nach dem Ausblenden, vor dem ersten Bild des Rezepts.
+ */
+const scrollToTop = () => window.scrollTo({ top: 0, behavior: "instant" });
+
 // Watch
-watch(
-  () => props.id,
-  () => {
-    // Sofort, ohne Animation (W.81)
-    window.scrollTo({ top: 0, behavior: "instant" });
-  },
-);
+watch(() => props.id, scrollToTop);
 
 // Lifecycle
 onMounted(() => {
+  scrollToTop();
   uiStore.restoreUIState();
   if (!props.id) return;
   if (lookup.value === "not-found") forgetRecipe(props.id);
