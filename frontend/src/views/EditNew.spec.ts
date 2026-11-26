@@ -625,7 +625,31 @@ describe("Edit: vorgemerktes Foto und Speicher (12.8)", () => {
     },
   );
 
-  it("wenig Speicher frei: Hinweis beim Wählen eines Fotos, einmal je Sitzung", async () => {
+  it.each(["saved", "local"] as const)(
+    "Foto entfernt und gespeichert: Platzhalter statt Serverfoto (%s)",
+    async (status) => {
+      store.setRecipe.mockResolvedValue({ status });
+      current.picture = "/i/img-alt";
+      const w = await open("r1", { flagged: false, existing: EXISTING });
+      const remove = w
+        .findAll(".edit-image button")
+        .find((b) => b.text() === "Entfernen")!;
+      await remove.trigger("click");
+      await save(w);
+
+      expect(idb.get("imageUploads:user-a:r1")).toMatchObject({ photo: null });
+      expect(store.queuedPhotos.r1).toBe("");
+      expect(preview(w).exists()).toBe(false);
+      expect(w.find(".edit-image-empty").exists()).toBe(true);
+      expect(w.text()).not.toContain("Wird beim Speichern entfernt.");
+      // Kein „Entfernen“ mehr auf dem Platzhalter
+      expect(
+        w.findAll(".edit-image button").some((b) => b.text() === "Entfernen"),
+      ).toBe(false);
+    },
+  );
+
+  it("wenig Speicher frei: Hinweis beim Wählen eines Fotos, einmal je Seitenladen", async () => {
     resetStorageQuota();
     vi.stubGlobal("navigator", {
       ...navigator,
