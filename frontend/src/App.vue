@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, toRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useOnline, useColorMode, useDocumentVisibility } from "@vueuse/core";
 import { useRecipeStore } from "@/store/recipeStore";
@@ -11,10 +11,13 @@ import TransferNotice from "@/components/layout/TransferNotice.vue";
 import ImportNotice from "@/components/layout/ImportNotice.vue";
 import AppConfirmHost from "@/components/common/AppConfirmHost.vue";
 import { useToastClearance } from "@/composables/useToastClearance";
+import { usePersistentStorage } from "@/composables/usePersistentStorage";
 
 const route = useRoute();
 const router = useRouter();
 const store = useRecipeStore();
+// Speicher dauerhaft anfragen, erst angemeldet und nie auf öffentlichen Routen (12.8)
+usePersistentStorage(toRef(store, "userSub"), route);
 const isOnline = useOnline();
 const visibility = useDocumentVisibility();
 

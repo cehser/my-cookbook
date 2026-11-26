@@ -108,8 +108,23 @@ export function useRecipeHelper(
 
   const own_picture_src = computed(() => {
     if (!current_recipe.value) return "";
-    return ownImageSrc(current_recipe.value, "full");
+    return ownImageSrc(withListedPhoto(current_recipe.value), "full");
   });
+
+  /**
+   * Geöffnetes Rezept (Kopie) mit der Bild-ID der Listenzeile: Der Upload
+   * eines vorgemerkten Fotos setzt sie nur dort (`uploadQueuedImages`).
+   * Sonst zeigten Ansicht und Editor nach dem Upload das alte Serverfoto
+   * (12.8, ersetzt `committedPhoto`).
+   */
+  function withListedPhoto(recipe: Recipe): Recipe {
+    const listed = recipes.value.find(
+      (r) => r.recipe_uuid === recipe.recipe_uuid,
+    );
+    return listed && listed.first_image_id !== recipe.first_image_id
+      ? { ...recipe, first_image_id: listed.first_image_id }
+      : recipe;
+  }
 
   // Computed: Yields unit (getter only, setter via setYieldsUnit)
   const yields_unit = computed(() => {
@@ -161,8 +176,15 @@ export function useRecipeHelper(
     );
   }
 
-  /** Bild-URL des Rezepts, leer ohne Bild */
+  /**
+   * Bild-URL des Rezepts, leer ohne Bild. Vorrang (12.8): vorgemerktes Foto
+   * (Upload steht aus; vorgemerktes Entfernen → leer) vor Serverfoto vor
+   * verlinktem Bild (`imageurl`).
+   */
   function ownImageSrc(recipe: Recipe, size: "thumbnail" | "full"): string {
+    const queued = store.queuedPhotos[recipe.recipe_uuid];
+    if (queued !== undefined) return queued;
+
     const urlFn =
       size === "thumbnail" ? imageApi.thumbnailUrl : imageApi.imageUrl;
 

@@ -1,12 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ref } from "vue";
 
-const { loadCompleteEntry } = vi.hoisted(() => ({
-  loadCompleteEntry: vi.fn(),
-}));
-vi.mock("@/store/recipeStore", () => ({
-  useRecipeStore: () => ({ recipes: [], loadCompleteEntry }),
-}));
+const { loadCompleteEntry, store } = vi.hoisted(() => {
+  const loadCompleteEntry = vi.fn();
+  return {
+    loadCompleteEntry,
+    store: {
+      recipes: [] as unknown[],
+      queuedPhotos: {} as Record<string, string>,
+      loadCompleteEntry,
+    },
+  };
+});
+// Reaktiv wie Pinia: Computeds folgen `queuedPhotos` und `recipes`
+vi.mock("@/store/recipeStore", async () => {
+  const { reactive } = await import("vue");
+  const live = reactive(store);
+  return { useRecipeStore: () => live };
+});
 vi.mock("@/api/images", () => ({
   imageApi: {
     thumbnailUrl: (id: string) => `/t/${id}`,
@@ -15,6 +26,7 @@ vi.mock("@/api/images", () => ({
 }));
 
 import { useRecipeHelper } from "@/composables/useRecipeHelper";
+import { useRecipeStore } from "@/store/recipeStore";
 import type { Recipe } from "@/types/recipe";
 
 function recipe(over: Partial<Recipe> = {}): Recipe {
@@ -82,6 +94,61 @@ describe("useRecipeHelper: Laden", () => {
     expect(h.loadedRevision.value).toBeNull();
     expect(h.isLoaded.value).toBe(true);
     expect(h.current_recipe.value?.listOnly).toBe(true);
+  });
+});
+
+describe("useRecipeHelper: Bild (Vorrang, 12.8)", () => {
+  const store = useRecipeStore() as unknown as {
+    recipes: Recipe[];
+    queuedPhotos: Record<string, string>;
+  };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    store.recipes = [];
+    store.queuedPhotos = {};
+    loadCompleteEntry.mockImplementation(async (r: Recipe) => ({
+      recipe: r,
+      revision: null,
+    }));
+  });
+
+  const linked = (over: Partial<Recipe> = {}) =>
+    recipe({
+      first_image_id: "img-1",
+      imageurl: "https://x.test/a.jpg",
+      ...over,
+    });
+
+  it("Karte und Kopf: vorgemerktes Foto vor Serverfoto vor verlinktem Bild", async () => {
+    const h = await setup(linked());
+    expect(h.recipeThumbnailSrc(linked())).toBe("/t/img-1");
+    expect(h.own_picture_src.value).toBe("/i/img-1");
+
+    store.queuedPhotos = { r1: "blob:queued" };
+    expect(h.recipeThumbnailSrc(linked())).toBe("blob:queued");
+    expect(h.own_picture_src.value).toBe("blob:queued");
+
+    store.queuedPhotos = {};
+    expect(h.recipeThumbnailSrc(linked({ first_image_id: undefined }))).toBe(
+      "https://x.test/a.jpg",
+    );
+  });
+
+  it("vorgemerktes Entfernen: Platzhalter (leer), auch über Serverfoto", async () => {
+    store.queuedPhotos = { r1: "" };
+    const h = await setup(linked());
+    expect(h.recipeThumbnailSrc(linked())).toBe("");
+    expect(h.own_picture_src.value).toBe("");
+    expect(h.recipePictureSrc(linked())).toMatch(/placeholder-image\.png$/);
+  });
+
+  it("nach dem Upload: Kopf zeigt die Bild-ID der Listenzeile statt der alten Kopie", async () => {
+    store.recipes = [linked()];
+    const h = await setup(linked());
+    expect(h.own_picture_src.value).toBe("/i/img-1");
+    // Upload setzt die neue ID nur an der Listenzeile (`uploadQueuedImages`)
+    store.recipes[0].first_image_id = "img-neu";
+    expect(h.own_picture_src.value).toBe("/i/img-neu");
   });
 });
 
