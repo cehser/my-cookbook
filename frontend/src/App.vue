@@ -85,6 +85,9 @@ const showBottomNav = computed(() => route.meta?.mode === "browsing");
 // Toasts liegen über der Bottom Nav (W.68)
 useToastClearance("nav", showBottomNav);
 
+// Zwischengespeicherte Ansichten (Komponentenname), nur die Startseite (W.79)
+const KEEP_ALIVE = ["HomeView"];
+
 onMounted(() => {
   // Wartet intern auf den Auth-Zustand (inkl. Token-Erneuerung). Auf
   // /callback ist noch keine Sitzung da; geladen wird dann über userLoaded.
@@ -127,7 +130,11 @@ onMounted(() => {
     <main class="app-shell" :class="{ 'has-bottom-nav': showBottomNav }">
       <router-view v-slot="{ Component }">
         <transition name="page" mode="out-in">
-          <component :is="Component" />
+          <!-- Nur die Startseite bleibt erhalten (W.79): Karten und Bilder
+               beim Zurück ohne Neuaufbau -->
+          <keep-alive :include="KEEP_ALIVE">
+            <component :is="Component" />
+          </keep-alive>
         </transition>
       </router-view>
     </main>
@@ -267,6 +274,12 @@ onMounted(() => {
   /* --- Dimensions ------------------------ */
   --app-max-width: 1200px;
   --bottom-nav-height: 56px;
+  /* Bottom Nav samt Safe-Area (iPhone: Home-Indikator), W.71 */
+  --bottom-nav-total: calc(
+    var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px)
+  );
+  /* Feste Zutatenleiste der Rezeptansicht unter 768 px, ohne Safe-Area */
+  --mobile-bar-height: 56px;
   --fab-size: 56px;
   --fab-size-small: 44px;
   --action-btn-size: 44px; /* min touch target */
@@ -377,32 +390,45 @@ body {
 }
 
 .has-bottom-nav {
-  padding-bottom: calc(
-    var(--bottom-nav-height) + env(safe-area-inset-bottom, 0) + var(--space-4)
-  );
+  padding-bottom: calc(var(--bottom-nav-total) + var(--space-4));
 }
 
 /*
- * Toasts über Bottom Nav und FAB (W.68, `useToastClearance`). Den Container
- * rendert bootstrap-vue-next (`bottom-0 end-0 p-3`, alle `!important`);
- * `margin-bottom` hebt ihn ohne Gegen-`!important` an. Mit FAB über dessen
- * Oberkante (FAB: `bottom` = Nav + space-4), sonst über der Nav.
+ * Toast-Lage (W.68, W.80). Den Container rendert bootstrap-vue-next
+ * (`position-fixed p-3`, Lage `bottom-0 end-0` bzw. unter 768 px
+ * `bottom-0 start-50 translate-middle-x`, alle `!important`; Lage aus
+ * `useToast`). Ränder statt Gegen-`!important`:
+ * - unten: über Bottom Nav bzw. Zutatenleiste (`useToastClearance`), immer
+ *   mit Safe-Area, auch ohne beides (Editor);
+ * - rechts unten (ab 768 px): rechte Safe-Area;
+ * - mittig: Toast höchstens Bildschirm abzüglich `--space-3` und Safe-Area
+ *   je Seite (der Container ist breiter, `p-3` und 350 px Toast).
+ * Das FAB weicht dem Stapel aus (`toastStack.ts`, `HomeView`).
  */
 body.toasts-clear-nav {
-  --toast-clearance: calc(
-    var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px)
-  );
+  --toast-clearance: var(--bottom-nav-height);
 }
 
-body.toasts-clear-fab {
-  --toast-clearance: calc(
-    var(--bottom-nav-height) + var(--space-4) + var(--fab-size) +
-      env(safe-area-inset-bottom, 0px)
-  );
+body.toasts-clear-bar {
+  --toast-clearance: var(--mobile-bar-height);
 }
 
 .toast-container {
-  margin-bottom: var(--toast-clearance, 0px);
+  margin-bottom: calc(
+    var(--toast-clearance, 0px) + env(safe-area-inset-bottom, 0px)
+  );
+}
+
+.toast-container.end-0 {
+  margin-right: env(safe-area-inset-right, 0px);
+}
+
+.toast-container.start-50 .toast {
+  max-width: calc(
+    100vw - 2 * var(--space-3) - env(safe-area-inset-left, 0px) -
+      env(safe-area-inset-right, 0px)
+  );
+  margin-inline: auto;
 }
 
 .section-label {

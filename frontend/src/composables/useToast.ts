@@ -1,10 +1,25 @@
 import { h } from "vue";
 import { useToast as useBootstrapToast } from "bootstrap-vue-next";
 import type { ColorVariant } from "bootstrap-vue-next";
+import { trackToast } from "@/composables/toastStack";
 
 // Anzeigedauer: bootstrap-vue-next 0.44 setzte sie selbst (5 s), ab 1.x
 // zeigt create() ohne modelValue nichts an.
 const TOAST_DURATION_MS = 5000;
+
+/** Schmal (Phone): Toasts mittig, sonst unten rechts (W.80) */
+const NARROW_QUERY = "(max-width: 767.98px)";
+
+/**
+ * Lage beim Anzeigen: Die Position von bootstrap-vue-next statt eigener
+ * Regeln gegen dessen `!important`-Klassen (`start-50 translate-middle-x`
+ * bzw. `end-0`). Ein bereits sichtbarer Toast wandert beim Drehen nicht mit.
+ */
+function toastPosition(): "bottom-center" | "bottom-end" {
+  return window.matchMedia?.(NARROW_QUERY).matches
+    ? "bottom-center"
+    : "bottom-end";
+}
 
 /** Knopf im Toast, z. B. „Rückgängig“; schließt den Toast nach dem Klick. */
 export interface ToastAction {
@@ -40,7 +55,7 @@ export function useToast() {
   ): ToastHandle => {
     const { action, durationMs = TOAST_DURATION_MS, noHoverPause } = options;
     const toast = create({
-      position: "bottom-end",
+      position: toastPosition(),
       body: message,
       variant,
       solid: true,
@@ -70,6 +85,8 @@ export function useToast() {
     // show() endet mit dem Ausblenden; danach aus dem Orchestrator entfernen,
     // sonst sammeln sich ausgeblendete Toasts im Store
     const closed = toast.show().then(() => toast.destroy());
+    // Stapelhöhe für das Ausweichen des FAB (W.80)
+    trackToast(closed);
     return { hide: () => toast.hide(), closed };
   };
 

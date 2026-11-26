@@ -3,7 +3,9 @@ import {
   ref,
   computed,
   onMounted,
+  onActivated,
   onBeforeUnmount,
+  onDeactivated,
   nextTick,
   watch,
 } from "vue";
@@ -14,7 +16,7 @@ import { useDraftIndex } from "@/composables/useDraftIndex";
 import { useImportPages } from "@/composables/useImportPages";
 import { useSessionSub } from "@/composables/useSessionSub";
 import { useRecipeDelete } from "@/composables/useRecipeDelete";
-import { useToastClearance } from "@/composables/useToastClearance";
+import { toastsVisible } from "@/composables/toastStack";
 import { useRecipeStore } from "@/store/recipeStore";
 import { useUIStore } from "@/store/uiStore";
 import RecipeCard from "@/components/recipe/ui/RecipeCard.vue";
@@ -25,6 +27,9 @@ import { editUrl } from "@/js/slug";
 import { generateUUID } from "@/js/uuid";
 import { newRecipeUrl } from "@/composables/useNewRecipe";
 import type { Recipe } from "@/types/recipe";
+
+// Name für `KeepAlive` in App.vue (W.79), unabhängig vom Dateinamen
+defineOptions({ name: "HomeView" });
 
 const router = useRouter();
 const store = useRecipeStore();
@@ -45,8 +50,6 @@ const fabOpen = ref(false);
 // Computed
 const settings = computed(() => store.settings);
 const canEdit = computed(() => store.canEdit);
-// Toasts über dem FAB, solange es da ist (W.68)
-useToastClearance("fab", canEdit);
 const recipes = computed(() => store.recipes);
 
 const recentRecipes = computed(() => {
@@ -116,28 +119,40 @@ const sortedRecipes = computed(() => {
 });
 
 // Lifecycle
+// Die Startseite bleibt beim Wechsel erhalten (`KeepAlive` in App.vue, W.79):
+// Betreten heißt `onActivated` (auch nach dem ersten Mount), Verlassen
+// `onDeactivated`. `onMounted`/`onBeforeUnmount` decken den Fall ohne
+// KeepAlive ab (Specs, Abbau); doppelt aufgerufen schadet beides nicht.
 onMounted(() => {
-  refreshDrafts();
   try {
     uiStore.restoreUIState();
     sortBy.value = uiStore.gallerySortBy || "name-asc";
-
-    nextTick(() => {
-      const scrollPos = uiStore.galleryScrollPosition || 0;
-      if (scrollPos > 0) {
-        window.scrollTo(0, scrollPos);
-      }
-    });
   } catch (e) {
     console.error("Failed to restore UI state:", e);
   }
+  enter();
 });
+onActivated(enter);
+onDeactivated(leave);
+onBeforeUnmount(leave);
 
-onBeforeUnmount(() => {
-  // Startseite verlassen: Dialog gilt als zu (Ergebnis wird dann Entwurf)
+/** Betreten: Entwürfe neu lesen (Editor meldet sie nicht), Scrollposition */
+function enter() {
+  refreshDrafts();
+  // `window.scrollY` gehört dem Dokument, nicht der Komponente: auch mit
+  // KeepAlive wiederherstellen. Sofort, ohne Animation (W.81).
+  void nextTick(() => {
+    const scrollPos = uiStore.galleryScrollPosition || 0;
+    if (scrollPos > 0) window.scrollTo({ top: scrollPos, behavior: "instant" });
+  });
+}
+
+/** Verlassen: Dialog gilt als zu (Ergebnis wird dann Entwurf, W.66) */
+function leave() {
   showAIImport.value = false;
+  fabOpen.value = false;
   uiStore.setGalleryScrollPosition(window.scrollY);
-});
+}
 
 // Persist sort selection
 watch(sortBy, (val) => {
@@ -257,7 +272,13 @@ function onAIImport() {
     </BContainer>
 
     <!-- FAB -->
-    <div v-if="canEdit" class="fab-container" @click.stop>
+    <!-- Weicht sichtbaren Toasts nach oben aus (W.80) -->
+    <div
+      v-if="canEdit"
+      class="fab-container"
+      :class="{ 'fab-evade': toastsVisible }"
+      @click.stop
+    >
       <transition name="fab-items">
         <div v-if="fabOpen" class="fab-menu">
           <button
@@ -368,21 +389,39 @@ function onAIImport() {
   text-decoration: none;
 }
 
-/* Platz unter dem Raster, damit das FAB keine Kartenaktion verdeckt (H-05) */
+/* Platz unter dem Raster, damit das FAB keine Kartenaktion verdeckt (H-05):
+   `.has-bottom-nav` (App.vue) hält schon Bottom Nav samt Safe-Area +
+   space-4 frei, dazu FAB + space-4 (W.71) */
 .with-fab {
   padding-bottom: calc(var(--fab-size) + var(--space-4));
 }
 
-/* FAB */
+/* FAB über der Bottom Nav samt Safe-Area (W.71) */
 .fab-container {
   position: fixed;
-  bottom: calc(var(--bottom-nav-height) + var(--space-4));
-  right: var(--space-4);
+  bottom: calc(var(--bottom-nav-total) + var(--space-4));
+  right: calc(var(--space-4) + env(safe-area-inset-right, 0px));
   z-index: var(--z-fab);
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: var(--space-2);
+  transition: transform var(--transition-normal);
+}
+
+/* Toast sichtbar (W.80): um den Stapel nach oben, der Container von
+   bootstrap-vue-next hat oben und unten `p-3` (1rem); FAB und Toast stehen
+   unten auf gleicher Höhe, darüber bleibt space-4 Luft */
+.fab-container.fab-evade {
+  transform: translateY(
+    calc(-1 * max(0px, var(--toast-stack-height, 0px) - 1rem))
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fab-container {
+    transition: none;
+  }
 }
 
 .fab-button {
