@@ -12,6 +12,7 @@ import { editorRecipe, type useEditBase } from "@/composables/useEditBase";
 import type { useEditImages } from "@/composables/useEditImages";
 import { useToast } from "@/composables/useToast";
 import {
+  LOCAL_DECISION_TEXT,
   LOCAL_PENDING_TEXT,
   LOCAL_REJECTED_TEXT,
   saveFailedMessage,
@@ -57,6 +58,11 @@ export interface EditSaveOptions {
 /** Ergebnis des PUT für `saveRecipe`: Revision bzw. Serverfassung bei 409. */
 interface SaveAnswer {
   revision?: string | null;
+  /**
+   * Vorgemerkte Änderung (12.6): `changeId` des Eintrags, die Revision des
+   * Servers nach der Übertragung; wird Basis des Editors
+   */
+  localRevision?: string;
   conflict?: RecipeDetail;
   /** Abweichung bei Basis ohne Revision (O17), kein 409 des Servers */
   unknownBase?: boolean;
@@ -125,7 +131,10 @@ export function useEditSave(o: EditSaveOptions) {
       await images.commit(uuid, changes, status);
       // Nur verwerfen, was gespeichert wurde (nicht spätere Eingaben)
       if (o.currentJson.value === json) o.discardDraft();
-      if (status === "local") o.loadedSnapshot.value = json;
+      // Vorgemerkte Änderung: Ihre `changeId` wird Basis (12.6)
+      if (status === "local" && answer.localRevision) {
+        base.setLoaded(answer.localRevision, json);
+      } else if (status === "local") o.loadedSnapshot.value = json;
       // Gespeichert bzw. angelegt: Antwort-Revision wird Basis
       else {
         base.setLoaded(
@@ -162,7 +171,13 @@ export function useEditSave(o: EditSaveOptions) {
       answer.revision = result.detail?.revision ?? null;
       toast("Gespeichert.", "success");
     } else if (result.stillRejected) toast(LOCAL_REJECTED_TEXT, "warning");
-    else toast(LOCAL_PENDING_TEXT, "warning");
+    else if (result.update?.state) {
+      answer.localRevision = result.update.changeId;
+      toast(LOCAL_DECISION_TEXT, "warning");
+    } else {
+      answer.localRevision = result.update?.changeId;
+      toast(LOCAL_PENDING_TEXT, "warning");
+    }
     return result.status;
   }
 

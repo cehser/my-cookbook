@@ -44,7 +44,7 @@ import {
   queueUpdate,
   readPendingUpdates,
 } from "@/store/pendingUpdates";
-import { isOwnRecipe, serverCreator } from "@/store/serverCreator";
+import { isOwnRecipe, isOwnUpdate, serverCreator } from "@/store/serverCreator";
 import type { Recipe } from "@/types/recipe";
 
 /** Die Vormerkung konnte nicht gespeichert werden (IndexedDB). */
@@ -472,6 +472,17 @@ export async function createWithClientId(
     if (unchanged) return { status: "created", detail: existing };
     if (onlyNew && existing.created_at !== existing.updated_at) {
       return { status: "rejected", error: new ExistingRecipeError(e) };
+    }
+    // Zuletzt hat ein anderer gespeichert (12.6, offene Frage aus 12.5):
+    // Der PUT gegen die GET-Revision überschriebe dessen Änderung still,
+    // auch eine zwischen POST und GET. Stattdessen Konflikt (Basis = GET)
+    if (!(await isOwnUpdate(existing))) {
+      return {
+        status: "created",
+        detail: existing,
+        updateError: new ConflictError(null, existing),
+        conflictBase: existing,
+      };
     }
     const updated = await pushUpdate(recipe, existing);
     if (updated.status === "rejected") {

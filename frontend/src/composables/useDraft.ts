@@ -187,6 +187,21 @@ export function storeDraft(
   if (target !== legacy) removeItem(legacy);
 }
 
+/**
+ * Entwurf eines Rezepts ohne Editor entfernen (12.6, Entscheidung zu einer
+ * vorgemerkten Änderung): eigener Schlüssel und Altschlüssel, sofern
+ * sichtbar. Liefert den entfernten Entwurf.
+ */
+export function removeDraft(
+  uuid: string,
+  sub: string | null | undefined,
+): DraftEntry | null {
+  const found = findDraft(uuid, sub);
+  if (!found) return null;
+  removeItem(found.key);
+  return found.entry;
+}
+
 export function useDraft(
   recipeUuid: Ref<string> | ComputedRef<string>,
   recipe: Ref<Recipe | null>,

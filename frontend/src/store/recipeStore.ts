@@ -34,7 +34,26 @@ import {
   type TransferReport,
 } from "@/store/pendingCreates";
 import { heldDeletions } from "@/store/pendingDeletes";
-import { dropPendingUpdate, noteCreateConflict } from "@/store/pendingUpdates";
+import {
+  dropPendingUpdate,
+  noteCreateConflict,
+  readPendingUpdate,
+  readPendingUpdates,
+  type PendingUpdate,
+  type UpdateReport,
+} from "@/store/pendingUpdates";
+import {
+  discardMine,
+  keepAsCopy,
+  keepMine,
+  recreate,
+  updateMarks,
+  withLocalUpdates,
+  type DecisionResult,
+  type LocalUpdateHost,
+  type UpdateMark,
+} from "@/store/localUpdates";
+import type { LocalStatus } from "@/js/localStatus";
 import {
   withPendingFavorites,
   type FavoriteAction,
@@ -87,6 +106,7 @@ import {
 } from "@/store/scheduledDeletes";
 import {
   sessionError,
+  type LocalUpdate,
   type SaveCondition,
   type SaveResult,
 } from "@/store/saveRecipe";
@@ -124,6 +144,15 @@ export type AppendResult =
   | { status: "created"; detail: RecipeDetail; updateError?: unknown }
   | { status: "local" }
   | { status: "failed"; error: unknown };
+
+/**
+ * Ergebnis der Übertragung vorgemerkter Änderungen (12.6, für den Toast):
+ * Zähler des Laufs, dazu die IDs aller Einträge, die eine Entscheidung
+ * brauchen (`conflict`, `gone`; „Ansehen“ öffnet das Sheet des ersten).
+ */
+export interface UpdateTransferReport extends UpdateReport {
+  decide: string[];
+}
 
 /**
  * Ergebnis von `deleteRecipe`. `failed`: Das Rezept bleibt in der Liste
@@ -177,6 +206,14 @@ export const useRecipeStore = defineStore("recipe", {
     pendingIds: [] as string[],
     /** Davon vom Server abgelehnt (bis zur nächsten Bearbeitung) */
     rejectedIds: [] as string[],
+    /**
+     * Offene vorgemerkte Änderungen (12.6, `pendingUpdates`) je Rezept-ID:
+     * Kennzeichen und Überlagerung ohne IDB-Lesung je Karte. Gesetzt beim
+     * Lesen der Vormerkung, nach Speichern, Entscheidung und Lauf.
+     */
+    updateStates: {} as Record<string, UpdateMark>,
+    /** Ergebnis der letzten Übertragung vorgemerkter Änderungen (Toast) */
+    updateReport: null as UpdateTransferReport | null,
     /** `sub` der Sitzung (auch abgelaufen), für Rechte in der Oberfläche */
     userSub: null as string | null,
     /** Zuletzt abgelehnte verzögerte Löschung (für Toasts) */
@@ -201,15 +238,25 @@ export const useRecipeStore = defineStore("recipe", {
           createdBy: recipe.created_by,
           pending: state.pendingIds.includes(recipe.recipe_uuid),
         }),
-    /** Kennzeichnung „nur auf diesem Gerät“ bzw. „abgelehnt“ an der Karte */
+    /**
+     * Kennzeichen an Karte und Rezeptkopf (`js/localStatus.ts`): vorgemerkte
+     * Anlage („nur auf diesem Gerät“, „abgelehnt“) vor vorgemerkter Änderung
+     * (12.6: geändert, Konflikt, gelöscht, abgelehnt).
+     */
     localStatus:
       (state) =>
-      (uuid: string): "pending" | "rejected" | null =>
-        state.rejectedIds.includes(uuid)
-          ? "rejected"
-          : state.pendingIds.includes(uuid)
-            ? "pending"
-            : null,
+      (uuid: string): LocalStatus | null => {
+        if (state.rejectedIds.includes(uuid)) return "rejected";
+        if (state.pendingIds.includes(uuid)) return "pending";
+        const mark = state.updateStates[uuid];
+        if (!mark) return null;
+        return mark.state === "rejected" ? "updateRejected" : mark.state;
+      },
+    /** Grund einer abgelehnten Änderung (Klartext des Servers), sonst leer. */
+    updateReason:
+      (state) =>
+      (uuid: string): string =>
+        state.updateStates[uuid]?.reason ?? "",
   },
 
   actions: {
@@ -291,11 +338,115 @@ export const useRecipeStore = defineStore("recipe", {
      * Detail-Cache, nach 403 die Rolle neu laden. Fehler bleiben still.
      */
     async transferUpdates(): Promise<void> {
-      await transferOwnUpdates(await this.knownSub(), {
-        onServerVersion: (detail) =>
-          noteServerVersion(this.revisionHost(), detail),
+      const sub = await this.knownSub();
+      const report = await transferOwnUpdates(sub, {
+        onServerVersion: (detail, settled) => {
+          // Erledigt: Die Liste zeigt wieder den Server
+          if (settled) delete this.updateStates[detail.id];
+          noteServerVersion(this.revisionHost(), detail);
+        },
         onForbidden: () => void this.loadSettings(true),
       });
+      // Markierungen neu; Rezepte, die erst dieser Lauf übergeben hat
+      // (Konflikt nach dem Anlegen), zeigen ihre lokale Fassung
+      const entries = await this.refreshUpdates();
+      if (
+        report &&
+        report.transferred + report.rejected + report.conflicts + report.gone >
+          0
+      ) {
+        this.updateReport = {
+          ...report,
+          decide: entries
+            .filter((e) => e.state === "conflict" || e.state === "gone")
+            .map((e) => e.recipe.recipe_uuid),
+        };
+      }
+    },
+
+    /** Offene Änderungen des Nutzers; ohne `sub` oder nicht lesbar: leer. */
+    async ownUpdates(): Promise<PendingUpdate[]> {
+      const sub = await this.knownSub();
+      if (!sub) return [];
+      try {
+        return await readPendingUpdates(sub);
+      } catch (e) {
+        console.warn("Pending updates not readable", e);
+        return [];
+      }
+    },
+
+    /** Markierungen der offenen Änderungen setzen (Kennzeichen, 12.6). */
+    noteUpdates(entries: readonly PendingUpdate[]) {
+      this.updateStates = updateMarks(entries);
+    },
+
+    /**
+     * Liste mit offenen Änderungen überlagern und Markierungen setzen;
+     * überlagerte Zeilen haben keine Listen-Revision (Inhalt ≠ Server).
+     * Zum Löschen vorgemerkte (`held`) kommen nicht hinzu.
+     */
+    withUpdates(
+      recipes: Recipe[],
+      entries: readonly PendingUpdate[],
+      held?: ReadonlySet<string>,
+    ): Recipe[] {
+      this.noteUpdates(entries);
+      for (const e of entries) delete this.listRevisions[e.recipe.recipe_uuid];
+      return withLocalUpdates(recipes, entries, held);
+    },
+
+    /** Vormerkung neu lesen: Markierungen und Überlagerung der Liste. */
+    async refreshUpdates(): Promise<PendingUpdate[]> {
+      const entries = await this.ownUpdates();
+      const held = await heldDeletions();
+      this.recipes = this.withUpdates(this.recipes, entries, held);
+      return entries;
+    },
+
+    // --- Entscheidungen zu vorgemerkten Änderungen (12.6, Ablauf in
+    // `store/localUpdates.ts`) ---
+
+    /** Zustand und Rückrufe für `store/localUpdates.ts` */
+    localUpdateHost(): LocalUpdateHost {
+      return {
+        sub: () => this.knownSub(),
+        recipes: () => this.recipes,
+        revisions: () => this.listRevisions,
+        marks: () => this.updateStates,
+        saveRecipes: () => this.saveRecipes(),
+        dropRow: (uuid) => {
+          noteDeleted(uuid);
+          const index = this.recipes.findIndex((r) => r.recipe_uuid === uuid);
+          if (index >= 0) this.recipes.splice(index, 1);
+          delete this.listRevisions[uuid];
+          this.saveRecipes();
+        },
+        appendRecipe: (recipe, options) => this.appendRecipe(recipe, options),
+        transfer: async () => {
+          if (await isAuthenticated()) await this.transferPending();
+        },
+      };
+    },
+
+    /** „Meine übernehmen“ (Konflikt): Serverfassung wird Basis, übertragen. */
+    keepMine(uuid: string): Promise<DecisionResult> {
+      return keepMine(this.localUpdateHost(), uuid);
+    },
+
+    /** „Meine verwerfen“ bzw. „Verwerfen“: Eintrag weg, Serverstand. */
+    discardMine(uuid: string): Promise<DecisionResult> {
+      return discardMine(this.localUpdateHost(), uuid);
+    },
+
+    /** „Meine als Kopie behalten“ (Konflikt): eigene Fassung als neues Rezept. */
+    keepAsCopy(uuid: string): Promise<DecisionResult> {
+      return keepAsCopy(this.localUpdateHost(), uuid);
+    },
+
+    /** „Wieder anlegen“ (auf dem Server gelöscht): gleiche ID, O8. */
+    recreateRecipe(uuid: string): Promise<DecisionResult> {
+      return recreate(this.localUpdateHost(), uuid);
     },
 
     /**
@@ -362,15 +513,23 @@ export const useRecipeStore = defineStore("recipe", {
 
     /** Zeigt vorhandene Cache-Daten als vorläufigen Stand. */
     async showCachedData() {
-      const [settings, recipes, favorites, pending, held, pendingFavorites] =
-        await Promise.all([
-          readSettings(),
-          readRecipes(),
-          readFavorites(),
-          listPending(),
-          heldDeletions(),
-          this.ownPendingFavorites(),
-        ]);
+      const [
+        settings,
+        recipes,
+        favorites,
+        pending,
+        held,
+        pendingFavorites,
+        updates,
+      ] = await Promise.all([
+        readSettings(),
+        readRecipes(),
+        readFavorites(),
+        listPending(),
+        heldDeletions(),
+        this.ownPendingFavorites(),
+        this.ownUpdates(),
+      ]);
       if (!settings && !recipes && !favorites) return;
       // Nur übernehmen, solange nichts Verbindliches geladen ist
       if (this.dataSource !== "none") return;
@@ -379,8 +538,11 @@ export const useRecipeStore = defineStore("recipe", {
         this.roleKnown = true;
       }
       if (recipes) {
-        this.recipes = withoutHeld(markListRows(recipes, pending), held);
         this.listRevisions = {};
+        this.recipes = withoutHeld(
+          this.withUpdates(markListRows(recipes, pending), updates),
+          held,
+        );
       }
       if (favorites) {
         this.favorites = withPendingFavorites(favorites, pendingFavorites);
@@ -443,9 +605,13 @@ export const useRecipeStore = defineStore("recipe", {
       const val = await readRecipes();
       if (val) {
         const pending = await listPending();
+        const updates = await this.ownUpdates();
         const held = await heldDeletions();
         this.recipes = withoutHeld(
-          this.withPendingIds(markListRows(val, pending), pending),
+          this.withUpdates(
+            this.withPendingIds(markListRows(val, pending), pending),
+            updates,
+          ),
           held,
         );
         return "cache";
@@ -582,6 +748,7 @@ export const useRecipeStore = defineStore("recipe", {
     forgetRecipe(uuid: string) {
       noteDeleted(uuid);
       void this.forgetUpdate(uuid);
+      delete this.updateStates[uuid];
       this.pendingIds = this.pendingIds.filter((id) => id !== uuid);
       this.rejectedIds = this.rejectedIds.filter((id) => id !== uuid);
       const index = this.recipes.findIndex((r) => r.recipe_uuid === uuid);
@@ -707,6 +874,8 @@ export const useRecipeStore = defineStore("recipe", {
       } catch (e) {
         console.warn("Conflicting change not kept on this device", e);
       }
+      // Liste zeigt die lokale Fassung mit Kennzeichen „Konflikt“ (12.6)
+      await this.refreshUpdates();
     },
 
     /** Vom Backend angelegtes Rezept in Liste und Cache übernehmen. */
@@ -742,12 +911,35 @@ export const useRecipeStore = defineStore("recipe", {
           this.listRevisions = revisions;
         },
         isPending: (uuid) => this.pendingIds.includes(uuid),
+        hasOpenUpdate: (uuid) => uuid in this.updateStates,
+        readOpenUpdate: async (uuid) => {
+          const sub = await this.knownSub();
+          if (!sub) return null;
+          return readPendingUpdate(sub, uuid).catch(() => null);
+        },
+        onLocalUpdate: (uuid, update) => this.onLocalUpdate(uuid, update),
         clearRejected: (uuid) => {
           this.rejectedIds = this.rejectedIds.filter((id) => id !== uuid);
         },
         saveRecipes: () => this.saveRecipes(),
         loadRecipeDetailFromApi: (id) => this.loadRecipeDetailFromApi(id),
       };
+    },
+
+    /**
+     * Änderung vorgemerkt (12.6): Kennzeichen „geändert“ (`conflict` und
+     * `gone` bleiben), keine Listen-Revision mehr (die Zeile zeigt die lokale
+     * Fassung). War der Eintrag schon offen und besteht eine Sitzung, geht er
+     * gleich raus; nach einem Ausfall wartet er auf den nächsten Auslöser.
+     */
+    onLocalUpdate(uuid: string, update: LocalUpdate) {
+      this.updateStates[uuid] = { state: update.state ?? "changed" };
+      delete this.listRevisions[uuid];
+      if (update.queued === "edited" && !update.state) {
+        void isAuthenticated().then((valid) => {
+          if (valid) void this.transferPending();
+        });
+      }
     },
 
     /**
@@ -857,6 +1049,8 @@ export const useRecipeStore = defineStore("recipe", {
       const seq = startListFetch();
       const items = await recipeApi.listAll();
       const { pending, deleted } = await readPending();
+      // Offene Änderungen (12.6) überlagern die Zeilen des Servers
+      const updates = await this.ownUpdates();
       // Zum Löschen vorgemerkte (Rückgängig, ausstehend) nicht wieder zeigen;
       // zuletzt gelesen, danach läuft alles ohne `await` bis zur Zuweisung
       const held = await heldDeletions();
@@ -866,7 +1060,10 @@ export const useRecipeStore = defineStore("recipe", {
       const merged = mergeFetched(seq, fromApi);
       if (!merged) return;
       // Vorgemerkte (noch nicht übertragene) Rezepte bleiben sichtbar.
-      this.recipes = withoutHeld(this.withPendingIds(merged, pending), held);
+      this.recipes = withoutHeld(
+        this.withUpdates(this.withPendingIds(merged, pending), updates),
+        held,
+      );
       void writeRecipes(deepCopyJSON(this.recipes));
       // Revision direkt aus der API-Liste, nie über das `Recipe` (O16)
       const revisions = new Map(listed.map((item) => [item.id, item.revision]));

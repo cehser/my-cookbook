@@ -19,14 +19,18 @@ import {
   IncompleteRecipeError,
   listItemToRecipe,
   recipeToPayload,
+  withoutListOnly,
 } from "@/js/recipeMapping";
 import { generateUUID } from "@/js/uuid";
+import type { PendingUpdate } from "@/store/pendingUpdates";
 import {
   loadCompleteEntry as loadEntry,
   type CompleteEntry,
 } from "@/store/recipeDetails";
 import {
   saveChange,
+  type KnownState,
+  type LocalUpdate,
   type SaveCondition,
   type SaveResult,
 } from "@/store/saveRecipe";
@@ -40,6 +44,15 @@ export interface RevisionHost {
   setRevisions: (revisions: Record<string, string>) => void;
   /** Rezept vorgemerkt (`pendingIds`)? */
   isPending: (uuid: string) => boolean;
+  /**
+   * Offene vorgemerkte Änderung (`updateStates`, 12.6)? Dann zeigt die Liste
+   * deren Fassung; Serverantworten gehen nur in den Detail-Cache.
+   */
+  hasOpenUpdate: (uuid: string) => boolean;
+  /** Offener Eintrag in `pendingUpdates` (IDB, Editor und Ansicht) oder `null` */
+  readOpenUpdate: (uuid: string) => Promise<PendingUpdate | null>;
+  /** Änderung vorgemerkt (`local` mit `update`): Kennzeichen setzen usw. */
+  onLocalUpdate: (uuid: string, update: LocalUpdate) => void;
   /** Ablehnung aufheben (`rejectedIds`) */
   clearRejected: (uuid: string) => void;
   /** `recipeStore.saveRecipes` */
@@ -60,17 +73,32 @@ export function keepListRevisions(
   const previous = host.revisions();
   const kept: Record<string, string> = {};
   for (const r of host.recipes()) {
+    // Überlagert (12.6): Die Zeile zeigt die lokale Fassung, nicht den Server
+    if (host.hasOpenUpdate(r.recipe_uuid)) continue;
     const revision = revisions.get(r.recipe_uuid) ?? previous[r.recipe_uuid];
     if (revision) kept[r.recipe_uuid] = revision;
   }
   host.setRevisions(kept);
 }
 
-/** Vollständige Fassung samt Revision (Editor, 12.4), siehe `loadCompleteEntry`. */
-export function loadCompleteEntry(
+/**
+ * Vollständige Fassung samt Revision (Editor, 12.4), siehe
+ * `loadCompleteEntry`. Eine offene vorgemerkte Änderung (12.6) geht vor:
+ * ihre Fassung, als Revision ihre `changeId` (die Revision, die der Server
+ * nach der Übertragung trägt; speichert der Editor, ändert er ohnehin nur
+ * den Eintrag).
+ */
+export async function loadCompleteEntry(
   host: RevisionHost,
   recipe: Recipe,
 ): Promise<CompleteEntry | null> {
+  const local = await host.readOpenUpdate(recipe.recipe_uuid);
+  if (local) {
+    return {
+      recipe: withoutListOnly(deepCopyJSON(local.recipe)),
+      revision: local.changeId,
+    };
+  }
   return loadEntry(recipe, {
     listRevision: host.revisions()[recipe.recipe_uuid],
     pending: host.isPending(recipe.recipe_uuid),
@@ -100,7 +128,9 @@ export function applySaved(
  * Fassung aus einer Serverantwort (409 beim bedingten Speichern, Bild
  * übernommen, Nährwerte; 12.4) samt Revision in Detail-Cache und Liste
  * übernehmen. `listRow`: Die Liste hält eine Listenzeile (Karte), sie bleibt
- * eine; sonst die vollständige Fassung wie nach `setRecipe`.
+ * eine; sonst die vollständige Fassung wie nach `setRecipe`. Mit offener
+ * vorgemerkter Änderung (12.6) nur in den Detail-Cache: Die Liste zeigt die
+ * lokale Fassung, bis der Eintrag erledigt ist.
  */
 export function noteServerVersion(
   host: RevisionHost,
@@ -109,6 +139,7 @@ export function noteServerVersion(
 ): void {
   const recipe = detailToRecipe(detail);
   void writeRecipeDetail(recipe, detail.revision);
+  if (host.hasOpenUpdate(recipe.recipe_uuid)) return;
   const recipes = host.recipes();
   const index = recipes.findIndex((r) => r.recipe_uuid === recipe.recipe_uuid);
   if (index < 0) return;
@@ -133,6 +164,11 @@ export function noteServerVersion(
   host.saveRecipes();
 }
 
+/** Was der Store über das Rezept weiß (für `saveChange`). */
+function known(host: RevisionHost, uuid: string): KnownState {
+  return { pending: host.isPending(uuid), update: host.hasOpenUpdate(uuid) };
+}
+
 /** Ablauf von `recipeStore.setRecipe`. */
 export async function saveRecipe(
   host: RevisionHost,
@@ -146,7 +182,7 @@ export async function saveRecipe(
   const result = await saveChange(
     copy,
     recipeToPayload(copy),
-    host.isPending(copy.recipe_uuid),
+    known(host, copy.recipe_uuid),
     condition,
   );
   if (result.status === "failed") {
@@ -154,6 +190,9 @@ export async function saveRecipe(
       noteServerVersion(host, result.error.current);
     }
     return result;
+  }
+  if (result.status === "local" && result.update) {
+    host.onLocalUpdate(copy.recipe_uuid, result.update);
   }
   // Detail-Cache aus der Antwort: Inhalt und Revision gehören zusammen
   if (result.status === "saved") {
@@ -183,7 +222,7 @@ export async function saveTags(
   const result = await saveChange(
     changed,
     { tags: [...tags] },
-    host.isPending(uuid),
+    known(host, uuid),
     baseRevision ? { baseRevision, revision: generateUUID() } : undefined,
   );
   if (result.status === "failed") {
@@ -191,6 +230,9 @@ export async function saveTags(
       noteServerVersion(host, result.error.current, { listRow: true });
     }
     return result;
+  }
+  if (result.status === "local" && result.update) {
+    host.onLocalUpdate(uuid, result.update);
   }
   if (result.status === "saved") {
     void writeRecipeDetail(

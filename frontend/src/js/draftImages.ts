@@ -254,6 +254,29 @@ export async function forgetRecipeImages(
   ]);
 }
 
+/**
+ * Fotos eines Rezepts auf eine andere ID umschlüsseln (12.6, „Meine als
+ * Kopie behalten“): Upload-Vormerkung und Entwurfsfotos des Nutzers gehen an
+ * `to`; eine schon vorhandene Upload-Vormerkung von `to` wird ergänzt. Wirft
+ * bei Schreibfehlern (dann bleibt die Quelle stehen).
+ */
+export async function moveRecipeImages(
+  sub: string,
+  from: string,
+  to: string,
+): Promise<void> {
+  const upload = await readEntry(uploadKey(sub, from), sub);
+  if (upload) {
+    await queueImageUploads(sub, to, fromEntry(upload));
+    await remove(uploadKey(sub, from));
+  }
+  const draft = await readEntry(draftKey(sub, from), sub);
+  if (draft) {
+    await set(draftKey(sub, to), { ...draft, uuid: to, savedAt: Date.now() });
+    await remove(draftKey(sub, from));
+  }
+}
+
 // --- Aufräumen (W.53) ---
 
 /**

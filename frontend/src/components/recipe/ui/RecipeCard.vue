@@ -14,6 +14,8 @@ import { useToast } from "@/composables/useToast";
 import { saveFailedMessage, saveFailedVariant } from "@/js/appendFeedback";
 import { ConflictError } from "@/api/client";
 import { formatRecipeTime } from "@/js/formatRecipeTime";
+import { needsDecision } from "@/js/localStatus";
+import { useLocalChange } from "@/composables/useLocalChange";
 
 /**
  * Rezeptkarte (H-05, H-06): Der Link umfasst nur Bild und Titel; Stern und
@@ -167,6 +169,16 @@ function openTags() {
 }
 
 const localStatus = computed(() => store.localStatus(props.recipe.recipe_uuid));
+const localReason = computed(() =>
+  localStatus.value === "updateRejected"
+    ? store.updateReason(props.recipe.recipe_uuid)
+    : "",
+);
+// Konflikt, gelöscht, abgelehnt: Kennzeichen öffnet das Sheet (Bearbeiter)
+const decidable = computed(
+  () => store.canEdit && needsDecision(localStatus.value),
+);
+const { decide } = useLocalChange();
 const menu = ref<InstanceType<typeof AppMenu> | null>(null);
 </script>
 
@@ -181,9 +193,10 @@ const menu = ref<InstanceType<typeof AppMenu> | null>(null);
 
       <div class="card-bottom" :class="{ 'card-body-compact': compact }">
         <LocalStatusBadge
-          v-if="localStatus"
+          v-if="localStatus && !decidable"
           class="card-local-badge"
           :status="localStatus"
+          :reason="localReason"
         />
         <!-- Nur Anzeige; geändert wird über das Menü -->
         <div v-if="!compact && tags.length" class="recipe-tags-floating">
@@ -224,6 +237,18 @@ const menu = ref<InstanceType<typeof AppMenu> | null>(null);
         </div>
       </div>
     </router-link>
+
+    <!-- Kennzeichen mit Entscheidung (12.6): Knopf, deshalb außerhalb des
+         Links (kein Knopf im Link), oben unter dem Stern -->
+    <div v-if="localStatus && decidable" class="card-decide">
+      <LocalStatusBadge
+        class="card-local-badge"
+        :status="localStatus"
+        :reason="localReason"
+        actionable
+        @decide="void decide(recipe.recipe_uuid)"
+      />
+    </div>
 
     <!-- Stern und Menü außerhalb des Links (H-06) -->
     <button
@@ -341,6 +366,22 @@ const menu = ref<InstanceType<typeof AppMenu> | null>(null);
 /* Nur auf diesem Gerät bzw. abgelehnt (LocalStatusBadge) */
 .card-local-badge {
   margin: 0 var(--space-2) var(--space-1);
+}
+
+/* Kennzeichen als Knopf (Konflikt, gelöscht, abgelehnt; 12.6): unter dem
+   Stern, über dem Bild; schmale Karten kürzen den Text (title zeigt ihn) */
+.card-decide {
+  position: absolute;
+  top: calc(var(--space-1) + var(--action-btn-size));
+  left: 0;
+  right: 0;
+  z-index: var(--z-actions);
+  pointer-events: none;
+}
+
+.card-decide .card-local-badge {
+  pointer-events: auto;
+  max-width: calc(100% - 2 * var(--space-2));
 }
 
 .recipe_title {

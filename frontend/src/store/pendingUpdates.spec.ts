@@ -368,8 +368,11 @@ describe("pendingUpdates: Übertragung (12.5)", () => {
       serverRevision: "fremd",
     });
     expect(puts()).toHaveLength(1);
-    expect(store.recipes[0].recipe_name).toBe("Von anderem Gerät");
-    expect(store.listRevisions.r1).toBe("fremd");
+    // 12.6: Liste zeigt die eigene Fassung mit Kennzeichen „Konflikt“, die
+    // Serverfassung liegt im Eintrag (und im Detail-Cache)
+    expect(store.recipes[0].recipe_name).toBe("Meins");
+    expect(store.localStatus("r1")).toBe("conflict");
+    expect(store.listRevisions.r1).toBeUndefined();
   });
 
   it("422: `rejected` mit Klartext des Servers", async () => {
@@ -538,10 +541,12 @@ describe("pendingUpdates: PUT nach dem Anlegen (12.5)", () => {
       server: { recipe_name: "Von anderem Gerät" },
       serverRevision: "fremd",
     });
-    // Liste: Serverfassung, nicht mehr vorgemerkt; Meldung wie bisher
-    expect(store.recipes[0].recipe_name).toBe("Von anderem Gerät");
+    // Liste: nicht mehr vorgemerkt, aber eigene Fassung mit „Konflikt“
+    // (12.6); Meldung wie bisher
+    expect(store.recipes[0].recipe_name).toBe("Dann");
+    expect(store.localStatus("n1")).toBe("conflict");
     expect(store.pendingIds).toEqual([]);
-    expect(store.listRevisions.n1).toBe("fremd");
+    expect(store.listRevisions.n1).toBeUndefined();
     expect(store.transferReport?.updateRejected).toEqual([
       { recipe_name: "Dann", error: expect.any(ConflictError) },
     ]);
@@ -573,9 +578,8 @@ describe("pendingUpdates: PUT nach dem Anlegen (12.5)", () => {
       baseRevision: "g1",
       serverRevision: "fremd",
     });
-    expect(store.recipes.map((r) => r.recipe_name)).toEqual([
-      "Von anderem Gerät",
-    ]);
+    expect(store.recipes.map((r) => r.recipe_name)).toEqual(["Meins"]);
+    expect(store.localStatus("n1")).toBe("conflict");
   });
 });
 
@@ -640,7 +644,8 @@ describe("pendingUpdates: Übergabe aus `pendingCreates` (12.5, Nacharbeit 1)", 
       baseRevision: "g1",
       serverRevision: "fremd",
     });
-    expect(store.recipes[0].recipe_name).toBe("Von anderem Gerät");
+    expect(store.recipes[0].recipe_name).toBe("Meins");
+    expect(store.localStatus("n1")).toBe("conflict");
     expect(store.pendingIds).toEqual([]);
     expect(store.transferReport?.updateRejected).toEqual([
       { recipe_name: "Meins", error: expect.any(ConflictError) },

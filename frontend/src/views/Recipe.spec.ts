@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import { ref } from "vue";
 import type { Recipe } from "@/types/recipe";
+import type { LocalStatus } from "@/js/localStatus";
 import { canEdit } from "@/auth/role";
 import type { Settings } from "@/types/settings";
 
@@ -14,7 +15,9 @@ const { store, push, toast, current, view, recent } = vi.hoisted(() => ({
     recipeListSource: null as "api" | "cache" | "none" | null,
     canEdit: false,
     canDelete: (() => false) as (r: Recipe) => boolean,
-    localStatus: (() => null) as (id: string) => "pending" | "rejected" | null,
+    localStatus: (() => null) as (id: string) => LocalStatus | null,
+    updateReason: (() => "") as (id: string) => string,
+    updateStates: {} as Record<string, { state: string; reason?: string }>,
     scheduleDelete: vi.fn(),
     undoDelete: vi.fn(),
     addFavorite: vi.fn(),

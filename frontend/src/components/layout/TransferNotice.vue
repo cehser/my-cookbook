@@ -1,14 +1,22 @@
 <script setup lang="ts">
-// Meldet das Ergebnis der Übertragung vorgemerkter Rezepte, abgelehnte
-// verzögerte Löschungen (U.18) und verworfene Foto-Uploads (7.1) als Toast. Liegt innerhalb von <BApp>, weil
-// useToast den Orchestrator von BApp braucht.
+// Meldet das Ergebnis der Übertragung vorgemerkter Rezepte und Änderungen
+// (12.6), abgelehnte verzögerte Löschungen (U.18) und verworfene
+// Foto-Uploads (7.1) als Toast. Liegt innerhalb von <BApp>, weil useToast
+// den Orchestrator von BApp braucht. Ein Konflikt öffnet nie selbst ein
+// Sheet: Der Toast bietet „Ansehen“ (Konzept 12 3.2).
 import { watch } from "vue";
 import { useRecipeStore } from "@/store/recipeStore";
 import { useToast } from "@/composables/useToast";
-import { deleteFailedMessage, transferToasts } from "@/js/appendFeedback";
+import { useLocalChange } from "@/composables/useLocalChange";
+import {
+  deleteFailedMessage,
+  transferToasts,
+  updateTransferToasts,
+} from "@/js/appendFeedback";
 
 const store = useRecipeStore();
 const { toast } = useToast();
+const { decide } = useLocalChange();
 
 watch(
   () => store.transferReport,
@@ -16,6 +24,26 @@ watch(
     if (!report) return;
     for (const { message, variant } of transferToasts(report)) {
       toast(message, variant);
+    }
+  },
+);
+
+// Vorgemerkte Änderungen (12.6): übertragen, abgelehnt, Entscheidung nötig
+watch(
+  () => store.updateReport,
+  (report) => {
+    if (!report) return;
+    const first = report.decide[0];
+    for (const { message, variant, decide: ask } of updateTransferToasts(
+      report,
+    )) {
+      toast(
+        message,
+        variant,
+        ask && first
+          ? { action: { label: "Ansehen", onClick: () => void decide(first) } }
+          : undefined,
+      );
     }
   },
 );

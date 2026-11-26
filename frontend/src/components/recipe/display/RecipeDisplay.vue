@@ -21,6 +21,7 @@ import RecipeNotes from "@/components/recipe/display/RecipeNotes.vue";
 import RecipeNutrition from "@/components/recipe/display/RecipeNutrition.vue";
 import RecipeSource from "@/components/recipe/display/RecipeSource.vue";
 import { effectiveSections } from "@/js/recipeSections";
+import type { LocalStatus } from "@/js/localStatus";
 import type { Recipe } from "@/types/recipe";
 
 const props = withDefaults(
@@ -30,7 +31,11 @@ const props = withDefaults(
     imageSrc: string;
     editMode?: boolean;
     /** Kennzeichnung im Kopf (`store.localStatus`), wie an der Karte */
-    localStatus?: "pending" | "rejected" | null;
+    localStatus?: LocalStatus | null;
+    /** Grund einer abgelehnten Änderung (12.6) */
+    localReason?: string;
+    /** Kennzeichen als Knopf, wenn eine Entscheidung nötig ist (12.6) */
+    localActionable?: boolean;
     /** Rezeptname als `h1` der Seite; in der Vorschau des Editors `h2` */
     titleTag?: "h1" | "h2";
     /** Knopf „Neu schätzen“ an veralteten Nährwerten (13.2), `null` = keiner */
@@ -41,12 +46,14 @@ const props = withDefaults(
   {
     editMode: false,
     localStatus: null,
+    localReason: "",
+    localActionable: false,
     titleTag: "h1",
     nutritionAction: null,
     withNutrition: true,
   },
 );
-const emit = defineEmits<{ "estimate-nutrition": [] }>();
+const emit = defineEmits<{ "estimate-nutrition": []; "decide-local": [] }>();
 
 // Portionen: nur Anzeige, das Rezept bleibt unverändert
 const { portions, unit, factor, hasYields, setPortions } = usePortions(
@@ -60,6 +67,8 @@ const headerProps = computed(() => ({
   recipe: props.recipe,
   imageSrc: props.imageSrc,
   localStatus: props.localStatus,
+  localReason: props.localReason,
+  localActionable: props.localActionable,
   portions: hasYields.value ? portions.value : null,
   unit: hasYields.value ? unit.value : null,
 }));
@@ -234,7 +243,11 @@ defineExpose({ reinitObserver, scaling });
       <!-- Right Column: Recipe Content -->
       <div class="steps-column">
         <div class="card rounded-0">
-          <RecipeHeader v-bind="headerProps" :title-tag="titleTag" />
+          <RecipeHeader
+            v-bind="headerProps"
+            :title-tag="titleTag"
+            @decide="emit('decide-local')"
+          />
 
           <div class="card-body">
             <RecipeNutrition
@@ -266,7 +279,11 @@ defineExpose({ reinitObserver, scaling });
   <div v-else class="recipe-container mobile-view">
     <div class="recipe-content">
       <div class="card rounded-0">
-        <RecipeHeader v-bind="headerProps" :title-tag="titleTag" />
+        <RecipeHeader
+          v-bind="headerProps"
+          :title-tag="titleTag"
+          @decide="emit('decide-local')"
+        />
         <div class="card-body">
           <RecipeNutrition
             v-if="withNutrition && !editMode"
