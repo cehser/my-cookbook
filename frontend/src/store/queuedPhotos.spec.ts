@@ -49,6 +49,7 @@ vi.mock("@/api/recipes", () => ({
   },
 }));
 
+import { get } from "idb-keyval";
 import { queueImageUploads } from "@/js/draftImages";
 import { queueUpdate } from "@/store/pendingUpdates";
 import { useRecipeStore } from "@/store/recipeStore";
@@ -169,6 +170,39 @@ describe("refreshQueuedPhotos", () => {
     await refresh();
     expect(urls).toEqual({ r1: "blob:test/1" });
     expect(createObjectURL).toHaveBeenCalledTimes(1);
+  });
+
+  it("während eines Abgleichs vorgemerkt: die ältere Lesung verdrängt das neue Foto nicht (Nacharbeit 1)", async () => {
+    await queueImageUploads("user-a", "r1", { photo: jpeg("alt") });
+    await refresh();
+    expect(urls).toEqual({ r1: "blob:test/1" });
+
+    // Abgleich liest den alten Eintrag, die Antwort kommt erst später
+    const key = "imageUploads:user-a:r1";
+    const stale = structuredClone(idb.data.get(key));
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    vi.mocked(get).mockClear();
+    vi.mocked(get).mockImplementationOnce(async () => {
+      await gate;
+      return stale;
+    });
+    const running = refresh();
+    await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+
+    // Editor speichert ein neues Foto und zeigt es sofort
+    const photo = jpeg("neu");
+    const id = await queueImageUploads("user-a", "r1", { photo });
+    noteQueuedPhoto({ uuid: "r1", photo, id: id! }, apply);
+    expect(urls).toEqual({ r1: "blob:test/2" });
+
+    release();
+    await running;
+
+    expect(urls).toEqual({ r1: "blob:test/2" });
+    expect(revokeObjectURL).not.toHaveBeenCalledWith("blob:test/2");
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:test/1");
+    expect(createObjectURL).toHaveBeenCalledTimes(2);
   });
 
   it("gleichzeitige Aufrufe: ein Nachlauf, keine doppelten URLs", async () => {

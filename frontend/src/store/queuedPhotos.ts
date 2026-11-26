@@ -29,6 +29,8 @@ interface Shown {
 const shown = new Map<string, Shown>();
 let inFlight: Promise<void> | null = null;
 let rerun = false;
+/** Während der laufenden Lesung per `noteQueuedPhoto` gezeigte Rezepte */
+const notedDuringRead = new Set<string>();
 
 function revoke(entry: Shown | undefined) {
   if (entry?.url) URL.revokeObjectURL(entry.url);
@@ -65,19 +67,25 @@ export function refreshQueuedPhotos(
     try {
       do {
         rerun = false;
+        notedDuringRead.clear();
         const queued = sub ? await listQueuedPhotos(sub) : [];
+        // Während der Lesung vorgemerkt (`noteQueuedPhoto`): Die Lesung kann
+        // älter sein, sie entscheidet darüber nicht; der Nachlauf liest neu
         const ids = new Set(queued.map((q) => q.uuid));
         for (const [uuid, entry] of shown) {
-          if (ids.has(uuid)) continue;
+          if (ids.has(uuid) || notedDuringRead.has(uuid)) continue;
           revoke(entry);
           shown.delete(uuid);
         }
-        for (const q of queued) show(q);
+        for (const q of queued) {
+          if (!notedDuringRead.has(q.uuid)) show(q);
+        }
         apply(urls());
       } while (rerun);
     } finally {
       inFlight = null;
       rerun = false;
+      notedDuringRead.clear();
     }
   })();
   return inFlight;
@@ -86,13 +94,20 @@ export function refreshQueuedPhotos(
 /**
  * Eben vorgemerktes Foto sofort zeigen (Editor nach dem Speichern), ohne auf
  * die nächste Lesung zu warten. `id` ist die Kennung aus
- * `queueImageUploads`; der nächste Abgleich behält die URL dann.
+ * `queueImageUploads`; der nächste Abgleich behält die URL dann. Läuft
+ * gerade ein Abgleich, übergeht er dieses Rezept (seine Lesung kann vor dem
+ * Vormerken liegen) und liest danach erneut (Nacharbeit 1).
  */
 export function noteQueuedPhoto(
   photo: QueuedPhoto,
   apply: (urls: QueuedPhotoUrls) => void,
 ): void {
   show(photo);
+  if (inFlight) {
+    // Laufender Abgleich hat womöglich vor dem Vormerken gelesen
+    notedDuringRead.add(photo.uuid);
+    rerun = true;
+  }
   apply(urls());
 }
 
@@ -100,6 +115,7 @@ export function noteQueuedPhoto(
 export function resetQueuedPhotos(): void {
   for (const entry of shown.values()) revoke(entry);
   shown.clear();
+  notedDuringRead.clear();
   inFlight = null;
   rerun = false;
 }
