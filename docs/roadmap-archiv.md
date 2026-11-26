@@ -74,6 +74,7 @@ Erledigte und verworfene Punkte aus [ROADMAP.md](../ROADMAP.md), wörtlich über
 - [x] W.73 `recipeStore.ts` (966 → 844 Z.) und `Edit.vue` (603 → 476 Z.) geschnitten: `store/listRevisions.ts` (`RevisionHost`), `composables/useEditSave.ts`; Verhalten und Specs unverändert · 2026-11-24 · f5aa35c · [Bericht](docs/tasks/W.73.bericht.md)
 - [x] W.74 Logzeilen `revision_conflict`/`revision_replay` beim bedingten PUT (IDs, Revisionen, `last_writer`, Alter, `sub[:8]`, keine Inhalte) zur Messung von O5; Zählen vor jedem Deploy (Docker-Logs gehen mit dem Container verloren) · 2026-11-24 · 39c64ff · [Bericht](docs/tasks/W.74.bericht.md)
 - [x] W.75 `detailToRecipe`: API-Felder (`lastUpdated`, `recipe_uuid`, `recipe_name`, `tags`) gewinnen gegen Altfelder in `data` · 2026-11-24 · df6ee53 · [Bericht](docs/tasks/W.75.bericht.md)
+- [x] W.78 CI rot behoben: autouse-Fixture setzt `images.UPLOAD_DIR` je Test auf ein Temp-Verzeichnis (ein Bildtest schrieb nach `/app/uploads`; Windows legte `C:pp` still an), Gegenprobe mit nicht anlegbarem `UPLOAD_DIR` · 2026-11-26 · 056b25f · [Bericht](docs/tasks/W.78.bericht.md)
 - ~~W.76 nginx-Location mit längerem Timeout für `migrate-images`~~ verworfen 2026-11-24: nicht benötigt, Sammelmigration committet seit W.58 je Rezept (PO)
 - ~~W.51 `name: my-cookbook` in `docker-compose.yml.example`~~ verworfen 2026-11-24: nicht benötigt (PO)
 - [x] W.34 Karten kennzeichnen „Nur auf diesem Gerät“ / „Vom Server abgelehnt“ (`store.localStatus`), auch kompakt · 2026-11-18 · `957605a`
