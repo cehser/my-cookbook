@@ -18,8 +18,8 @@ import {
   LocalReadError,
   LocalSaveError,
   NotSignedInError,
-  type TransferReport,
 } from "@/store/pendingCreates";
+import type { TransferReport } from "@/store/createTransfer";
 import { LostAnswerError } from "@/store/saveRecipe";
 import type { Recipe } from "@/types/recipe";
 import type { ConfirmOptions } from "@/composables/useConfirm";
