@@ -5,7 +5,8 @@
  * dann Upload, sobald der Server das Rezept hat). Hält `Edit.vue` schlank.
  */
 
-import { computed, onBeforeUnmount, ref, watch, type Ref } from "vue";
+import { computed, ref, watch, type Ref } from "vue";
+import { STORAGE_LOW_TEXT, storageLow } from "@/js/storageQuota";
 import { useDraftImages } from "@/composables/useDraftImages";
 import { useToast } from "@/composables/useToast";
 import { useRecipeStore } from "@/store/recipeStore";
@@ -90,13 +91,18 @@ export function useEditImages({
     },
   );
 
-  // Gespeichertes Foto bis zum Neuladen des Rezepts anzeigen (Upload im Hintergrund)
-  const committedPhoto = ref<string | null>(null);
-  const pictureSrc = computed(() =>
-    committedPhoto.value === null ? ownPictureSrc.value : committedPhoto.value,
-  );
-  onBeforeUnmount(() => {
-    if (committedPhoto.value) URL.revokeObjectURL(committedPhoto.value);
+  // Ein gespeichertes, noch nicht hochgeladenes Foto kommt aus der
+  // Upload-Vormerkung (`store.queuedPhotos` über `ownPictureSrc`, 12.8)
+  const pictureSrc = ownPictureSrc;
+
+  // Wenig Speicher frei: Hinweis vor dem Ablegen eines Fotos (12.8)
+  function checkStorage() {
+    void storageLow().then((low) => {
+      if (low) toast(STORAGE_LOW_TEXT, "warning");
+    });
+  }
+  watch([file, sources], ([f, s], [fBefore, sBefore]) => {
+    if ((f && f !== fBefore) || s.length > sBefore.length) checkStorage();
   });
 
   /** Felder leeren; löscht damit auch die Fotos im Entwurf. */
@@ -147,18 +153,17 @@ export function useEditImages({
     if (isEmptyImages(images)) return;
     let queued = false;
     if (sub.value) {
+      checkStorage();
       try {
-        await queueImageUploads(sub.value, id, images);
+        const photoId = await queueImageUploads(sub.value, id, images);
         queued = true;
+        // Sofort zeigen, nicht erst nach der nächsten Lesung der Vormerkung
+        if (photoId && images.photo !== undefined) {
+          store.noteQueuedPhoto(id, images.photo, photoId);
+        }
       } catch (e) {
         console.warn("Fotos nicht vorgemerkt", e);
       }
-    }
-    if (images.photo !== undefined) {
-      if (committedPhoto.value) URL.revokeObjectURL(committedPhoto.value);
-      committedPhoto.value = images.photo
-        ? URL.createObjectURL(images.photo)
-        : "";
     }
     clear();
     if (status === "local") {

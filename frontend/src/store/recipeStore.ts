@@ -86,6 +86,11 @@ import {
 import { scheduleIdbCleanup } from "@/store/idbCleanup";
 import type { ImageUploadReport } from "@/store/imageUploads";
 import {
+  noteQueuedPhoto,
+  refreshQueuedPhotos,
+  type QueuedPhotoUrls,
+} from "@/store/queuedPhotos";
+import {
   commitDelete,
   flushDueDeletes,
   scheduleDelete,
@@ -187,6 +192,12 @@ export const useRecipeStore = defineStore("recipe", {
     deleteRejected: null as DeleteRejected | null,
     /** Letzter Upload vorgemerkter Fotos mit verworfenen Einträgen (für Toasts, 7.1) */
     imageUploadReport: null as ImageUploadReport | null,
+    /**
+     * Vorgemerkte Titelfotos (12.8, `store/queuedPhotos.ts`): Rezept-ID →
+     * Object-URL bzw. `""` (Entfernen vorgemerkt). Geht in der Anzeige vor
+     * dem Serverfoto; gesetzt nur über `refreshQueuedPhotos`/`noteQueuedPhoto`.
+     */
+    queuedPhotos: {} as QueuedPhotoUrls,
   }),
 
   getters: {
@@ -435,14 +446,28 @@ export const useRecipeStore = defineStore("recipe", {
       return keepMine(this.localUpdateHost(), uuid);
     },
 
-    /** „Meine verwerfen“ bzw. „Verwerfen“: Eintrag weg, Serverstand. */
-    discardMine(uuid: string): Promise<DecisionResult> {
-      return discardMine(this.localUpdateHost(), uuid);
+    /**
+     * „Meine verwerfen“ bzw. „Verwerfen“: Eintrag weg, Serverstand (samt
+     * Upload-Vormerkung, also wieder das Serverfoto).
+     */
+    async discardMine(uuid: string): Promise<DecisionResult> {
+      try {
+        return await discardMine(this.localUpdateHost(), uuid);
+      } finally {
+        await this.refreshQueuedPhotos();
+      }
     },
 
-    /** „Meine als Kopie behalten“ (Konflikt): eigene Fassung als neues Rezept. */
-    keepAsCopy(uuid: string): Promise<DecisionResult> {
-      return keepAsCopy(this.localUpdateHost(), uuid);
+    /**
+     * „Meine als Kopie behalten“ (Konflikt): eigene Fassung als neues Rezept;
+     * das vorgemerkte Foto geht mit an die Kopie.
+     */
+    async keepAsCopy(uuid: string): Promise<DecisionResult> {
+      try {
+        return await keepAsCopy(this.localUpdateHost(), uuid);
+      } finally {
+        await this.refreshQueuedPhotos();
+      }
     },
 
     /** „Wieder anlegen“ (auf dem Server gelöscht): gleiche ID, O8. */
@@ -469,9 +494,35 @@ export const useRecipeStore = defineStore("recipe", {
      * `sub` geschieht nichts.
      */
     async uploadQueuedImages(): Promise<ImageUploadReport> {
-      return uploadOwnImages(await this.knownSub(), (uuid, imageId) => {
-        const recipe = this.recipes.find((r) => r.recipe_uuid === uuid);
-        if (recipe) recipe.first_image_id = imageId;
+      try {
+        return await uploadOwnImages(await this.knownSub(), (uuid, imageId) => {
+          const recipe = this.recipes.find((r) => r.recipe_uuid === uuid);
+          if (recipe) recipe.first_image_id = imageId;
+        });
+      } finally {
+        // Hochgeladen bzw. verworfen: wieder das Serverfoto
+        await this.refreshQueuedPhotos();
+      }
+    },
+
+    /**
+     * Vorgemerkte Titelfotos neu lesen (12.8): beim Laden, nach dem Upload,
+     * nach Verwerfen und Löschen. Fehler bleiben still.
+     */
+    async refreshQueuedPhotos(): Promise<void> {
+      try {
+        await refreshQueuedPhotos(await this.knownSub(), (urls) => {
+          this.queuedPhotos = urls;
+        });
+      } catch (e) {
+        console.warn("Queued photos not readable", e);
+      }
+    },
+
+    /** Eben vorgemerktes Foto sofort zeigen (Editor, `queueImageUploads`). */
+    noteQueuedPhoto(uuid: string, photo: Blob | null, id: string) {
+      noteQueuedPhoto({ uuid, photo, id }, (urls) => {
+        this.queuedPhotos = urls;
       });
     },
 
@@ -483,6 +534,8 @@ export const useRecipeStore = defineStore("recipe", {
       const auth = await ensureAuth();
       await preliminary;
       this.userSub = await currentUserSub().catch(() => null);
+      // Vorgemerkte Fotos zeigen (12.8), auch ohne Netz und vor dem Upload
+      void this.refreshQueuedPhotos();
       if (loginFollows(auth)) {
         // Login folgt (Guard bzw. onRejected): kein Offline-Banner.
         if (this.dataSource === "cache") this.dataSource = "none";
@@ -565,8 +618,9 @@ export const useRecipeStore = defineStore("recipe", {
     },
 
     /** Entwurfsfotos und Upload-Vormerkung eines gelöschten Rezepts (7.1). */
-    forgetImages(uuid: string): Promise<void> {
-      return forgetImages(this, uuid);
+    async forgetImages(uuid: string): Promise<void> {
+      await forgetImages(this, uuid);
+      await this.refreshQueuedPhotos();
     },
 
     /** Vorgemerkte Änderung eines gelöschten Rezepts verwerfen (still). */

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
-import { ref } from "vue";
+import { computed, reactive, ref } from "vue";
 import type { Recipe } from "@/types/recipe";
 
 // 7.1: Anlegen erst beim Speichern (Modus „neu“) und Fotos im Entwurf
@@ -19,6 +19,12 @@ const { store, toast, choose, confirm, router, route, current, leave, idb } =
       loadCompleteRecipe: vi.fn(),
       uploadQueuedImages: vi.fn(),
       localStatus: (() => null) as (id: string) => "pending" | null,
+      // Vorgemerkte Fotos (12.8); der Mock von `useRecipeHelper` macht das
+      // Objekt reaktiv und legt es vor das Bild des Rezepts
+      queuedPhotos: {} as Record<string, string>,
+      noteQueuedPhoto(uuid: string, photo: Blob | null) {
+        this.queuedPhotos[uuid] = photo ? `blob:queued-${uuid}` : "";
+      },
     },
     toast: vi.fn(),
     choose: vi.fn(),
@@ -47,21 +53,29 @@ vi.mock("@/composables/useConfirm", () => ({
 }));
 // Wie der echte Helfer: Ein Rezept, das nicht in der Liste steht, lädt er
 // nicht (kein GET); `isLoaded` bleibt dann `false`
-vi.mock("@/composables/useRecipeHelper", () => ({
-  useRecipeHelper: () => ({
-    current_recipe: ref(current.value),
-    isLoaded: ref(current.value !== null),
-    loadedRevision: ref("rev-1"),
-    loadFailed: ref(false),
-    do_recalc: ref(false),
-    selected: ref(0),
-    picture_src: ref(""),
-    own_picture_src: ref(current.picture),
-    setYieldsUnit: vi.fn(),
-    setYieldsValue: vi.fn(),
-    loadRecipe: vi.fn(),
-  }),
-}));
+vi.mock("@/composables/useRecipeHelper", () => {
+  store.queuedPhotos = reactive(store.queuedPhotos);
+  return {
+    useRecipeHelper: () => {
+      const id = current.value?.recipe_uuid ?? "";
+      const picture = current.picture;
+      return {
+        current_recipe: ref(current.value),
+        isLoaded: ref(current.value !== null),
+        loadedRevision: ref("rev-1"),
+        loadFailed: ref(false),
+        do_recalc: ref(false),
+        selected: ref(0),
+        picture_src: ref(""),
+        // Vorgemerktes Foto vor dem Bild des Rezepts (wie der echte Helfer)
+        own_picture_src: computed(() => store.queuedPhotos[id] ?? picture),
+        setYieldsUnit: vi.fn(),
+        setYieldsValue: vi.fn(),
+        loadRecipe: vi.fn(),
+      };
+    },
+  };
+});
 vi.mock("@/composables/useEditHistory", () => ({
   useEditHistory: (
     _s: unknown,
@@ -98,6 +112,7 @@ import {
   writeNewRecipeDraft,
 } from "@/composables/useNewRecipe";
 import EditView from "./Edit.vue";
+import { resetStorageQuota, STORAGE_LOW_TEXT } from "@/js/storageQuota";
 
 const wrappers: VueWrapper[] = [];
 
@@ -190,6 +205,9 @@ beforeEach(() => {
   });
   store.userSub = "user-a";
   store.recipes = [];
+  for (const id of Object.keys(store.queuedPhotos)) {
+    delete store.queuedPhotos[id];
+  }
   current.picture = "";
   localStorage.clear();
   idb.clear();
@@ -578,6 +596,58 @@ describe("Edit: Fotos im Entwurf eines bestehenden Rezepts", () => {
     // Der fremde Entwurf bleibt unangetastet
     expect(draftKeys()).toEqual(["draft:user-b:r1"]);
     expect(idbKeys()).toEqual(["draftBase:user-b:r1", "draftImages:user-b:r1"]);
+  });
+});
+
+describe("Edit: vorgemerktes Foto und Speicher (12.8)", () => {
+  const preview = (w: VueWrapper) => w.find(".edit-image img");
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    resetStorageQuota();
+  });
+
+  it.each(["saved", "local"] as const)(
+    "nach dem Speichern zeigt der Editor das vorgemerkte Foto (%s)",
+    async (status) => {
+      store.setRecipe.mockResolvedValue({ status });
+      current.picture = "/i/img-alt";
+      const w = await open("r1", { flagged: false, existing: EXISTING });
+      expect(preview(w).attributes("src")).toBe("/i/img-alt");
+
+      await chooseImage(w);
+      await save(w);
+
+      expect(idbKeys()).toContain("imageUploads:user-a:r1");
+      // Felder leer, Vorschau aus der Upload-Vormerkung statt `committedPhoto`
+      expect(w.text()).not.toContain("Auswahl aufheben");
+      expect(preview(w).attributes("src")).toBe("blob:queued-r1");
+    },
+  );
+
+  it("wenig Speicher frei: Hinweis beim Wählen eines Fotos, einmal je Sitzung", async () => {
+    resetStorageQuota();
+    vi.stubGlobal("navigator", {
+      ...navigator,
+      storage: {
+        estimate: vi.fn(async () => ({ quota: 100, usage: 90 })),
+      },
+    });
+    const w = await open("r1", { flagged: false, existing: EXISTING });
+
+    await chooseImage(w, "a.jpg");
+    await chooseImage(w, "b.jpg");
+
+    const warnings = toast.mock.calls.filter(([t]) => t === STORAGE_LOW_TEXT);
+    expect(warnings).toEqual([[STORAGE_LOW_TEXT, "warning"]]);
+  });
+
+  it("genug Speicher bzw. ohne API: kein Hinweis", async () => {
+    resetStorageQuota();
+    vi.stubGlobal("navigator", { ...navigator, storage: undefined });
+    const w = await open("r1", { flagged: false, existing: EXISTING });
+    await chooseImage(w);
+    expect(toast).not.toHaveBeenCalledWith(STORAGE_LOW_TEXT, "warning");
   });
 });
 

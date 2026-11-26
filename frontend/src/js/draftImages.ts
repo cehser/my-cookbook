@@ -19,6 +19,7 @@
 
 import { del, get, keys, set } from "idb-keyval";
 import { sameUser } from "@/auth/userId";
+import { generateUUID } from "@/js/uuid";
 
 /** Obergrenze je Entwurf (Foto plus Vorlagenseiten). */
 export const MAX_DRAFT_IMAGE_BYTES = 25 * 1024 * 1024;
@@ -42,6 +43,11 @@ interface StoredEntry {
   uuid: string;
   /** Zeitpunkt des Schreibens (ms, nur Entwurfsfotos, seit W.53) */
   savedAt?: number;
+  /**
+   * Kennung des vorgemerkten Fotos (nur Upload-Vormerkung, seit 12.8): Die
+   * Anzeige erkennt daran ein unverändertes Foto und behält ihre Object-URL.
+   */
+  photoId?: string;
   photo?: StoredBlob | null;
   sources?: StoredBlob[];
 }
@@ -179,23 +185,68 @@ export function deleteDraftImages(sub: string, uuid: string): Promise<void> {
  * Bildänderungen eines gespeicherten Rezepts zum Hochladen vormerken. Eine
  * schon vorgemerkte Änderung wird ergänzt: ein neueres Foto bzw. Entfernen
  * ersetzt das ältere, Vorlagenseiten kommen hinzu. Wirft bei Fehlern der
- * IndexedDB (dann ist nichts vorgemerkt).
+ * IndexedDB (dann ist nichts vorgemerkt). Liefert die Kennung des
+ * vorgemerkten Fotos (`QueuedPhoto.id`), ohne Foto-Änderung `undefined`.
  */
 export async function queueImageUploads(
   sub: string,
   uuid: string,
   images: DraftImages,
-): Promise<void> {
-  if (isEmptyImages(images)) return;
+): Promise<string | undefined> {
+  if (isEmptyImages(images)) return undefined;
   const key = uploadKey(sub, uuid);
   const before = (await get(key)) as StoredEntry | undefined;
   const added = await toEntry(sub, uuid, images);
   const entry: StoredEntry =
     before && sameUser(before.sub, sub) ? { ...before } : { sub, uuid };
-  if (added.photo !== undefined) entry.photo = added.photo;
+  if (added.photo !== undefined) {
+    entry.photo = added.photo;
+    entry.photoId = generateUUID();
+  }
   if (added.sources)
     entry.sources = [...(entry.sources ?? []), ...added.sources];
   await set(key, entry);
+  return added.photo !== undefined ? entry.photoId : undefined;
+}
+
+/** Vorgemerktes Titelfoto eines Rezepts (Anzeige, 12.8). */
+export interface QueuedPhoto {
+  uuid: string;
+  /** Neues Foto; `null`: Foto wird entfernt */
+  photo: Blob | null;
+  /** Gleich, solange das vorgemerkte Foto dasselbe ist */
+  id: string;
+}
+
+/**
+ * Vorgemerkte Titelfotos eines Nutzers, ohne die Vorlagenseiten zu
+ * dekodieren. Einträge ohne Foto-Änderung fehlen. Lesefehler → leere Liste
+ * (die Anzeige zeigt dann den Server).
+ */
+export async function listQueuedPhotos(sub: string): Promise<QueuedPhoto[]> {
+  let all: IDBValidKey[];
+  try {
+    all = await keys();
+  } catch (e) {
+    console.warn("[DraftImages] Upload-Vormerkung nicht lesbar", e);
+    return [];
+  }
+  const result: QueuedPhoto[] = [];
+  for (const key of all) {
+    if (typeof key !== "string" || !key.startsWith(UPLOAD_PREFIX)) continue;
+    const entry = await readEntry(key, sub);
+    if (!entry || entry.photo === undefined) continue;
+    const stored = entry.photo;
+    result.push({
+      uuid: entry.uuid,
+      photo: stored ? fromStored(stored) : null,
+      // Vormerkungen vor 12.8 tragen keine Kennung: aus Typ und Größe
+      id:
+        entry.photoId ??
+        (stored ? `${stored.type}:${stored.data.byteLength}` : "removed"),
+    });
+  }
+  return result;
 }
 
 /** Vorgemerkte Uploads eines Nutzers; Lesefehler → leere Liste. */
