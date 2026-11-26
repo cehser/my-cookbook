@@ -48,7 +48,7 @@ Rezepte auch ohne Netz anlegen und bearbeiten, Synchronisation beim Wiederverbin
 
 Erledigt (Archiv): 12.1, 12.2, 12.3, 12.4, 12.5, 12.6 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
-- [ ] 12.8 Fotos und Speicher: vorgemerktes Foto anzeigen, `storage.persist`/`estimate` · S · Sonnet
+- [~] 12.8 Fotos und Speicher: vorgemerktes Foto anzeigen, `storage.persist`/`estimate` · S · Opus · 2026-11-26 · [Auftrag](docs/tasks/12.8-fotos-und-speicher.md)
 - [~] 12.9 Abmelde-Rückfrage mit offenen Vormerkungen, Tags an der Karte offline · S · Opus · nach W.85 · 2026-11-26 · [Auftrag](docs/tasks/12.9-abmelden-und-tags-offline.md)
 - [ ] 12.10 Gerätetest iPhone (Offline-Bearbeitung, Konflikt, verlorene Antwort, Login nach Ablauf, `persist`) · S · nach Deploy 12.6–12.9
 
