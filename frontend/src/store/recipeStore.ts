@@ -40,8 +40,8 @@ import {
   readPendingUpdate,
   readPendingUpdates,
   type PendingUpdate,
-  type UpdateReport,
 } from "@/store/pendingUpdates";
+import type { UpdateReport } from "@/store/updateTransfer";
 import {
   discardMine,
   keepAsCopy,

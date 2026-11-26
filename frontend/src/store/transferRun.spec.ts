@@ -17,6 +17,8 @@ vi.mock("@/store/pendingFavorites", () => ({
 }));
 vi.mock("@/store/pendingUpdates", () => ({
   readPendingUpdates: vi.fn(async () => []),
+}));
+vi.mock("@/store/updateTransfer", () => ({
   transferUpdates: vi.fn(async () => ({
     transferred: 0,
     rejected: 0,
@@ -40,7 +42,8 @@ import {
 } from "@/store/pendingCreates";
 import { transferFavorites } from "@/store/pendingFavorites";
 import { heldDeletions } from "@/store/pendingDeletes";
-import { readPendingUpdates, transferUpdates } from "@/store/pendingUpdates";
+import { readPendingUpdates } from "@/store/pendingUpdates";
+import { transferUpdates } from "@/store/updateTransfer";
 import type { PendingUpdate } from "@/store/pendingUpdates";
 import { uploadQueuedImages } from "@/store/imageUploads";
 import {
