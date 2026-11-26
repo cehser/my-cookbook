@@ -34,6 +34,7 @@ import {
   type TransferReport,
 } from "@/store/pendingCreates";
 import { heldDeletions } from "@/store/pendingDeletes";
+import { dropPendingUpdate, noteCreateConflict } from "@/store/pendingUpdates";
 import {
   withPendingFavorites,
   type FavoriteAction,
@@ -49,6 +50,7 @@ import { withTransferLock } from "@/store/transferLock";
 import {
   runTransfer,
   transferOwnFavorites,
+  transferOwnUpdates,
   uploadOwnImages,
   type TransferHost,
 } from "@/store/transferRun";
@@ -274,12 +276,26 @@ export const useRecipeStore = defineStore("recipe", {
           this.transferReport = report;
         },
         notePending: (pending) => this.notePending(pending),
+        transferUpdates: () => this.transferUpdates(),
         transferFavorites: () => this.transferFavorites(),
         uploadQueuedImages: () => this.uploadQueuedImages(),
         onImageUploadReport: (report) => {
           this.imageUploadReport = report;
         },
       };
+    },
+
+    /**
+     * Vorgemerkte Änderungen übertragen (`transferOwnUpdates`, 12.5), nach
+     * den Anlagen: Antworten des Servers samt Revision in Liste und
+     * Detail-Cache, nach 403 die Rolle neu laden. Fehler bleiben still.
+     */
+    async transferUpdates(): Promise<void> {
+      await transferOwnUpdates(await this.knownSub(), {
+        onServerVersion: (detail) =>
+          noteServerVersion(this.revisionHost(), detail),
+        onForbidden: () => void this.loadSettings(true),
+      });
     },
 
     /**
@@ -548,9 +564,24 @@ export const useRecipeStore = defineStore("recipe", {
       if (sub) await forgetRecipeImages(sub, uuid);
     },
 
-    /** Gelöschtes Rezept aus Liste, Vormerk-IDs und Listen-Abgleich tilgen. */
+    /** Vorgemerkte Änderung eines gelöschten Rezepts verwerfen (still). */
+    async forgetUpdate(uuid: string): Promise<void> {
+      const sub = await this.knownSub();
+      if (!sub) return;
+      try {
+        await dropPendingUpdate(sub, uuid);
+      } catch (e) {
+        console.warn("Pending update of deleted recipe not dropped", e);
+      }
+    },
+
+    /**
+     * Gelöschtes Rezept aus Liste, Vormerk-IDs und Listen-Abgleich tilgen,
+     * samt vorgemerkter Änderung (12.5, ohne Warten).
+     */
     forgetRecipe(uuid: string) {
       noteDeleted(uuid);
+      void this.forgetUpdate(uuid);
       this.pendingIds = this.pendingIds.filter((id) => id !== uuid);
       this.rejectedIds = this.rejectedIds.filter((id) => id !== uuid);
       const index = this.recipes.findIndex((r) => r.recipe_uuid === uuid);
@@ -623,7 +654,15 @@ export const useRecipeStore = defineStore("recipe", {
             return { status: "failed", error: outcome.error };
           }
           this.insertCreated(outcome.detail);
-          return outcome;
+          const { conflictBase, ...result } = outcome;
+          if (conflictBase) {
+            await this.keepCreateConflict(
+              recipeCopy,
+              conflictBase,
+              result.detail,
+            );
+          }
+          return result;
         } catch (e) {
           // 401 nach gescheiterter Erneuerung: neu anmelden statt vormerken
           if (
@@ -650,6 +689,24 @@ export const useRecipeStore = defineStore("recipe", {
       }
       this.saveRecipes();
       return { status: "local" };
+    },
+
+    /**
+     * PUT nach eigenem 409 beim Anlegen traf auf einen fremden Stand (12.5):
+     * den gesendeten Stand als `conflict` vormerken. Scheitert das, bleibt es
+     * bei der Meldung „letzte Änderung nicht übertragen“ (`updateError`).
+     */
+    async keepCreateConflict(
+      recipe: Recipe,
+      base: RecipeDetail,
+      current: RecipeDetail,
+    ): Promise<void> {
+      const sub = await this.knownSub();
+      try {
+        if (sub) await noteCreateConflict(sub, recipe, base, current);
+      } catch (e) {
+        console.warn("Conflicting change not kept on this device", e);
+      }
     },
 
     /** Vom Backend angelegtes Rezept in Liste und Cache übernehmen. */

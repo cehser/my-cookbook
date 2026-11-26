@@ -15,6 +15,14 @@ vi.mock("@/store/pendingDeletes", () => ({
 vi.mock("@/store/pendingFavorites", () => ({
   transferFavorites: vi.fn(async () => undefined),
 }));
+vi.mock("@/store/pendingUpdates", () => ({
+  transferUpdates: vi.fn(async () => ({
+    transferred: 0,
+    rejected: 0,
+    conflicts: 0,
+    gone: 0,
+  })),
+}));
 vi.mock("@/store/imageUploads", () => ({
   uploadQueuedImages: vi.fn(async () => ({
     uploaded: 0,
@@ -30,10 +38,13 @@ import {
   type PendingState,
 } from "@/store/pendingCreates";
 import { transferFavorites } from "@/store/pendingFavorites";
+import { heldDeletions } from "@/store/pendingDeletes";
+import { transferUpdates } from "@/store/pendingUpdates";
 import { uploadQueuedImages } from "@/store/imageUploads";
 import {
   runTransfer,
   transferOwnFavorites,
+  transferOwnUpdates,
   uploadOwnImages,
   waitingRecipes,
   type TransferHost,
@@ -57,6 +68,9 @@ function fakeHost(calls: string[]): TransferHost {
     onCreated: vi.fn(),
     onTransferReport: vi.fn(),
     notePending: vi.fn(),
+    transferUpdates: vi.fn(async () => {
+      calls.push("updates");
+    }),
     transferFavorites: vi.fn(async () => {
       calls.push("favorites");
     }),
@@ -132,8 +146,30 @@ describe("transferOwnFavorites und uploadOwnImages", () => {
   });
 });
 
+describe("transferOwnUpdates (12.5)", () => {
+  const handlers = { onServerVersion: vi.fn(), onForbidden: vi.fn() };
+
+  it("ohne die zum Löschen vorgemerkten; ohne `sub` nichts; Fehler still", async () => {
+    vi.mocked(heldDeletions).mockResolvedValue(new Set(["h1"]));
+    await transferOwnUpdates("user-a", handlers);
+    expect(transferUpdates).toHaveBeenCalledExactlyOnceWith("user-a", {
+      ...handlers,
+      held: new Set(["h1"]),
+    });
+
+    vi.mocked(transferUpdates).mockClear();
+    expect(await transferOwnUpdates(null, handlers)).toBeNull();
+    expect(transferUpdates).not.toHaveBeenCalled();
+
+    vi.mocked(transferUpdates).mockRejectedValue(new Error("IDB"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(await transferOwnUpdates("user-a", handlers)).toBeNull();
+    expect(warn).toHaveBeenCalledOnce();
+  });
+});
+
 describe("runTransfer", () => {
-  it("Reihenfolge Löschungen, Anlagen, Favoriten, Fotos; ohne Ergebnis keine Berichte", async () => {
+  it("Reihenfolge Löschungen, Anlagen, Änderungen, Favoriten, Fotos; ohne Ergebnis keine Berichte", async () => {
     const calls: string[] = [];
     vi.mocked(transferPending).mockImplementation(async () => {
       calls.push("creates");
@@ -141,7 +177,13 @@ describe("runTransfer", () => {
     });
     const host = fakeHost(calls);
     await runTransfer(host);
-    expect(calls).toEqual(["deletes", "creates", "favorites", "uploads"]);
+    expect(calls).toEqual([
+      "deletes",
+      "creates",
+      "updates",
+      "favorites",
+      "uploads",
+    ]);
     expect(host.onTransferReport).not.toHaveBeenCalled();
     expect(host.notePending).not.toHaveBeenCalled();
     expect(host.onImageUploadReport).not.toHaveBeenCalled();

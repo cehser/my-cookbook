@@ -45,6 +45,8 @@ import { keys } from "idb-keyval";
 import { readPendingCreates, type PendingCreate } from "@/js/offlineCache";
 import { heldDeletions } from "@/store/pendingDeletes";
 import { serverCreator } from "@/store/serverCreator";
+import type { PendingUpdate } from "@/store/pendingUpdates";
+import type { Recipe } from "@/types/recipe";
 import {
   cleanupIdb,
   DRAFT_IMAGE_MIN_AGE_MS,
@@ -224,6 +226,7 @@ describe("cleanupIdb: Upload-Vormerkung", () => {
       draftBases: 0,
       uploads: 1,
       favorites: 0,
+      updates: 0,
       details: 0,
     });
     expect(stored()).toEqual([]);
@@ -251,6 +254,7 @@ describe("cleanupIdb: Upload-Vormerkung", () => {
       draftBases: 0,
       uploads: 0,
       favorites: 0,
+      updates: 0,
       details: 0,
     });
     expect(stored()).toEqual([
@@ -392,6 +396,134 @@ describe("cleanupIdb: Detail-Cache (12.3)", () => {
   });
 });
 
+describe("cleanupIdb: vorgemerkte Änderungen (12.5)", () => {
+  const update = (
+    uuid: string,
+    extra: Partial<PendingUpdate> = {},
+  ): PendingUpdate => ({
+    sub: "user-a",
+    recipe: { recipe_uuid: uuid } as Recipe,
+    base: { recipe_uuid: uuid } as Recipe,
+    baseRevision: `rev-${uuid}`,
+    changeId: `c-${uuid}`,
+    sentChangeIds: [],
+    queuedAt: 1,
+    ...extra,
+  });
+  const updates = () =>
+    ((idb.get("pendingUpdates") ?? []) as PendingUpdate[])
+      .map((e) => `${e.sub}:${e.recipe.recipe_uuid}:${e.state ?? "offen"}`)
+      .sort();
+
+  it("offene Änderung, auch `gone`, hält Upload-Vormerkung, Favorit und Detail", async () => {
+    idb.set("pendingUpdates", [
+      update("changed"),
+      update("gone", { state: "gone" }),
+      update("conflict-other-user", { sub: "user-b", state: "conflict" }),
+    ]);
+    for (const uuid of ["changed", "gone", "conflict-other-user"]) {
+      putUpload("user-a", uuid);
+      idb.set(`recipe:${uuid}`, { recipe: { recipe_uuid: uuid } });
+    }
+    idb.set("pendingFavorites", [
+      { uuid: "gone", sub: "user-a", action: "add" },
+    ]);
+    // Der Server kennt keines der Rezepte
+    vi.mocked(serverCreator).mockResolvedValue("missing");
+
+    const report = await cleanupIdb(ctx(), { now: NOW });
+
+    expect(report.uploads).toBe(0);
+    expect(report.favorites).toBe(0);
+    expect(report.details).toBe(0);
+    expect(stored()).toEqual([
+      "imageUploads:user-a:changed",
+      "imageUploads:user-a:conflict-other-user",
+      "imageUploads:user-a:gone",
+      "pendingFavorites",
+      "pendingUpdates",
+      "recipe:changed",
+      "recipe:conflict-other-user",
+      "recipe:gone",
+    ]);
+    // Die eigene offene Änderung selbst ist verwaist (Server kennt es
+    // nicht): `gone`, Inhalt bleibt (PO 2026-11-24)
+    expect(updates()).toEqual([
+      "user-a:changed:gone",
+      "user-a:gone:gone",
+      "user-b:conflict-other-user:conflict",
+    ]);
+    expect(
+      (idb.get("pendingUpdates") as PendingUpdate[])[0].recipe.recipe_uuid,
+    ).toBe("changed");
+  });
+
+  it("verwaiste Änderung wird `gone` statt gelöscht, Inhalt bleibt; bekannte und fremde unberührt", async () => {
+    idb.set("pendingUpdates", [
+      update("listed"),
+      update("held", { state: "rejected", status: 403 }),
+      update("orphan", { state: "conflict" }),
+      update("gone", { state: "gone" }),
+      update("on-server"),
+      update("outage"),
+      update("orphan", { sub: "user-b" }),
+    ]);
+    vi.mocked(heldDeletions).mockResolvedValue(new Set(["held"]));
+    vi.mocked(serverCreator).mockImplementation(async (uuid) => {
+      if (uuid === "outage") throw new Error("offline");
+      return uuid === "on-server" ? "own" : "missing";
+    });
+
+    const report = await cleanupIdb(ctx(["listed"]), { now: NOW });
+
+    expect(report.updates).toBe(1);
+    expect(updates()).toEqual([
+      "user-a:gone:gone",
+      "user-a:held:rejected",
+      "user-a:listed:offen",
+      "user-a:on-server:offen",
+      "user-a:orphan:gone",
+      "user-a:outage:offen",
+      "user-b:orphan:offen",
+    ]);
+    const orphan = (idb.get("pendingUpdates") as PendingUpdate[]).find(
+      (e) => e.sub === "user-a" && e.recipe.recipe_uuid === "orphan",
+    )!;
+    expect(orphan.recipe).toEqual({ recipe_uuid: "orphan" });
+    expect(orphan.server).toBeUndefined();
+    // `gone` fragt den Server gar nicht erst
+    expect(
+      vi
+        .mocked(serverCreator)
+        .mock.calls.map((c) => c[0])
+        .sort(),
+    ).toEqual(["on-server", "orphan", "outage"]);
+
+    // Zweiter Lauf: schon `gone`, nichts Neues, kein Löschen
+    expect((await cleanupIdb(ctx(["listed"]), { now: NOW })).updates).toBe(0);
+    expect(updates()).toHaveLength(7);
+  });
+
+  it("nur nach einer Liste aus der API; unlesbare Änderungen halten alles", async () => {
+    idb.set("pendingUpdates", [update("orphan")]);
+    vi.mocked(serverCreator).mockResolvedValue("missing");
+
+    await cleanupIdb(ctx([], false), { now: NOW });
+    expect(updates()).toEqual(["user-a:orphan:offen"]);
+
+    // Lesefehler der Änderungen: Upload-Vormerkung bleibt
+    idb.set("pendingUpdates", "kaputt");
+    putUpload("user-a", "maybe-changed");
+    const { get } = await import("idb-keyval");
+    vi.mocked(get).mockImplementation(async (key) => {
+      if (key === "pendingUpdates") throw new Error("IDB");
+      return structuredClone(idb.get(key as string));
+    });
+    await cleanupIdb(ctx(), { now: NOW });
+    expect(stored()).toContain("imageUploads:user-a:maybe-changed");
+  });
+});
+
 describe("cleanupIdb: Altbestand und Fehler", () => {
   it("recipe_pictures wird gelöscht", async () => {
     idb.set("recipe_pictures", { r1: [] });
@@ -408,6 +540,7 @@ describe("cleanupIdb: Altbestand und Fehler", () => {
       draftBases: 0,
       uploads: 0,
       favorites: 0,
+      updates: 0,
       details: 0,
     });
     expect(idb.has("draftImages:user-a:orphan")).toBe(true);
