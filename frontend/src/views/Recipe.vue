@@ -123,7 +123,8 @@ const isFavorite = computed(() => {
 watch(
   () => props.id,
   () => {
-    window.scrollTo(0, 0);
+    // Sofort, ohne Animation (W.81)
+    window.scrollTo({ top: 0, behavior: "instant" });
   },
 );
 
