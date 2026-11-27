@@ -32,14 +32,25 @@ async function navigate(path: string) {
   await router.push(path).catch(() => undefined);
 }
 
+/**
+ * Frischer Router (neues Modul). Die History des alten zuerst abbauen: Sie
+ * hängt sonst weiter am `popstate` von `window`, navigiert bei jedem Zurück
+ * mit und schiebt den Verlauf bei einem Fehlschlag (etwa „duplicated“, weil
+ * sie schon dort steht) per `history.go` zurück (W.95, Nacharbeit 1).
+ */
+async function loadRouter() {
+  router?.options.history.destroy();
+  vi.resetModules();
+  router = (await import("@/router")).default;
+}
+
 beforeEach(async () => {
   vi.resetAllMocks();
   sessionStorage.clear();
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-11-15T12:00:00Z"));
   failWith = null;
-  vi.resetModules();
-  router = (await import("@/router")).default;
+  await loadRouter();
   router.beforeEach(() => {
     if (!failWith) return;
     if (failWith.preloadEvent) firePreloadError();
@@ -50,6 +61,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.useRealTimers();
+  router.options.history.destroy();
 });
 
 describe("Chunk-Fehler-Handler", () => {
@@ -98,8 +110,7 @@ describe("Chunk-Fehler-Handler", () => {
     await navigate("/favorites");
     expect(sessionStorage.getItem("my-cookbook-chunk-reload")).not.toBeNull();
     const before = reloadOnce.mock.calls.length;
-    vi.resetModules();
-    router = (await import("@/router")).default;
+    await loadRouter();
     router.beforeEach(() => {
       firePreloadError();
       throw new Error("x");
@@ -114,6 +125,84 @@ describe("Scroll-Wiederherstellung des Browsers (W.99)", () => {
     await navigate("/favorites");
     await navigate("/");
     expect(history.scrollRestoration).toBe("auto");
+  });
+});
+
+describe("Neue Navigation beginnt oben (W.95)", () => {
+  const TOP = { top: 0, behavior: "instant" };
+  let scrollTo: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    scrollTo.mockRestore();
+  });
+
+  /** Zurück im Verlauf (`popstate`), wartet auf das Ende der Navigation */
+  async function back() {
+    const done = new Promise<void>((resolve) => {
+      const off = router.afterEach(() => {
+        off();
+        resolve();
+      });
+    });
+    history.back();
+    await done;
+  }
+
+  it.each(["/favorites", "/search", "/settings"])(
+    "push von der Startseite auf %s → oben",
+    async (path) => {
+      await navigate(path);
+      expect(router.currentRoute.value.path).toBe(path);
+      expect(scrollTo).toHaveBeenCalledExactlyOnceWith(TOP);
+    },
+  );
+
+  it("replace → oben", async () => {
+    await router.replace("/search");
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith(TOP);
+  });
+
+  it("Zurück/Vor (popstate) → keine eigene Scrollsetzung", async () => {
+    await navigate("/favorites");
+    await navigate("/");
+    scrollTo.mockClear();
+    await back();
+    expect(router.currentRoute.value.path).toBe("/favorites");
+    expect(scrollTo).not.toHaveBeenCalled();
+    // danach zählt ein push wieder als neue Navigation
+    await navigate("/search");
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith(TOP);
+  });
+
+  it("Startseite und Rezept unverändert: kein Scrollen durch den Router", async () => {
+    await navigate("/favorites");
+    scrollTo.mockClear();
+    await navigate("/");
+    await navigate("/recipe/abc");
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(
+      router
+        .getRoutes()
+        .filter((r) => r.meta.startsAtTop)
+        .map((r) => r.name),
+    ).toEqual(["Favorites", "Search", "Settings"]);
+  });
+
+  it("innerhalb derselben Seite (Query) → keine Scrollsetzung", async () => {
+    await navigate("/search");
+    scrollTo.mockClear();
+    await navigate("/search?q=x");
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  it("gescheiterte Navigation → keine Scrollsetzung", async () => {
+    failWith = { error: new Error("Guard kaputt"), preloadEvent: false };
+    await navigate("/favorites");
+    expect(scrollTo).not.toHaveBeenCalled();
   });
 });
 
