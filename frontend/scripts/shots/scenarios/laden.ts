@@ -133,4 +133,55 @@ export const scenarios: Scenario[] = [
     clicks: [{ scrollTo: card }],
     frames: [card],
   },
+  {
+    name: "wechsel-suche",
+    description:
+      "Bildfolge (W.91): Startseite gescrollt → Suche → Startseite über die Bottom Nav",
+    route: "/",
+    seed: { user, serverRecipes: recipes },
+    themes: ["hell"],
+    waitForText: target.recipe_name,
+    clicks: [{ scrollTo: card }],
+    frames: [
+      ".bottom-nav a[href='/search']",
+      { waitFor: "#search-view" },
+      ".bottom-nav a[href='/']",
+      { waitFor: "#home-view" },
+    ],
+  },
+  {
+    name: "wechsel-favoriten",
+    description:
+      "Bildfolge (W.91): Startseite gescrollt → Favoriten → Startseite über die Bottom Nav",
+    route: "/",
+    seed: { user, serverRecipes: recipes },
+    themes: ["hell"],
+    waitForText: target.recipe_name,
+    clicks: [{ scrollTo: card }],
+    frames: [
+      ".bottom-nav a[href='/favorites']",
+      { waitFor: "#favorites-view" },
+      ".bottom-nav a[href='/']",
+      { waitFor: "#home-view" },
+    ],
+  },
+  {
+    name: "wechsel-editor",
+    description:
+      "Bildfolge (W.91): Rezept → Bearbeiten → Schließen (zurück zum Rezept)",
+    route: `/recipe/${target.id}`,
+    seed: { user, serverRecipes: recipes },
+    themes: ["hell"],
+    waitForText: target.recipe_name,
+    clicks: [
+      { waitFor: "#recipe .step-btn" },
+      "#recipe .view-header button[aria-label='Menü']",
+    ],
+    frames: [
+      "[role=menu] [role=menuitem]:has-text('Bearbeiten')",
+      { waitFor: "#edit-v2" },
+      ".edit-close",
+      { waitFor: "#recipe .step-btn" },
+    ],
+  },
 ];
