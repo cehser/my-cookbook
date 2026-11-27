@@ -180,9 +180,16 @@ describe("Recipe: beginnt oben (W.83)", () => {
 });
 
 describe("Recipe: Stern und Löschen", () => {
+  // Uhr steht (W.103): Die Toast-Dauer ist `dueAt - Date.now()`. Mit echter
+  // Uhr lag zwischen `dueAt` im Mock und dem Toast unter Last mehr als die
+  // Toleranz (volle Suite: 4885 statt > 4900).
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.useFakeTimers({ toFake: ["Date"] });
     push.mockResolvedValue(undefined);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("readonly: Stern ja, Menü mit „Bildschirm anlassen“ ohne Bearbeiten", async () => {
@@ -252,9 +259,8 @@ describe("Recipe: Stern und Löschen", () => {
       noHoverPause: true,
       action: expect.objectContaining({ label: "Rückgängig" }),
     });
-    // Toast endet mit der Frist, nicht später
-    expect(options.durationMs).toBeGreaterThan(4900);
-    expect(options.durationMs).toBeLessThanOrEqual(5000);
+    // Toast endet genau mit der Frist (Uhr steht)
+    expect(options.durationMs).toBe(5000);
 
     store.undoDelete.mockResolvedValue("undone");
     options.action.onClick();

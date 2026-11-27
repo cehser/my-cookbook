@@ -209,6 +209,48 @@ export const scenarios: Scenario[] = [
     ],
   },
   {
+    name: "start-favoriten",
+    description:
+      "Bildfolge (W.102): Start auf den Favoriten, gescrollt → Startseite über die Bottom Nav (erstes Betreten, nichts gemerkt: oben)",
+    route: "/favorites",
+    seed: { user, serverRecipes: recipes },
+    responses: { "GET /favorites": { status: 200, body: allFavorites } },
+    themes: ["hell"],
+    waitForText: recipes[0].recipe_name,
+    clicks: [{ scrollTo: favoriteCard }],
+    frames: [".bottom-nav a[href='/']", { waitFor: "#home-view" }],
+  },
+  {
+    name: "neuladen-start",
+    description:
+      "Bildfolge (W.102): Startseite gescrollt → Neuladen (Browser stellt her, nichts gemerkt)",
+    route: "/",
+    seed: { user, serverRecipes: recipes },
+    themes: ["hell"],
+    waitForText: target.recipe_name,
+    clicks: [{ scrollTo: card }, { reload: true }],
+    frames: [{ waitFor: "#home-view" }],
+  },
+  {
+    name: "neuladen-start-gemerkt",
+    description:
+      "Bildfolge (W.102): … mit gemerkter Position 300 aus der vorigen Sitzung (localStorage)",
+    route: "/",
+    seed: {
+      user,
+      serverRecipes: recipes,
+      localStorage: {
+        "my-cookbook-ui-state": JSON.stringify({
+          gallery: { scrollPosition: 300 },
+        }),
+      },
+    },
+    themes: ["hell"],
+    waitForText: target.recipe_name,
+    clicks: [{ scrollTo: card }, { reload: true }],
+    frames: [{ waitFor: "#home-view" }],
+  },
+  {
     name: "wechsel-editor",
     description:
       "Bildfolge (W.91): Rezept → Bearbeiten → Schließen (zurück zum Rezept)",

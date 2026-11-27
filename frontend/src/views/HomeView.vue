@@ -150,7 +150,9 @@ function enter() {
   // `window.scrollY` gehört dem Dokument, nicht der Komponente: auch mit
   // KeepAlive wiederherstellen. Sofort, ohne Animation (W.81). Ohne
   // Überblendung (W.91) steht die Startseite hier schon im Dokument, die
-  // Position gilt vor dem ersten Bild.
+  // Position gilt vor dem ersten Bild. Ohne gemerkte Position: Bei neuer
+  // Navigation hat der Router schon auf 0 gesetzt (`startsAtTop`, W.102),
+  // beim Start und bei Zurück/Vor stellt der Browser her.
   const scrollPos = uiStore.galleryScrollPosition || 0;
   if (scrollPos > 0) window.scrollTo({ top: scrollPos, behavior: "instant" });
 }

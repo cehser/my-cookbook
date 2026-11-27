@@ -284,6 +284,18 @@ describe("HomeView: bleibt beim Wechsel erhalten (KeepAlive, W.79)", () => {
     Object.defineProperty(window, "scrollY", { configurable: true, value: 0 });
     w.unmount();
   });
+
+  it("ohne gemerkte Position: kein eigenes Scrollen (Router bzw. Browser, W.102)", async () => {
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    const w = mountHost();
+    await flushPromises();
+    await away();
+    scrollTo.mockClear();
+    await back();
+    expect(ui.galleryScrollPosition).toBe(0);
+    expect(scrollTo).not.toHaveBeenCalled();
+    w.unmount();
+  });
 });
 
 describe("HomeView: KI-Import als AppSheet", () => {
