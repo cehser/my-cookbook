@@ -5,6 +5,7 @@
  */
 
 import type { Scenario } from "../types.ts";
+import { scenarios as abstand } from "./abstand.ts";
 import { scenarios as editor } from "./editor.ts";
 import { scenarios as fotos } from "./fotos.ts";
 import { scenarios as home } from "./home.ts";
@@ -29,4 +30,5 @@ export const scenarios: Scenario[] = [
   ...fotos,
   ...toast,
   ...laden,
+  ...abstand,
 ];

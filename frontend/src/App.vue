@@ -288,6 +288,8 @@ onMounted(() => {
   --action-btn-size: 44px; /* min touch target */
   --action-btn-size-small: 40px;
   --view-header-height: 48px;
+  /* Zusätzlicher Abstand oben auf Seiten ohne Kopfleiste (W.100) */
+  --page-top-gap: var(--space-4);
 }
 
 /* --- Dark Mode Colors -------------------- */
@@ -394,6 +396,15 @@ body {
 
 .has-bottom-nav {
   padding-bottom: calc(var(--bottom-nav-total) + var(--space-4));
+}
+
+/* Abstand unter der Safe Area auf Seiten mit Bottom Nav ohne Kopfleiste
+   (Startseite, Favoriten, Suche, Profil; W.100): Am iPhone wirkt der Inhalt
+   direkt unter der Statusleiste abgeschattet. Seiten mit `.view-header`
+   (Verwaltung; Rezept und Editor haben keine Bottom Nav) bleiben bündig,
+   die Kopfleiste haftet oben. */
+.app-shell.has-bottom-nav:not(:has(.view-header)) {
+  padding-top: var(--page-top-gap);
 }
 
 /*
