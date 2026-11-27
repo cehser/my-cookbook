@@ -91,18 +91,6 @@ useToastClearance("nav", showBottomNav);
 // Zwischengespeicherte Ansichten (Komponentenname), nur die Startseite (W.79)
 const KEEP_ALIVE = ["HomeView"];
 
-// Rückweg Rezept → Startseite ohne Überblendung (W.88): Die Startseite steht
-// erhalten und an ihrer Stelle bereit; eine Überblendung zeigte das Rezept
-// erneut, blendete über eine leere Fläche und doppelte am iPhone die
-// Zurück-Geste von Safari. Gesetzt nach jeder abgeschlossenen Navigation,
-// vor dem Rendern der neuen Ansicht.
-const instantSwap = ref(false);
-const stopInstantSwap = router.afterEach((to, from, failure) => {
-  if (failure) return;
-  instantSwap.value = from.name === "Recipe" && to.name === "Gallery";
-});
-onUnmounted(stopInstantSwap);
-
 onMounted(() => {
   // Wartet intern auf den Auth-Zustand (inkl. Token-Erneuerung). Auf
   // /callback ist noch keine Sitzung da; geladen wird dann über userLoaded.
@@ -143,14 +131,14 @@ onMounted(() => {
       </span>
     </div>
     <main class="app-shell" :class="{ 'has-bottom-nav': showBottomNav }">
+      <!-- Seitenwechsel ohne Überblendung (W.91, PO): Route, sichtbare Seite,
+           Bottom Nav und Scrollposition wechseln im selben Bild. -->
       <router-view v-slot="{ Component }">
-        <transition name="page" mode="out-in" :css="!instantSwap">
-          <!-- Nur die Startseite bleibt erhalten (W.79): Karten und Bilder
-               beim Zurück ohne Neuaufbau -->
-          <keep-alive :include="KEEP_ALIVE">
-            <component :is="Component" />
-          </keep-alive>
-        </transition>
+        <!-- Nur die Startseite bleibt erhalten (W.79): Karten und Bilder
+             beim Zurück ohne Neuaufbau -->
+        <keep-alive :include="KEEP_ALIVE">
+          <component :is="Component" />
+        </keep-alive>
       </router-view>
     </main>
     <BottomNav v-if="showBottomNav" />
@@ -527,19 +515,5 @@ body.toasts-clear-bar {
 .toast-action {
   flex-shrink: 0;
   min-height: var(--action-btn-size);
-}
-
-/* --- Page Transition --------------------- */
-.page-enter-active,
-.page-leave-active {
-  transition: opacity 0.18s ease;
-}
-
-.page-enter-from {
-  opacity: 0;
-}
-
-.page-leave-to {
-  opacity: 0;
 }
 </style>

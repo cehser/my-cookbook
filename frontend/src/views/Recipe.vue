@@ -132,10 +132,12 @@ const isFavorite = computed(() => {
 
 /**
  * Rezept beginnt oben (W.83), sofort, ohne Animation (W.81). Beim Öffnen
- * (`onMounted`) und beim Wechsel des Rezepts in derselben Ansicht. Hier statt
- * `scrollBehavior` im Router: Der liefe schon während des Ausblendens der
- * alten Seite (`out-in`) und ließe die Startseite sichtbar nach oben springen;
- * `onMounted` kommt nach dem Ausblenden, vor dem ersten Bild des Rezepts.
+ * (`onMounted`) und beim Wechsel des Rezepts in derselben Ansicht. Ohne
+ * Überblendung (W.91) behielte das Rezept sonst die Position der Startseite,
+ * sobald es beim ersten Bild schon lang genug ist (etwa vollständig aus dem
+ * Speicher); `onMounted` läuft vor dem ersten Bild. Hier statt `scrollBehavior`
+ * im Router: Der gälte für alle Routen, die Startseite stellt sich selbst her
+ * und Suche, Favoriten behalten die Wiederherstellung des Browsers.
  */
 const scrollToTop = () => window.scrollTo({ top: 0, behavior: "instant" });
 
