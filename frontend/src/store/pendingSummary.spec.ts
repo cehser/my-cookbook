@@ -107,9 +107,13 @@ describe("pendingSummary (12.9)", () => {
     expect((await readPendingSummary("user-a")).total).toBe(0);
   });
 
-  it("leere Upload-Vormerkung zählt nicht", async () => {
-    idb.data.set("imageUploads:user-a:p-1", { sub: "user-a", uuid: "p-1" });
-    expect((await readPendingSummary("user-a")).uploads).toBe(0);
+  it("Upload-Vormerkungen nur über die Schlüssel, ohne Einträge samt Fotos zu lesen", async () => {
+    fill();
+    const { get } = await import("idb-keyval");
+    vi.mocked(get).mockClear();
+    expect((await readPendingSummary("user-a")).uploads).toBe(1);
+    const read = vi.mocked(get).mock.calls.map(([k]) => String(k));
+    expect(read.filter((k) => k.startsWith("imageUploads:"))).toEqual([]);
   });
 
   it("nicht lesbar bzw. ohne sub: null mit Warnung", async () => {
