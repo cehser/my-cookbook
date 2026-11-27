@@ -33,6 +33,7 @@ import {
   showLinkedImageHint,
 } from "@/js/linkedImage";
 import { recipeUrl } from "@/js/slug";
+import { RECIPE_UPDATED_TEXT } from "@/js/appendFeedback";
 import type { Recipe } from "@/types/recipe";
 
 const props = defineProps<{ id: string }>();
@@ -60,6 +61,7 @@ const {
   // Neuere Serverfassung nach dem Detail-Cache (W.87): nur ohne Änderungen
   // (auch kein übernommener Entwurf), sonst fragt das Speichern (12.4)
   canReplace: () => !hasChanges.value,
+  onUpdated: () => toast(RECIPE_UPDATED_TEXT, "info"),
 });
 
 // Override do_recalc default

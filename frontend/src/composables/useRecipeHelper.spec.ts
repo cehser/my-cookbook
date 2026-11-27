@@ -120,9 +120,11 @@ describe("useRecipeHelper: Auffrischen nach dem Detail-Cache (W.87)", () => {
     vi.clearAllMocks();
   });
 
-  it("neuere Serverfassung ersetzt die Cache-Fassung samt Revision", async () => {
+  it("neuere Serverfassung ersetzt die Cache-Fassung samt Revision, Hinweis bei anderem Inhalt", async () => {
     const { resolve } = withRefresh();
-    const h = await setup(row);
+    const onUpdated = vi.fn();
+    const h = useRecipeHelper({ recipeId: ref(""), onUpdated });
+    await h.loadRecipe(row);
     expect(h.current_recipe.value?.recipe_name).toBe("Cache");
     expect(h.loadedRevision.value).toBe("rev-1");
     expect(h.isLoaded.value).toBe(true);
@@ -133,6 +135,35 @@ describe("useRecipeHelper: Auffrischen nach dem Detail-Cache (W.87)", () => {
     );
     expect(h.loadedRevision.value).toBe("rev-2");
     expect(h.isLoaded.value).toBe(true);
+    expect(onUpdated).toHaveBeenCalledTimes(1);
+  });
+
+  it("neue Revision mit gleichem Inhalt: ersetzt (Basis), aber kein Hinweis", async () => {
+    const { resolve } = withRefresh();
+    const onUpdated = vi.fn();
+    const h = useRecipeHelper({ recipeId: ref(""), onUpdated });
+    await h.loadRecipe(row);
+
+    resolve({ recipe: recipe({ recipe_name: "Cache" }), revision: "rev-2" });
+    await vi.waitFor(() => expect(h.loadedRevision.value).toBe("rev-2"));
+    expect(onUpdated).not.toHaveBeenCalled();
+  });
+
+  it("nur Nährwerte bzw. Foto geändert: Hinweis", async () => {
+    for (const changed of [
+      { nutrition: { kcal: 400 } } as unknown as Partial<Recipe>,
+      { first_image_id: "img-neu" },
+    ]) {
+      const { resolve } = withRefresh();
+      const onUpdated = vi.fn();
+      const h = useRecipeHelper({ recipeId: ref(""), onUpdated });
+      await h.loadRecipe(row);
+      resolve({
+        recipe: recipe({ recipe_name: "Cache", ...changed }),
+        revision: "rev-2",
+      });
+      await vi.waitFor(() => expect(onUpdated).toHaveBeenCalledTimes(1));
+    }
   });
 
   it("gleiche Revision (null): Cache-Fassung bleibt", async () => {

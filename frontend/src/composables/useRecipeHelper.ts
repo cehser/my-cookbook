@@ -8,6 +8,8 @@ import {
 } from "vue";
 import { useRecipeStore } from "@/store/recipeStore";
 import { deepCopyJSON } from "@/js/deepCopy";
+import { isEqualPlain } from "@/js/isEqualPlain";
+import { sameRecipeContent } from "@/js/recipeCompare";
 import { imageApi } from "@/api/images";
 import type { CompleteEntry } from "@/store/recipeDetails";
 import type { Recipe } from "@/types/recipe";
@@ -19,6 +21,12 @@ interface RecipeHelperOptions {
    * ersetzen (W.87)? Vorgabe ja (Ansicht); der Editor nur ohne Änderungen.
    */
   canReplace?: () => boolean;
+  /**
+   * Eine aufgefrischte Fassung hat die geladene ersetzt und weicht im Inhalt
+   * ab (W.87 Nacharbeit 1: Hinweis „Rezept wurde aktualisiert.“). Nicht bei
+   * nur neuer Revision mit gleichem Inhalt.
+   */
+  onUpdated?: () => void;
 }
 
 interface RecipeHelperReturn {
@@ -250,7 +258,7 @@ export function useRecipeHelper(
     else if (complete !== recipe) current_recipe.value = deepCopyJSON(complete);
 
     isLoaded.value = true;
-    if (entry?.refresh) void applyRefresh(seq, entry.refresh);
+    if (entry?.refresh) void applyRefresh(seq, entry.recipe, entry.refresh);
   }
 
   /**
@@ -262,6 +270,7 @@ export function useRecipeHelper(
    */
   async function applyRefresh(
     seq: number,
+    loaded: Recipe,
     refresh: Promise<CompleteEntry | null>,
   ): Promise<void> {
     const fresh = await refresh;
@@ -276,6 +285,19 @@ export function useRecipeHelper(
     current_recipe.value = deepCopyJSON(fresh.recipe);
     loadedRevision.value = fresh.revision;
     isLoaded.value = true;
+    if (!sameShownContent(loaded, fresh.recipe)) options.onUpdated?.();
+  }
+
+  /**
+   * Gleicher sichtbarer Inhalt: Nutzlast wie beim Speichern
+   * (`sameRecipeContent`), dazu Nährwerte und Foto, die nur der Server setzt.
+   */
+  function sameShownContent(a: Recipe, b: Recipe): boolean {
+    return (
+      sameRecipeContent(a, b) &&
+      isEqualPlain(a.nutrition ?? null, b.nutrition ?? null) &&
+      (a.first_image_id ?? null) === (b.first_image_id ?? null)
+    );
   }
 
   /**

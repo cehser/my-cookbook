@@ -58,12 +58,19 @@ vi.mock("@/composables/useToast", () => ({ useToast: () => ({ toast }) }));
 vi.mock("@/composables/useRecentRecipes", () => ({
   useRecentRecipes: () => recent,
 }));
+// Optionen an `useRecipeHelper` (W.87 Nacharbeit 1: `onUpdated`)
+const helperOptions = vi.hoisted(() => ({
+  last: null as null | { onUpdated?: () => void },
+}));
 vi.mock("@/composables/useRecipeHelper", () => ({
-  useRecipeHelper: () => ({
-    current_recipe: ref(view.missing ? null : current),
-    own_picture_src: ref(""),
-    isLoaded: ref(view.loaded),
-  }),
+  useRecipeHelper: (opts: { onUpdated?: () => void }) => {
+    helperOptions.last = opts;
+    return {
+      current_recipe: ref(view.missing ? null : current),
+      own_picture_src: ref(""),
+      isLoaded: ref(view.loaded),
+    };
+  },
 }));
 vi.mock("vue-router", () => ({ useRouter: () => ({ push, back: vi.fn() }) }));
 
@@ -132,6 +139,20 @@ describe("Recipe: Laden (W.87)", () => {
     expect(loadingProp(render({ role: "readonly" }))).toBe(true);
   });
 
+  it("neuere Fassung ersetzt die Ansicht: Hinweis, ohne Sprung nach oben (Nacharbeit 1)", () => {
+    render({ role: "readonly" });
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    toast.mockClear();
+
+    helperOptions.last?.onUpdated?.();
+
+    expect(toast).toHaveBeenCalledExactlyOnceWith(
+      "Rezept wurde aktualisiert.",
+      "info",
+    );
+    expect(scrollTo).not.toHaveBeenCalled();
+    scrollTo.mockRestore();
+  });
   it("geladen bzw. vollständige Zeile: kein Ladezustand", () => {
     expect(loadingProp(render({ role: "readonly" }))).toBe(false);
     // Vorgemerkte bzw. überlagerte Zeile ist vollständig: sofort sichtbar

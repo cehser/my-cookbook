@@ -14,7 +14,7 @@ import type { LocalStatus } from "@/js/localStatus";
 const loadCalls = vi.hoisted(() => [] as unknown[]);
 // Optionen an `useRecipeHelper` (W.87: `canReplace`)
 const helperOptions = vi.hoisted(() => ({
-  last: null as null | { canReplace?: () => boolean },
+  last: null as null | { canReplace?: () => boolean; onUpdated?: () => void },
 }));
 const { store, toast, choose, confirm, router, current, leave } = vi.hoisted(
   () => ({
@@ -47,7 +47,10 @@ vi.mock("@/composables/useConfirm", () => ({
   useConfirm: () => ({ choose, confirm }),
 }));
 vi.mock("@/composables/useRecipeHelper", () => ({
-  useRecipeHelper: (opts: { canReplace?: () => boolean }) => {
+  useRecipeHelper: (opts: {
+    canReplace?: () => boolean;
+    onUpdated?: () => void;
+  }) => {
     helperOptions.last = opts;
     const current_recipe = ref(current.value);
     return {
@@ -224,6 +227,11 @@ describe("Edit: neuere Serverfassung nach dem Detail-Cache (W.87)", () => {
     expect(helperOptions.last?.canReplace?.()).toBe(false);
   });
 
+  it("ersetzt durch anderen Inhalt: Hinweis „Rezept wurde aktualisiert.“", async () => {
+    await render();
+    helperOptions.last?.onUpdated?.();
+    expect(toast).toHaveBeenCalledWith("Rezept wurde aktualisiert.", "info");
+  });
   it("übernommener Entwurf zählt als Änderung", async () => {
     localStorage.setItem(
       "draft:r1",

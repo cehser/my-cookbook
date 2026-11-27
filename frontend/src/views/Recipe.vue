@@ -25,6 +25,7 @@ import { applyAdoptedImage, showLinkedImageHint } from "@/js/linkedImage";
 import { useNutritionEstimate } from "@/composables/useNutritionEstimate";
 import { useLocalChange } from "@/composables/useLocalChange";
 import { isChangeStatus } from "@/js/localStatus";
+import { RECIPE_UPDATED_TEXT } from "@/js/appendFeedback";
 import type { Recipe } from "@/types/recipe";
 
 const props = defineProps<{ id: string }>();
@@ -40,6 +41,9 @@ const idRef = computed(() => props.id);
 const { current_recipe, own_picture_src, loadRecipe, isLoaded } =
   useRecipeHelper({
     recipeId: idRef,
+    // Neuere Fassung vom Server ersetzt die Ansicht (W.87): ohne Animation,
+    // Scrollposition bleibt, neutraler Hinweis
+    onUpdated: () => showToast(RECIPE_UPDATED_TEXT, "info"),
   });
 
 // Nur die Listenzeile, vollständige Fassung lädt noch (W.87): Kopf sofort,

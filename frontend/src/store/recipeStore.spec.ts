@@ -2167,14 +2167,16 @@ describe("W.38: Listenzeile nie als data speichern", () => {
     vi.mocked(readRecipeDetailEntry).mockResolvedValueOnce({ recipe: full() });
     expect((await store.loadCompleteEntry(row))?.revision).toBeNull();
 
-    // Vollständige Zeile mit Revision der Liste (nach dem Speichern): direkt
+    // Vollständige Zeile mit Revision der Liste (nach dem Speichern): direkt,
+    // der Server erst im Hintergrund (W.87 Nacharbeit 1)
     const complete = full();
     store.listRevisions[complete.recipe_uuid] = "rev-liste";
     vi.mocked(recipeApi.get).mockClear();
-    expect((await store.loadCompleteEntry(complete))?.revision).toBe(
-      "rev-liste",
-    );
-    expect(recipeApi.get).not.toHaveBeenCalled();
+    const direct = await store.loadCompleteEntry(complete);
+    expect(direct?.revision).toBe("rev-liste");
+    expect(direct?.recipe).toBe(complete);
+    expect(await direct?.refresh).toBeNull();
+    expect(recipeApi.get).toHaveBeenCalledTimes(1);
   });
 
   it("12.4 Nacharbeit 1: vollständige Zeile ohne Revision lädt wie eine Listenzeile, vorgemerkte direkt", async () => {
@@ -2243,7 +2245,13 @@ describe("W.87: Detail-Cache zuerst", () => {
     return store;
   }
 
-  it("gleiche Revision wie die Listenzeile: Cache ohne API-Aufruf, Revision ist die Basis", async () => {
+  it("gleiche Revision wie die Listenzeile: Cache sofort ohne blockierenden Aufruf, danach genau ein Hintergrund-GET (Nacharbeit 1)", async () => {
+    // Sitzung noch ungeklärt: Die Anzeige wartet nicht darauf
+    let authenticate!: (ok: boolean) => void;
+    vi.mocked(isAuthenticated).mockReturnValue(
+      new Promise((r) => (authenticate = r)),
+    );
+    vi.mocked(recipeApi.get).mockResolvedValueOnce(serverDetail("rev-2"));
     const store = storeWithRow("rev-1");
 
     const entry = await store.loadCompleteEntry(store.recipes[0]);
@@ -2251,11 +2259,40 @@ describe("W.87: Detail-Cache zuerst", () => {
     expect(entry?.recipe.recipe_name).toBe("Aus dem Cache");
     expect(entry?.recipe.listOnly).toBeUndefined();
     expect(entry?.revision).toBe("rev-1");
-    expect(entry?.refresh).toBeUndefined();
     expect(recipeApi.get).not.toHaveBeenCalled();
-    expect(isAuthenticated).not.toHaveBeenCalled();
+
+    authenticate(true);
+    expect(await entry?.refresh).toMatchObject({
+      recipe: { recipe_name: "Vom Server" },
+      revision: "rev-2",
+    });
+    expect(recipeApi.get).toHaveBeenCalledTimes(1);
   });
 
+  it("gleiche Revision, Server unverändert: Auffrischen liefert nichts zu ersetzen", async () => {
+    vi.mocked(recipeApi.get).mockResolvedValueOnce(serverDetail("rev-1"));
+    const store = storeWithRow("rev-1");
+
+    const entry = await store.loadCompleteEntry(store.recipes[0]);
+
+    expect(await entry?.refresh).toBeNull();
+    expect(recipeApi.get).toHaveBeenCalledTimes(1);
+  });
+
+  it("gleiche Revision ohne Sitzung bzw. offline: kein GET", async () => {
+    session("offline");
+    const store = storeWithRow("rev-1");
+    const noSession = await store.loadCompleteEntry(store.recipes[0]);
+    expect(noSession?.recipe.recipe_name).toBe("Aus dem Cache");
+    expect(await noSession?.refresh).toBeNull();
+
+    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    const offline = await store.loadCompleteEntry(store.recipes[0]);
+    expect(offline?.refresh).toBeUndefined();
+    onLine.mockRestore();
+
+    expect(recipeApi.get).not.toHaveBeenCalled();
+  });
   it("Gegenprobe: abweichende Revision lädt von der API", async () => {
     vi.mocked(recipeApi.get).mockResolvedValueOnce(serverDetail("rev-2"));
     const store = storeWithRow("rev-2");

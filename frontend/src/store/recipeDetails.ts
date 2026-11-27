@@ -41,9 +41,11 @@ export interface CompleteEntry {
   /** Revision genau dieser Fassung; `null`: unbekannt (O17) */
   revision: string | null;
   /**
-   * Nur bei einer Fassung aus dem Detail-Cache, deren Aktualität offen ist
-   * (W.87): Abruf von der API im Hintergrund. Liefert die Serverfassung, wenn
-   * sie eine andere Revision trägt, sonst (gleich, Fehler) `null`.
+   * Nur bei einer Fassung aus dem Detail-Cache bzw. einer vollständigen
+   * Zeile, online (W.87, Nacharbeit 1): Abruf von der API im Hintergrund,
+   * erst nach geklärter Sitzung (ohne Sitzung kein Abruf). Liefert die
+   * Serverfassung, wenn sie eine andere Revision trägt, sonst (gleich,
+   * Fehler, ohne Sitzung) `null`.
    */
   refresh?: Promise<CompleteEntry | null>;
 }
@@ -60,13 +62,16 @@ export interface CompleteEntry {
  * (Nacharbeit 1).
  *
  * Detail-Cache zuerst (W.87), sofern er vollständig ist und eine Revision
- * trägt (Altformat nie):
- * - gleiche Revision wie die Listenzeile → Cache ohne Netzabruf. Eine
- *   `listRevision` gibt es nur aus Serverantworten dieser Sitzung (die
- *   Cache-Pfade der Liste leeren `listRevisions`).
- * - Zeile ohne Revision (Liste aus dem Cache, Start offline) und online →
- *   Cache sofort, dazu `refresh` (API im Hintergrund).
- * - abweichende Revision → API wie bisher, Cache nur als Rückfall.
+ * trägt (Altformat nie): Bei gleicher Revision wie die Listenzeile oder
+ * ohne Listen-Revision (Liste aus dem Cache) kommt er sofort, ohne auf Netz
+ * oder Sitzung zu warten; online frischt `refresh` im Hintergrund auf
+ * (PO 2026-11-27: Die Listen-Revision ist nur so frisch wie der letzte
+ * Listenabruf, eine wochenlang fortgesetzte PWA ruft die Liste nicht neu
+ * ab). `listRevisions` gehört immer zum Inhalt der Zeile (Serverantworten,
+ * nach „Meine verwerfen“ auch Detail-Cache bzw. Basis des Eintrags), kann
+ * also veraltet sein, nie aber zu einem anderen Inhalt gehören. Weicht sie
+ * ab, ist der Cache sicher veraltet: API wie bisher, Cache nur als Rückfall.
+ * Vollständige Zeilen mit Revision bekommen online ebenso `refresh`.
  */
 export async function loadCompleteEntry(
   recipe: Recipe,
@@ -76,15 +81,15 @@ export async function loadCompleteEntry(
   }: { listRevision?: string; pending?: boolean } = {},
 ): Promise<CompleteEntry | null> {
   const complete = !recipe.listOnly && !!recipe.ingredients?.length;
-  if (complete && (pending || listRevision)) {
-    return { recipe, revision: listRevision ?? null };
+  if (complete && pending) return { recipe, revision: listRevision ?? null };
+  if (complete && listRevision) {
+    return withRefresh({ recipe, revision: listRevision }, recipe);
   }
   const cached = await readCachedEntry(recipe);
-  if (cached?.revision && cached.revision === listRevision) return cached;
+  if (cached?.revision && (!listRevision || cached.revision === listRevision)) {
+    return withRefresh(cached, recipe);
+  }
   if (navigator.onLine && (await isAuthenticated())) {
-    if (cached?.revision && !listRevision) {
-      return { ...cached, refresh: refreshEntry(recipe, cached.revision) };
-    }
     try {
       return await loadDetailEntryFromApi(recipe.recipe_uuid);
     } catch {
@@ -94,6 +99,12 @@ export async function loadCompleteEntry(
   if (cached) return cached;
   // Vorgemerkt bzw. neu ohne Zutaten: ist bereits vollständig
   return recipe.listOnly ? null : { recipe, revision: listRevision ?? null };
+}
+
+/** Online: `refresh` im Hintergrund anhängen (siehe `CompleteEntry`). */
+function withRefresh(entry: CompleteEntry, recipe: Recipe): CompleteEntry {
+  if (!navigator.onLine || !entry.revision) return entry;
+  return { ...entry, refresh: refreshEntry(recipe, entry.revision) };
 }
 
 /** Detail-Cache als vollständige Fassung, sonst `null`. */
@@ -110,19 +121,22 @@ async function readCachedEntry(recipe: Recipe): Promise<CompleteEntry | null> {
   };
 }
 
-/** Serverfassung, wenn sie von `revision` abweicht; sonst und bei Fehlern `null`. */
+/**
+ * Serverfassung, wenn sie von `revision` abweicht; ohne Sitzung, bei
+ * gleicher Revision und bei Fehlern `null`.
+ */
 async function refreshEntry(
   recipe: Recipe,
   revision: string,
 ): Promise<CompleteEntry | null> {
   try {
+    if (!(await isAuthenticated())) return null;
     const fresh = await loadDetailEntryFromApi(recipe.recipe_uuid);
     return fresh.revision === revision ? null : fresh;
   } catch {
     return null;
   }
 }
-
 async function loadDetailEntryFromApi(id: string): Promise<CompleteEntry> {
   const detail = await recipeApi.get(id);
   const recipe = detailToRecipe(detail);
