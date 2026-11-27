@@ -1,11 +1,24 @@
-import { ref, computed, watch, type Ref, type ComputedRef } from "vue";
+import {
+  ref,
+  computed,
+  nextTick,
+  watch,
+  type Ref,
+  type ComputedRef,
+} from "vue";
 import { useRecipeStore } from "@/store/recipeStore";
 import { deepCopyJSON } from "@/js/deepCopy";
 import { imageApi } from "@/api/images";
+import type { CompleteEntry } from "@/store/recipeDetails";
 import type { Recipe } from "@/types/recipe";
 
 interface RecipeHelperOptions {
   recipeId: Ref<string>;
+  /**
+   * Darf eine im Hintergrund aufgefrischte Serverfassung die geladene
+   * ersetzen (W.87)? Vorgabe ja (Ansicht); der Editor nur ohne Änderungen.
+   */
+  canReplace?: () => boolean;
 }
 
 interface RecipeHelperReturn {
@@ -209,8 +222,9 @@ export function useRecipeHelper(
 
   /**
    * Rezept laden (tiefe Kopie). Eine Listenzeile wird über
-   * `store.loadCompleteEntry` vervollständigt (API, sonst Detail-Cache,
-   * jeweils mit Revision);
+   * `store.loadCompleteEntry` vervollständigt (Detail-Cache bei gleicher
+   * Revision wie die Liste, sonst API, sonst Detail-Cache, jeweils mit
+   * Revision; ohne Listen-Revision Cache samt Auffrischen, W.87);
    * gelingt das nicht, bleibt die Listenzeile mit `listOnly` stehen und
    * `loadFailed` ist gesetzt (Edit sperrt dann das Speichern).
    */
@@ -235,6 +249,32 @@ export function useRecipeHelper(
     if (!complete) loadFailed.value = true;
     else if (complete !== recipe) current_recipe.value = deepCopyJSON(complete);
 
+    isLoaded.value = true;
+    if (entry?.refresh) void applyRefresh(seq, entry.refresh);
+  }
+
+  /**
+   * Fassung aus dem Detail-Cache, im Hintergrund von der API aufgefrischt
+   * (W.87): Eine neuere Serverfassung ersetzt die geladene samt Revision,
+   * solange dasselbe Laden gilt (`loadSeq`) und `canReplace` zustimmt
+   * (Editor: nichts geändert). `isLoaded` geht dafür kurz auf `false`, damit
+   * der Editor den Stand neu fasst (Schnappschuss, Basis, Verlauf).
+   */
+  async function applyRefresh(
+    seq: number,
+    refresh: Promise<CompleteEntry | null>,
+  ): Promise<void> {
+    const fresh = await refresh;
+    const allowed = () => seq === loadSeq && (options.canReplace?.() ?? true);
+    if (!fresh || !allowed()) return;
+    isLoaded.value = false;
+    await nextTick();
+    if (!allowed()) {
+      if (seq === loadSeq) isLoaded.value = true;
+      return;
+    }
+    current_recipe.value = deepCopyJSON(fresh.recipe);
+    loadedRevision.value = fresh.revision;
     isLoaded.value = true;
   }
 

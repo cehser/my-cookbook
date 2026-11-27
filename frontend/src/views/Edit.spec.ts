@@ -12,6 +12,10 @@ import type { ToastOptions } from "@/composables/useToast";
 import type { LocalStatus } from "@/js/localStatus";
 
 const loadCalls = vi.hoisted(() => [] as unknown[]);
+// Optionen an `useRecipeHelper` (W.87: `canReplace`)
+const helperOptions = vi.hoisted(() => ({
+  last: null as null | { canReplace?: () => boolean },
+}));
 const { store, toast, choose, confirm, router, current, leave } = vi.hoisted(
   () => ({
     store: {
@@ -43,7 +47,8 @@ vi.mock("@/composables/useConfirm", () => ({
   useConfirm: () => ({ choose, confirm }),
 }));
 vi.mock("@/composables/useRecipeHelper", () => ({
-  useRecipeHelper: () => {
+  useRecipeHelper: (opts: { canReplace?: () => boolean }) => {
+    helperOptions.last = opts;
     const current_recipe = ref(current.value);
     return {
       current_recipe,
@@ -207,6 +212,26 @@ describe("Edit: Seitenstruktur (X-09)", () => {
     expect(w.findComponent({ name: "RecipeDisplay" }).props("titleTag")).toBe(
       "h2",
     );
+  });
+});
+
+describe("Edit: neuere Serverfassung nach dem Detail-Cache (W.87)", () => {
+  it("ersetzt nur, solange nichts geändert ist", async () => {
+    const w = await render();
+    expect(helperOptions.last?.canReplace?.()).toBe(true);
+
+    await edit(w);
+    expect(helperOptions.last?.canReplace?.()).toBe(false);
+  });
+
+  it("übernommener Entwurf zählt als Änderung", async () => {
+    localStorage.setItem(
+      "draft:r1",
+      JSON.stringify({ ...ORIGINAL, recipe_name: "Aus dem Entwurf" }),
+    );
+    const w = await render();
+    expect(vmOf(w).current_recipe.recipe_name).toBe("Aus dem Entwurf");
+    expect(helperOptions.last?.canReplace?.()).toBe(false);
   });
 });
 

@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import PortionControl from "./PortionControl.vue";
 import IngredientsSection from "./IngredientsSection.vue";
 import IngredientFilterToggle from "./IngredientFilterToggle.vue";
+import RecipeSkeleton from "./RecipeSkeleton.vue";
 import AppSheet from "@/components/common/AppSheet.vue";
 import type { Ingredient, Section } from "@/types/recipe";
 import { effectiveSections } from "@/js/recipeSections";
@@ -17,6 +18,8 @@ const props = defineProps<{
   sections: Section[];
   activeSection?: string | null;
   ingredients: Ingredient[];
+  /** Vollständige Fassung lädt noch (W.87): Skelett statt leerer Liste */
+  loading?: boolean;
 }>();
 
 defineEmits<{
@@ -102,8 +105,14 @@ watch(
       @update:only-current="$emit('update:onlyCurrent', $event)"
     />
 
-    <div ref="contentEl" class="ingredients-content">
+    <div
+      ref="contentEl"
+      class="ingredients-content"
+      :aria-busy="loading || undefined"
+    >
+      <RecipeSkeleton v-if="loading" :lines="6" status="Zutaten laden …" />
       <IngredientsSection
+        v-else
         :sections="sections"
         :active-section="activeSection ?? null"
         :ingredients="ingredients"

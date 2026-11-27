@@ -29,7 +29,10 @@ export async function loadCompleteRecipe(
 ): Promise<Recipe | null> {
   // Ohne Revision genügt eine vollständige Zeile (Duplizieren, Export)
   if (!recipe.listOnly && recipe.ingredients?.length) return recipe;
-  return (await loadCompleteEntry(recipe))?.recipe ?? null;
+  const entry = await loadCompleteEntry(recipe);
+  // Duplizieren und Export warten auf den Server, wie vor W.87
+  if (entry?.refresh) return (await entry.refresh)?.recipe ?? entry.recipe;
+  return entry?.recipe ?? null;
 }
 
 /** Vollständige Fassung samt Revision (12.4); `null` wie `loadCompleteRecipe`. */
@@ -37,6 +40,12 @@ export interface CompleteEntry {
   recipe: Recipe;
   /** Revision genau dieser Fassung; `null`: unbekannt (O17) */
   revision: string | null;
+  /**
+   * Nur bei einer Fassung aus dem Detail-Cache, deren Aktualität offen ist
+   * (W.87): Abruf von der API im Hintergrund. Liefert die Serverfassung, wenn
+   * sie eine andere Revision trägt, sonst (gleich, Fehler) `null`.
+   */
+  refresh?: Promise<CompleteEntry | null>;
 }
 
 /**
@@ -49,6 +58,15 @@ export interface CompleteEntry {
  * Bildübernahme) lädt wie eine Listenzeile über API bzw. Detail-Cache;
  * sonst hätte der Editor keine Basis und fragte ohne fremde Änderung
  * (Nacharbeit 1).
+ *
+ * Detail-Cache zuerst (W.87), sofern er vollständig ist und eine Revision
+ * trägt (Altformat nie):
+ * - gleiche Revision wie die Listenzeile → Cache ohne Netzabruf. Eine
+ *   `listRevision` gibt es nur aus Serverantworten dieser Sitzung (die
+ *   Cache-Pfade der Liste leeren `listRevisions`).
+ * - Zeile ohne Revision (Liste aus dem Cache, Start offline) und online →
+ *   Cache sofort, dazu `refresh` (API im Hintergrund).
+ * - abweichende Revision → API wie bisher, Cache nur als Rückfall.
  */
 export async function loadCompleteEntry(
   recipe: Recipe,
@@ -61,24 +79,48 @@ export async function loadCompleteEntry(
   if (complete && (pending || listRevision)) {
     return { recipe, revision: listRevision ?? null };
   }
+  const cached = await readCachedEntry(recipe);
+  if (cached?.revision && cached.revision === listRevision) return cached;
   if (navigator.onLine && (await isAuthenticated())) {
+    if (cached?.revision && !listRevision) {
+      return { ...cached, refresh: refreshEntry(recipe, cached.revision) };
+    }
     try {
       return await loadDetailEntryFromApi(recipe.recipe_uuid);
     } catch {
       // API nicht erreichbar: Detail-Cache
     }
   }
+  if (cached) return cached;
+  // Vorgemerkt bzw. neu ohne Zutaten: ist bereits vollständig
+  return recipe.listOnly ? null : { recipe, revision: listRevision ?? null };
+}
+
+/** Detail-Cache als vollständige Fassung, sonst `null`. */
+async function readCachedEntry(recipe: Recipe): Promise<CompleteEntry | null> {
   const cached = await readRecipeDetailEntry(recipe.recipe_uuid);
   // Ein leerer Cache-Eintrag kann eine früher gespeicherte Listenzeile
   // sein (Tag-Fehler vor W.37): nicht als vollständig nehmen
-  if (cached && !(recipe.listOnly && looksLikeListRow(cached.recipe))) {
-    return {
-      recipe: withoutListOnly(cached.recipe),
-      revision: cached.revision ?? null,
-    };
+  if (!cached || (recipe.listOnly && looksLikeListRow(cached.recipe))) {
+    return null;
   }
-  // Vorgemerkt bzw. neu ohne Zutaten: ist bereits vollständig
-  return recipe.listOnly ? null : { recipe, revision: listRevision ?? null };
+  return {
+    recipe: withoutListOnly(cached.recipe),
+    revision: cached.revision ?? null,
+  };
+}
+
+/** Serverfassung, wenn sie von `revision` abweicht; sonst und bei Fehlern `null`. */
+async function refreshEntry(
+  recipe: Recipe,
+  revision: string,
+): Promise<CompleteEntry | null> {
+  try {
+    const fresh = await loadDetailEntryFromApi(recipe.recipe_uuid);
+    return fresh.revision === revision ? null : fresh;
+  } catch {
+    return null;
+  }
 }
 
 async function loadDetailEntryFromApi(id: string): Promise<CompleteEntry> {

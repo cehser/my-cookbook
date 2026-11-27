@@ -2211,6 +2211,160 @@ describe("W.38: Listenzeile nie als data speichern", () => {
   });
 });
 
+describe("W.87: Detail-Cache zuerst", () => {
+  const cachedRecipe = (name: string) =>
+    ({
+      ...newRecipe(),
+      recipe_uuid: "r1",
+      recipe_name: name,
+      ingredients: [{ name: "Mehl", amounts: [], section: "" }],
+      steps: [{ step: "Backen", section: "" }],
+    }) as unknown as Recipe;
+  const serverDetail = (revision: string) => ({
+    ...detail("r1", "Vom Server", "USER-A", { ingredients: [{ name: "Ei" }] }),
+    revision,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setActivePinia(createPinia());
+    session("valid");
+    vi.mocked(readRecipeDetailEntry).mockResolvedValue({
+      recipe: cachedRecipe("Aus dem Cache"),
+      revision: "rev-1",
+    });
+  });
+
+  /** Store mit der Listenzeile `r1`, Revision der Liste `listRevision`. */
+  function storeWithRow(listRevision?: string) {
+    const store = useRecipeStore();
+    store.recipes = [listItemToRecipe(listItem("r1"))];
+    if (listRevision) store.listRevisions.r1 = listRevision;
+    return store;
+  }
+
+  it("gleiche Revision wie die Listenzeile: Cache ohne API-Aufruf, Revision ist die Basis", async () => {
+    const store = storeWithRow("rev-1");
+
+    const entry = await store.loadCompleteEntry(store.recipes[0]);
+
+    expect(entry?.recipe.recipe_name).toBe("Aus dem Cache");
+    expect(entry?.recipe.listOnly).toBeUndefined();
+    expect(entry?.revision).toBe("rev-1");
+    expect(entry?.refresh).toBeUndefined();
+    expect(recipeApi.get).not.toHaveBeenCalled();
+    expect(isAuthenticated).not.toHaveBeenCalled();
+  });
+
+  it("Gegenprobe: abweichende Revision lädt von der API", async () => {
+    vi.mocked(recipeApi.get).mockResolvedValueOnce(serverDetail("rev-2"));
+    const store = storeWithRow("rev-2");
+
+    const entry = await store.loadCompleteEntry(store.recipes[0]);
+
+    expect(recipeApi.get).toHaveBeenCalledWith("r1");
+    expect(entry?.recipe.recipe_name).toBe("Vom Server");
+    expect(entry?.revision).toBe("rev-2");
+    expect(entry?.refresh).toBeUndefined();
+  });
+
+  it("abweichende Revision, API fällt aus: Cache als Rückfall", async () => {
+    vi.mocked(recipeApi.get).mockRejectedValueOnce(new ApiError(503, ""));
+    const store = storeWithRow("rev-2");
+
+    const entry = await store.loadCompleteEntry(store.recipes[0]);
+
+    expect(entry).toMatchObject({
+      recipe: { recipe_name: "Aus dem Cache" },
+      revision: "rev-1",
+    });
+  });
+
+  it("Cache im Altformat (ohne Revision) gilt nie als aktuell: API", async () => {
+    vi.mocked(readRecipeDetailEntry).mockResolvedValue({
+      recipe: cachedRecipe("Altformat"),
+    });
+    vi.mocked(recipeApi.get).mockResolvedValueOnce(serverDetail("rev-1"));
+    const store = storeWithRow();
+
+    const entry = await store.loadCompleteEntry(store.recipes[0]);
+
+    expect(recipeApi.get).toHaveBeenCalledTimes(1);
+    expect(entry?.recipe.recipe_name).toBe("Vom Server");
+    expect(entry?.refresh).toBeUndefined();
+  });
+
+  it("leerer Cache-Eintrag (Listenzeile, W.37) zählt nicht, auch bei gleicher Revision", async () => {
+    vi.mocked(readRecipeDetailEntry).mockResolvedValue({
+      recipe: newRecipe(),
+      revision: "rev-1",
+    });
+    vi.mocked(recipeApi.get).mockResolvedValueOnce(serverDetail("rev-1"));
+    const store = storeWithRow("rev-1");
+
+    const entry = await store.loadCompleteEntry(store.recipes[0]);
+
+    expect(recipeApi.get).toHaveBeenCalledTimes(1);
+    expect(entry?.recipe.recipe_name).toBe("Vom Server");
+  });
+
+  it("offline: Cache ohne API, auch bei abweichender Revision", async () => {
+    session("offline");
+    const store = storeWithRow("rev-2");
+
+    const entry = await store.loadCompleteEntry(store.recipes[0]);
+
+    expect(recipeApi.get).not.toHaveBeenCalled();
+    expect(entry).toMatchObject({
+      recipe: { recipe_name: "Aus dem Cache" },
+      revision: "rev-1",
+    });
+    expect(entry?.refresh).toBeUndefined();
+  });
+
+  it("Zeile ohne Revision (Liste aus dem Cache), online: Cache sofort, Auffrischen liefert neuere Serverfassung", async () => {
+    vi.mocked(recipeApi.get).mockResolvedValueOnce(serverDetail("rev-2"));
+    const store = storeWithRow();
+
+    const entry = await store.loadCompleteEntry(store.recipes[0]);
+
+    expect(entry).toMatchObject({
+      recipe: { recipe_name: "Aus dem Cache" },
+      revision: "rev-1",
+    });
+    const fresh = await entry?.refresh;
+    expect(fresh).toMatchObject({
+      recipe: { recipe_name: "Vom Server" },
+      revision: "rev-2",
+    });
+    // Die Antwort geht wie jede andere samt Revision in den Detail-Cache
+    expect(writeRecipeDetail).toHaveBeenCalledWith(
+      expect.objectContaining({ recipe_name: "Vom Server" }),
+      "rev-2",
+    );
+  });
+
+  it("Auffrischen mit gleicher Revision bzw. bei Ausfall: nichts zu ersetzen", async () => {
+    vi.mocked(recipeApi.get).mockResolvedValueOnce(serverDetail("rev-1"));
+    const store = storeWithRow();
+    const same = await store.loadCompleteEntry(store.recipes[0]);
+    expect(await same?.refresh).toBeNull();
+
+    vi.mocked(recipeApi.get).mockRejectedValueOnce(new ApiError(503, ""));
+    const failed = await store.loadCompleteEntry(store.recipes[0]);
+    expect(await failed?.refresh).toBeNull();
+  });
+
+  it("Duplizieren und Export warten auf das Auffrischen (Serverfassung)", async () => {
+    vi.mocked(recipeApi.get).mockResolvedValueOnce(serverDetail("rev-2"));
+    const store = storeWithRow();
+
+    const complete = await store.loadCompleteRecipe(store.recipes[0]);
+
+    expect(complete?.recipe_name).toBe("Vom Server");
+  });
+});
+
 describe("12.3: Prefetch der Details nach Revision", () => {
   // Detail-Cache als Map: Rezept und Revision nebeneinander
   let cache: Map<string, { recipe: Recipe; revision?: string }>;

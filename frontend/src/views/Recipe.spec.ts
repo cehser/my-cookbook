@@ -32,8 +32,11 @@ const { store, push, toast, current, view, recent } = vi.hoisted(() => ({
     recipe_uuid: "r1",
     recipe_name: "Apfelkuchen",
   } as Recipe,
-  /** `useRecipeHelper` liefert kein Rezept (unbekannte ID, R-09) */
-  view: { missing: false },
+  /**
+   * `useRecipeHelper` liefert kein Rezept (unbekannte ID, R-09) bzw. lädt
+   * die vollständige Fassung noch (`loaded: false`, W.87)
+   */
+  view: { missing: false, loaded: true },
   recent: { trackRecipe: vi.fn(), forgetRecipe: vi.fn() },
 }));
 
@@ -59,6 +62,7 @@ vi.mock("@/composables/useRecipeHelper", () => ({
   useRecipeHelper: () => ({
     current_recipe: ref(view.missing ? null : current),
     own_picture_src: ref(""),
+    isLoaded: ref(view.loaded),
   }),
 }));
 vi.mock("vue-router", () => ({ useRouter: () => ({ push, back: vi.fn() }) }));
@@ -83,7 +87,11 @@ function render(settings: Settings, canDelete = false, attach = false) {
     global: {
       stubs: {
         // Sheets hängen im Slot `after-content`
-        RecipeDisplay: { template: '<div><slot name="after-content" /></div>' },
+        RecipeDisplay: {
+          name: "RecipeDisplay",
+          props: ["loading"],
+          template: '<div><slot name="after-content" /></div>',
+        },
         ShareManager: true,
         SourceImages: true,
         RecipePdfSheet: {
@@ -104,6 +112,29 @@ const button = (w: ReturnType<typeof render>, text: string) =>
 async function openMenu(w: ReturnType<typeof render>) {
   await w.find("button[title='Menü']").trigger("click");
 }
+
+describe("Recipe: Laden (W.87)", () => {
+  afterEach(() => {
+    view.loaded = true;
+    delete current.listOnly;
+  });
+
+  const loadingProp = (w: ReturnType<typeof render>) =>
+    w.findComponent({ name: "RecipeDisplay" }).props("loading");
+
+  it("Listenzeile, vollständige Fassung lädt noch: Ansicht im Ladezustand", () => {
+    view.loaded = false;
+    current.listOnly = true;
+    expect(loadingProp(render({ role: "readonly" }))).toBe(true);
+  });
+
+  it("geladen bzw. vollständige Zeile: kein Ladezustand", () => {
+    expect(loadingProp(render({ role: "readonly" }))).toBe(false);
+    // Vorgemerkte bzw. überlagerte Zeile ist vollständig: sofort sichtbar
+    view.loaded = false;
+    expect(loadingProp(render({ role: "readonly" }))).toBe(false);
+  });
+});
 
 describe("Recipe: beginnt oben (W.83)", () => {
   it("beim Öffnen und beim Wechsel des Rezepts sofort nach oben, ohne Animation", async () => {

@@ -73,6 +73,72 @@ afterEach(() => {
   setWidth(1024);
 });
 
+describe("RecipeDisplay: Skelett beim Laden (W.87)", () => {
+  // Listenzeile: Kopf ja, Zutaten und Schritte fehlen noch
+  const row = () =>
+    lasagne({ ingredients: [], steps: [], sections: [{ section: "" }] });
+  const skeletons = () =>
+    new DOMWrapper(document.body).findAll("[data-testid=recipe-skeleton]");
+
+  async function renderLoading(width: number) {
+    setWidth(width);
+    wrapper = mount(RecipeDisplay, {
+      props: { recipe: row(), imageSrc: "", loading: true },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    return wrapper;
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("Tablet/Desktop: Skelett für Zutaten und Schritte erst nach 150 ms, Kopf sofort, verschwindet mit den Daten", async () => {
+    vi.useFakeTimers();
+    const w = await renderLoading(1024);
+
+    expect(w.find("h1").text()).toBe("Lasagne");
+    expect(skeletons()).toHaveLength(0);
+    expect(w.findAll("[aria-busy=true]")).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(149);
+    expect(skeletons()).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(skeletons()).toHaveLength(2);
+    // Screenreader: ein Status „lädt“, Balken verborgen
+    expect(w.find("[role=status]").text()).toBe("Rezept lädt …");
+    expect(w.findAll(".skeleton-line[aria-hidden=true]").length).toBe(11);
+
+    await w.setProps({ recipe: lasagne(), loading: false });
+    expect(skeletons()).toHaveLength(0);
+    expect(w.findAll("[aria-busy]")).toHaveLength(0);
+    expect(shownSections(w)).toEqual(["Ragù", "Béchamel", "Schichten"]);
+    expect(stepButtons(w)).toHaveLength(4);
+  });
+
+  it("kurze Ladezeit (Detail-Cache): kein Skelett blitzt auf", async () => {
+    vi.useFakeTimers();
+    const w = await renderLoading(1024);
+    await vi.advanceTimersByTimeAsync(20);
+    await w.setProps({ recipe: lasagne(), loading: false });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(skeletons()).toHaveLength(0);
+  });
+
+  it("Smartphone: Schritte und das Zutaten-Sheet zeigen das Skelett", async () => {
+    vi.useFakeTimers();
+    const w = await renderLoading(390);
+    await vi.advanceTimersByTimeAsync(150);
+    expect(skeletons()).toHaveLength(1);
+
+    await w.find(".bottom-bar-collapsed").trigger("click");
+    await vi.advanceTimersByTimeAsync(150);
+    const sheet = new DOMWrapper(document.body).find("[role=dialog]");
+    expect(sheet.find("[data-testid=recipe-skeleton]").exists()).toBe(true);
+    expect(sheet.find("[role=status]").text()).toBe("Zutaten laden …");
+  });
+});
+
 describe("RecipeDisplay: Abschnitts-Beobachter (W.82)", () => {
   it("ohne Schritte: eine Wiederholung zur Zeit, nach dem Abbau keine mehr", async () => {
     vi.useFakeTimers();

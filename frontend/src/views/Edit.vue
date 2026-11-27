@@ -55,7 +55,12 @@ const {
   setYieldsUnit,
   setYieldsValue,
   loadRecipe,
-} = useRecipeHelper({ recipeId: idRef });
+} = useRecipeHelper({
+  recipeId: idRef,
+  // Neuere Serverfassung nach dem Detail-Cache (W.87): nur ohne Änderungen
+  // (auch kein übernommener Entwurf), sonst fragt das Speichern (12.4)
+  canReplace: () => !hasChanges.value,
+});
 
 // Override do_recalc default
 do_recalc.value = false;

@@ -37,9 +37,16 @@ const { trackRecipe, forgetRecipe } = useRecentRecipes();
 const { deleteRecipe: removeRecipe } = useRecipeDelete();
 
 const idRef = computed(() => props.id);
-const { current_recipe, own_picture_src, loadRecipe } = useRecipeHelper({
-  recipeId: idRef,
-});
+const { current_recipe, own_picture_src, loadRecipe, isLoaded } =
+  useRecipeHelper({
+    recipeId: idRef,
+  });
+
+// Nur die Listenzeile, vollständige Fassung lädt noch (W.87): Kopf sofort,
+// Zutaten und Schritte als Skelett (verzögert) statt leerer Abschnitte
+const loadingDetail = computed(
+  () => !isLoaded.value && current_recipe.value?.listOnly === true,
+);
 
 // Vorgemerkte Änderung (12.6): Kennzeichen im Kopf, Sheet bei Konflikt,
 // gelöscht, abgelehnt. Ändert sich der Stand (übertragen, entschieden),
@@ -400,6 +407,7 @@ function goBack() {
         ref="display"
         :recipe="current_recipe"
         :image-src="own_picture_src"
+        :loading="loadingDetail"
         :local-status="localStatus"
         :local-reason="store.updateReason(current_recipe.recipe_uuid)"
         :local-actionable="mayEdit"
