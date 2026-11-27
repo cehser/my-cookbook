@@ -6,12 +6,12 @@ Aufwand: XS ≲ 30 min · S ≲ 1 h · M ≈ 2–4 h · L ≈ 1 Tag+
 Erledigt (Archiv): Sprints 0–3, UX-1 bis UX-7, Sprint 9 (Design-System) → [ui-roadmap-2025-26.md](docs/plans/ui-roadmap-2025-26.md)
 
 ## W — Wartung 🔜
-Projektstandard, Altlasten, Qualitätssicherung und Zuverlässigkeit. Reihenfolge der offenen Punkte: W.89 + W.90 (W.92 ggf. mit); W.91; W.21 nach Release von PostgreSQL 19.1 (vor dem Umzug Gesamtexport ziehen).
+Projektstandard, Altlasten, Qualitätssicherung und Zuverlässigkeit. Reihenfolge der offenen Punkte: W.89 + W.90 (W.92 ggf. mit), W.91 (parallel); W.21 nach Release von PostgreSQL 19.1 (vor dem Umzug Gesamtexport ziehen).
 Erledigt (Archiv): W.1, W.2, W.3, W.4, W.5, W.6, W.7, W.8, W.9, W.10, W.11, W.12, W.13, W.14, W.15, W.16, W.17, W.18, W.19, W.20, W.22, W.23, W.25, W.26, W.27, W.28, W.29, W.30, W.31, W.32, W.33, W.34, W.35, W.36, W.37, W.38, W.40, W.41, W.42, W.43, W.45, W.46, W.47, W.48, W.49, W.50, W.52, W.53, W.86, W.87, W.88 · verworfen: W.39, W.51 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
 - [~] W.89 Wackelnder Test `localUpdates.spec.ts` › „Ausfall des Tag-PUT → vorgemerkt mit dessen Revision …“ (12.9): reihenfolgeabhängig, ~1 von 25 Läufen rot, reproduzierbar mit `--sequence.seed=1795769072441`; Ursache beheben, nicht kaschieren · XS–S · Opus · Bericht W.86 · 2026-11-27 · [Auftrag](docs/tasks/W.89-wackeltest-und-verworfene-uploads.md)
 - [~] W.90 Upload-Lauf lädt nach Verwerfen der Vormerkung die restlichen Seiten seiner Lesung trotzdem hoch (vor W.86 vorhanden); vor jedem Schritt neu lesen · S · Opus · niedrige Priorität · Bericht W.86 · 2026-11-27 · [Auftrag](docs/tasks/W.89-wackeltest-und-verworfene-uploads.md)
-- [ ] W.91 Hinweg Startseite → Rezept: Bottom Nav und ihr Abstand verschwinden schon beim Routenwechsel, die ausblendende Startseite rückt 36 px hoch; `showBottomNav` an die angezeigte Route binden · S · Opus · Bericht W.87
+- [~] W.91 Hinweg Startseite → Rezept: Bottom Nav und ihr Abstand verschwinden schon beim Routenwechsel, die ausblendende Startseite rückt 36 px hoch; `showBottomNav` an die angezeigte Route binden · S · Opus · Bericht W.87 · 2026-11-27 · [Auftrag](docs/tasks/W.91-bottom-nav-beim-hinweg.md)
 - [ ] W.92 `Recipe.spec.ts`, Nährwert-Block: `listOnly` auch im `afterEach` zurücksetzen (möglicher Reihenfolge-Fehler) · XS · Opus · Bericht W.87 · Mitnahme in W.89 angeboten
 - [ ] W.21 PostgreSQL 16 → 19: Dump/Restore als Skript mit Zielversion als Parameter (`scripts/pg-major-upgrade.sh`: Backup, Stopp, neues Volume an `/var/lib/postgresql` – ab 18 liegt PGDATA unter `/<major>/docker`, Restore, Gegenprüfung; altes Volume als Rückweg), CI, DB-Tests, Compose-Beispiel und Doku auf 19, Probelauf mit Kopie der Produktivdaten, Checkpoint vor dem Live-Schritt · M · Opus · nach Release von 19.1 (voraussichtlich 2027-02; PG 16 hat Support bis 2028-11) · Server ohne Git-Checkout (Skript per `scp`), vorher Backup laut README
 
