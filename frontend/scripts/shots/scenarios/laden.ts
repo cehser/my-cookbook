@@ -68,6 +68,10 @@ const recipes = NAMES.map(withPhoto);
 const target = recipes[15]; // Risotto, weit unten in der Liste
 const card = `a:has(h3:has-text('${target.recipe_name}'))`;
 
+/** Alle Rezepte als Favoriten: lange Favoritenliste (W.95) */
+const allFavorites = recipes.map((r) => r.id);
+const favoriteCard = `#favorites-view a:has(h3:has-text('${recipes[19].recipe_name}'))`;
+
 /** Startseite mit Fotos, gescrollt bis zum Ziel, Rezept geöffnet */
 const openTarget = [{ scrollTo: card }, card, { waitFor: "#recipe .step-btn" }];
 
@@ -163,6 +167,45 @@ export const scenarios: Scenario[] = [
       { waitFor: "#favorites-view" },
       ".bottom-nav a[href='/']",
       { waitFor: "#home-view" },
+    ],
+  },
+  {
+    name: "wechsel-favoriten-lang",
+    description:
+      "Bildfolge (W.95): Startseite gescrollt → Favoriten mit langer Liste (beginnt oben) → Startseite über die Bottom Nav (gemerkte Stelle)",
+    route: "/",
+    seed: { user, serverRecipes: recipes },
+    responses: { "GET /favorites": { status: 200, body: allFavorites } },
+    themes: ["hell"],
+    waitForText: target.recipe_name,
+    clicks: [{ scrollTo: card }],
+    frames: [
+      ".bottom-nav a[href='/favorites']",
+      { waitFor: "#favorites-view" },
+      ".bottom-nav a[href='/']",
+      { waitFor: "#home-view" },
+    ],
+  },
+  {
+    name: "verlauf-favoriten",
+    description:
+      "Bildfolge (W.95): Startseite gescrollt → Favoriten (oben) weiter gescrollt → Startseite über die Bottom Nav → Zurück im Verlauf (Browser stellt die Favoriten-Position her)",
+    route: "/",
+    seed: { user, serverRecipes: recipes },
+    responses: { "GET /favorites": { status: 200, body: allFavorites } },
+    themes: ["hell"],
+    waitForText: target.recipe_name,
+    clicks: [
+      { scrollTo: card },
+      ".bottom-nav a[href='/favorites']",
+      { waitFor: "#favorites-view" },
+      { scrollTo: favoriteCard },
+    ],
+    frames: [
+      ".bottom-nav a[href='/']",
+      { waitFor: "#home-view" },
+      { historyBack: true },
+      { waitFor: "#favorites-view" },
     ],
   },
   {
