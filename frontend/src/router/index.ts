@@ -173,10 +173,12 @@ router.onError((error, to) => {
 // Scroll restoration of the browser on back/forward (W.88): it uses the mode
 // of the target history entry and runs right at `popstate`, before the
 // router has resolved the navigation. Even without a page transition (W.91)
-// the old view stays until the guards are done, and `requireAuth` awaits an
-// IndexedDB read (`hasCachedRecipes`), so a frame can be painted in between:
-// back to the start page the recipe would jump to the start page's position
-// first. The start page restores its position itself (HomeView, W.79), so
+// the old view stays until the guards are done. Once the cache is known
+// (`hasCachedRecipes` remembers it, i.e. after the first navigation) the
+// guards resolve in microtasks and the new view is in the DOM within the
+// `popstate` task (W.99, measured in the harness); the first navigation of a
+// page awaits an IndexedDB read, so a frame can be painted in between: back
+// to the start page the recipe would jump to the start page's position first. The start page restores its position itself (HomeView, W.79), so
 // its entry is `manual`; every other entry keeps `auto` (Search, Favorites
 // etc. unchanged). Set after each navigation, i.e. on the entry just pushed
 // or reached.
