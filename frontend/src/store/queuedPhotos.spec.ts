@@ -26,6 +26,15 @@ vi.mock("idb-keyval", () => ({
     idb.data.set(k, structuredClone(fn(structuredClone(idb.data.get(k)))));
   }),
 }));
+vi.mock("@/js/idbUpdate", () => ({
+  updateOrDelete: vi.fn(
+    async (k: string, fn: (old: unknown) => unknown): Promise<void> => {
+      const next = fn(structuredClone(idb.data.get(k)));
+      if (next === undefined) idb.data.delete(k);
+      else idb.data.set(k, structuredClone(next));
+    },
+  ),
+}));
 vi.mock("@/auth/userManager", () => ({
   currentUserSub: vi.fn(async () => idb.sub),
 }));
@@ -53,6 +62,7 @@ vi.mock("@/api/recipes", () => ({
 }));
 
 import { get } from "idb-keyval";
+import { imageApi } from "@/api/images";
 import { ensureAuth, isAuthenticated } from "@/auth/session";
 import { scheduleIdbCleanup, type CleanupReport } from "@/store/idbCleanup";
 import { queueImageUploads } from "@/js/draftImages";
@@ -241,6 +251,34 @@ describe("Store: vorgemerkte Fotos", () => {
     expect(store.recipes[0].first_image_id).toBe("img-server");
     expect(store.queuedPhotos).toEqual({});
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:test/1");
+  });
+
+  it("neues Foto während des Uploads (W.86): Anzeige bleibt beim neuen, kein Serverfoto dazwischen", async () => {
+    const store = await storeWithPhoto();
+    const shown: (string | undefined)[] = [];
+    store.$subscribe(() => shown.push(store.queuedPhotos.r1), {
+      flush: "sync",
+    });
+    let next: Promise<unknown> | undefined;
+    vi.mocked(imageApi.upload).mockImplementationOnce(async () => {
+      // Editor speichert ein neueres Foto (`commit`): vormerken, zeigen, anstoßen
+      const photo = jpeg("neuer");
+      const id = await queueImageUploads("user-a", "r1", { photo });
+      store.noteQueuedPhoto("r1", photo, id!);
+      next = store.uploadQueuedImages();
+      return { id: "img-server-alt" } as never;
+    });
+
+    await store.uploadQueuedImages();
+
+    expect(store.queuedPhotos).toEqual({ r1: "blob:test/2" });
+    expect(shown.every((url) => !!url)).toBe(true);
+    expect(revokeObjectURL).not.toHaveBeenCalledWith("blob:test/2");
+
+    await next;
+    expect(store.recipes[0].first_image_id).toBe("img-server");
+    expect(store.queuedPhotos).toEqual({});
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:test/2");
   });
 
   it("Upload wartet auf offene Änderung: Foto bleibt sichtbar", async () => {

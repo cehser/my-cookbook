@@ -19,6 +19,7 @@
 
 import { del, get, keys, set } from "idb-keyval";
 import { sameUser } from "@/auth/userId";
+import { updateOrDelete } from "@/js/idbUpdate";
 import { generateUUID } from "@/js/uuid";
 
 /** Obergrenze je Entwurf (Foto plus Vorlagenseiten). */
@@ -36,6 +37,11 @@ interface StoredBlob {
   type: string;
   name?: string;
   data: ArrayBuffer;
+  /**
+   * Kennung der Vorlagenseite (nur Upload-Vormerkung, seit W.86): Der
+   * Upload-Lauf entfernt danach genau die hochgeladene Seite.
+   */
+  id?: string;
 }
 
 interface StoredEntry {
@@ -187,6 +193,10 @@ export function deleteDraftImages(sub: string, uuid: string): Promise<void> {
  * ersetzt das ältere, Vorlagenseiten kommen hinzu. Wirft bei Fehlern der
  * IndexedDB (dann ist nichts vorgemerkt). Liefert die Kennung des
  * vorgemerkten Fotos (`QueuedPhoto.id`), ohne Foto-Änderung `undefined`.
+ *
+ * Ergänzt wird in einer Transaktion (W.86): Ein Upload-Lauf, der
+ * gleichzeitig Erledigtes entfernt (`removeQueuedUpload`), verliert nichts
+ * und lädt nichts doppelt. Jede Vorlagenseite bekommt eine Kennung.
  */
 export async function queueImageUploads(
   sub: string,
@@ -194,19 +204,21 @@ export async function queueImageUploads(
   images: DraftImages,
 ): Promise<string | undefined> {
   if (isEmptyImages(images)) return undefined;
-  const key = uploadKey(sub, uuid);
-  const before = (await get(key)) as StoredEntry | undefined;
+  // Blobs vor der Transaktion lesen (die Änderungsfunktion ist synchron)
   const added = await toEntry(sub, uuid, images);
-  const entry: StoredEntry =
-    before && sameUser(before.sub, sub) ? { ...before } : { sub, uuid };
-  if (added.photo !== undefined) {
-    entry.photo = added.photo;
-    entry.photoId = generateUUID();
-  }
-  if (added.sources)
-    entry.sources = [...(entry.sources ?? []), ...added.sources];
-  await set(key, entry);
-  return added.photo !== undefined ? entry.photoId : undefined;
+  const photoId = added.photo !== undefined ? generateUUID() : undefined;
+  const sources = added.sources?.map((s) => ({ ...s, id: generateUUID() }));
+  await updateOrDelete<StoredEntry>(uploadKey(sub, uuid), (before) => {
+    const entry: StoredEntry =
+      before && sameUser(before.sub, sub) ? { ...before } : { sub, uuid };
+    if (added.photo !== undefined) {
+      entry.photo = added.photo;
+      entry.photoId = photoId;
+    }
+    if (sources) entry.sources = [...(entry.sources ?? []), ...sources];
+    return entry;
+  });
+  return photoId;
 }
 
 /** Vorgemerktes Titelfoto eines Rezepts (Anzeige, 12.8). */
@@ -250,10 +262,18 @@ export async function listQueuedPhotos(sub: string): Promise<QueuedPhoto[]> {
   return result;
 }
 
+/** Vorgemerkter Upload eines Rezepts, wie der Upload-Lauf ihn liest. */
+export interface QueuedUpload {
+  uuid: string;
+  images: DraftImages;
+  /** Kennung des Fotos (seit 12.8; ältere Vormerkungen ohne) */
+  photoId?: string;
+  /** Kennung je Vorlagenseite in der Reihenfolge von `images.sources` (vor W.86 ohne) */
+  sourceIds: (string | undefined)[];
+}
+
 /** Vorgemerkte Uploads eines Nutzers; Lesefehler → leere Liste. */
-export async function listQueuedUploads(
-  sub: string,
-): Promise<{ uuid: string; images: DraftImages }[]> {
+export async function listQueuedUploads(sub: string): Promise<QueuedUpload[]> {
   let all: IDBValidKey[];
   try {
     all = await keys();
@@ -261,11 +281,17 @@ export async function listQueuedUploads(
     console.warn("[DraftImages] Upload-Vormerkung nicht lesbar", e);
     return [];
   }
-  const result: { uuid: string; images: DraftImages }[] = [];
+  const result: QueuedUpload[] = [];
   for (const key of all) {
     if (typeof key !== "string" || !key.startsWith(UPLOAD_PREFIX)) continue;
     const entry = await readEntry(key, sub);
-    if (entry) result.push({ uuid: entry.uuid, images: fromEntry(entry) });
+    if (!entry) continue;
+    result.push({
+      uuid: entry.uuid,
+      images: fromEntry(entry),
+      photoId: entry.photoId,
+      sourceIds: (entry.sources ?? []).map((s) => s.id),
+    });
   }
   return result;
 }
@@ -278,7 +304,7 @@ export async function listQueuedUploads(
  * Nur über die Schlüssel (`imageUploads:<sub>:<uuid>`), ohne die Einträge
  * samt Fotos zu lesen (Nacharbeit 1): Ein Schlüssel steht nur für eine
  * nicht leere Vormerkung (`queueImageUploads` schreibt keine leere,
- * `updateQueuedUpload` entfernt den Schlüssel ohne Rest), und der `sub` im
+ * `removeQueuedUpload` entfernt den Schlüssel ohne Rest), und der `sub` im
  * Schlüssel ist der des Eintrags. Der `sub` reicht bis zum letzten `:`.
  */
 export async function countQueuedUploads(sub: string): Promise<number> {
@@ -292,22 +318,55 @@ export async function countQueuedUploads(sub: string): Promise<number> {
 }
 
 /**
- * Rest eines vorgemerkten Uploads speichern (nach Teilerfolg), ohne Rest den
- * Eintrag entfernen. Fehler werden nur protokolliert: Schlimmstenfalls wird
- * ein Teil erneut hochgeladen.
+ * Teil eines vorgemerkten Uploads, den ein Upload-Lauf erledigt bzw.
+ * verworfen hat, mit den Kennungen aus seiner Lesung (`QueuedUpload`).
  */
-export async function updateQueuedUpload(
+export interface QueuedUploadPart {
+  /** Titelfoto bzw. Entfernen mit der gelesenen Kennung */
+  photo?: { id: string | undefined };
+  /** Vorlagenseiten; `undefined` = Seite ohne Kennung (vor W.86) */
+  sources?: (string | undefined)[];
+}
+
+/**
+ * Erledigtes aus der Upload-Vormerkung entfernen (W.86), in einer
+ * Transaktion auf dem **aktuell gespeicherten** Eintrag: Das Foto nur, wenn
+ * es noch dasselbe ist (gleiche `photoId`; ein inzwischen neu gewähltes oder
+ * entferntes bleibt für den nächsten Lauf), Vorlagenseiten nur die
+ * genannten (per Kennung; Seiten ohne Kennung stehen vorn, gemeint ist die
+ * erste ohne Kennung). Ohne Rest wird der Schlüssel gelöscht, nie ein leerer
+ * Eintrag geschrieben (`countQueuedUploads`); ein inzwischen entfernter
+ * Eintrag bleibt weg. Fehler werden nur protokolliert: Schlimmstenfalls
+ * wird ein Teil erneut hochgeladen.
+ */
+export async function removeQueuedUpload(
   sub: string,
   uuid: string,
-  rest: DraftImages,
+  part: QueuedUploadPart,
 ): Promise<void> {
   const key = uploadKey(sub, uuid);
-  if (isEmptyImages(rest)) {
-    await remove(key);
-    return;
-  }
   try {
-    await set(key, await toEntry(sub, uuid, rest));
+    await updateOrDelete<StoredEntry>(key, (old) => {
+      if (!old) return undefined;
+      if (!sameUser(old.sub, sub)) return old;
+      const next: StoredEntry = { ...old };
+      if (part.photo && old.photoId === part.photo.id) {
+        delete next.photo;
+        delete next.photoId;
+      }
+      if (part.sources?.length && old.sources) {
+        const sources = [...old.sources];
+        for (const id of part.sources) {
+          const index = sources.findIndex((s) => s.id === id);
+          if (index >= 0) sources.splice(index, 1);
+        }
+        if (sources.length) next.sources = sources;
+        else delete next.sources;
+      }
+      return next.photo === undefined && !next.sources?.length
+        ? undefined
+        : next;
+    });
   } catch (e) {
     console.warn(`[DraftImages] Schreiben von "${key}" fehlgeschlagen`, e);
   }
