@@ -97,6 +97,115 @@ describe("useRecipeHelper: Laden", () => {
   });
 });
 
+describe("useRecipeHelper: Auffrischen nach dem Detail-Cache (W.87)", () => {
+  const row: Recipe = { ...recipe({ ingredients: [] }), listOnly: true };
+
+  /** Cache-Fassung sofort, Auffrischen erst auf `resolve` */
+  function withRefresh() {
+    let resolve!: (v: unknown) => void;
+    const refresh = new Promise((r) => (resolve = r));
+    loadCompleteEntry.mockResolvedValueOnce({
+      recipe: recipe({ recipe_name: "Cache" }),
+      revision: "rev-1",
+      refresh,
+    });
+    const fresh = {
+      recipe: recipe({ recipe_name: "Server" }),
+      revision: "rev-2",
+    };
+    return { resolve: (v: unknown = fresh) => resolve(v) };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("neuere Serverfassung ersetzt die Cache-Fassung samt Revision, Hinweis bei anderem Inhalt", async () => {
+    const { resolve } = withRefresh();
+    const onUpdated = vi.fn();
+    const h = useRecipeHelper({ recipeId: ref(""), onUpdated });
+    await h.loadRecipe(row);
+    expect(h.current_recipe.value?.recipe_name).toBe("Cache");
+    expect(h.loadedRevision.value).toBe("rev-1");
+    expect(h.isLoaded.value).toBe(true);
+
+    resolve();
+    await vi.waitFor(() =>
+      expect(h.current_recipe.value?.recipe_name).toBe("Server"),
+    );
+    expect(h.loadedRevision.value).toBe("rev-2");
+    expect(h.isLoaded.value).toBe(true);
+    expect(onUpdated).toHaveBeenCalledTimes(1);
+  });
+
+  it("neue Revision mit gleichem Inhalt: ersetzt (Basis), aber kein Hinweis", async () => {
+    const { resolve } = withRefresh();
+    const onUpdated = vi.fn();
+    const h = useRecipeHelper({ recipeId: ref(""), onUpdated });
+    await h.loadRecipe(row);
+
+    resolve({ recipe: recipe({ recipe_name: "Cache" }), revision: "rev-2" });
+    await vi.waitFor(() => expect(h.loadedRevision.value).toBe("rev-2"));
+    expect(onUpdated).not.toHaveBeenCalled();
+  });
+
+  it("nur Nährwerte bzw. Foto geändert: Hinweis", async () => {
+    for (const changed of [
+      { nutrition: { kcal: 400 } } as unknown as Partial<Recipe>,
+      { first_image_id: "img-neu" },
+    ]) {
+      const { resolve } = withRefresh();
+      const onUpdated = vi.fn();
+      const h = useRecipeHelper({ recipeId: ref(""), onUpdated });
+      await h.loadRecipe(row);
+      resolve({
+        recipe: recipe({ recipe_name: "Cache", ...changed }),
+        revision: "rev-2",
+      });
+      await vi.waitFor(() => expect(onUpdated).toHaveBeenCalledTimes(1));
+    }
+  });
+
+  it("gleiche Revision (null): Cache-Fassung bleibt", async () => {
+    const { resolve } = withRefresh();
+    const h = await setup(row);
+    resolve(null);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(h.current_recipe.value?.recipe_name).toBe("Cache");
+    expect(h.loadedRevision.value).toBe("rev-1");
+  });
+
+  it("Editor mit Änderungen (`canReplace` nein): nichts ersetzt", async () => {
+    const { resolve } = withRefresh();
+    const canReplace = vi.fn(() => false);
+    const h = useRecipeHelper({ recipeId: ref(""), canReplace });
+    await h.loadRecipe(row);
+
+    resolve();
+    await vi.waitFor(() => expect(canReplace).toHaveBeenCalled());
+    expect(h.current_recipe.value?.recipe_name).toBe("Cache");
+    expect(h.loadedRevision.value).toBe("rev-1");
+    expect(h.isLoaded.value).toBe(true);
+  });
+
+  it("inzwischen ein anderes Rezept geladen (`loadSeq`): spätes Auffrischen überschreibt nicht", async () => {
+    const { resolve } = withRefresh();
+    const h = await setup(row);
+    loadCompleteEntry.mockResolvedValueOnce({
+      recipe: recipe({ recipe_uuid: "r2", recipe_name: "Anderes" }),
+      revision: "rev-r2",
+    });
+    await h.loadRecipe({ ...row, recipe_uuid: "r2" });
+
+    resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(h.current_recipe.value?.recipe_name).toBe("Anderes");
+    expect(h.loadedRevision.value).toBe("rev-r2");
+  });
+});
+
 describe("useRecipeHelper: Bild (Vorrang, 12.8)", () => {
   const store = useRecipeStore() as unknown as {
     recipes: Recipe[];

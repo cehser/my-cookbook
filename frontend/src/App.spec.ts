@@ -3,6 +3,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import {
   defineComponent,
   h,
+  Transition,
   onActivated,
   onMounted,
   ref,
@@ -18,12 +19,25 @@ const store = {
 };
 
 const route = vi.hoisted(() => ({ meta: {} as Record<string, unknown> }));
+// Nach jeder Navigation (W.88: Rückweg ohne Überblendung)
+type AfterEach = (
+  to: { name?: string },
+  from: { name?: string },
+  failure?: unknown,
+) => void;
+const afterEachHooks = vi.hoisted(() => [] as AfterEach[]);
 vi.mock("vue-router", async () => {
   const { reactive } = await import("vue");
   const reactiveRoute = reactive(route);
   return {
     useRoute: () => reactiveRoute,
-    useRouter: () => ({ replace }),
+    useRouter: () => ({
+      replace,
+      afterEach: (hook: AfterEach) => {
+        afterEachHooks.push(hook);
+        return () => afterEachHooks.splice(afterEachHooks.indexOf(hook), 1);
+      },
+    }),
   };
 });
 vi.mock("@/store/recipeStore", () => ({ useRecipeStore: () => store }));
@@ -228,6 +242,46 @@ describe("App.vue", () => {
     }
     expect(w.text()).toContain("Home");
     expect(counts).toEqual({ home: 1, homeActivated: 3, recipe: 2 });
+  });
+
+  it("Rückweg Rezept → Startseite ohne Überblendung, sonst mit (W.88)", async () => {
+    const w = mountApp(
+      defineComponent({
+        setup:
+          (_, { slots }) =>
+          () =>
+            slots.default?.({ Component: h("p", "Ansicht") }),
+      }),
+    );
+    await flushPromises();
+    const css = () =>
+      (
+        w.findComponent(Transition) as unknown as {
+          props: () => Record<string, unknown>;
+        }
+      ).props().css;
+    const navigate = async (from: string, to: string, failure?: unknown) => {
+      afterEachHooks.forEach((hook) =>
+        hook({ name: to }, { name: from }, failure),
+      );
+      await flushPromises();
+    };
+    expect(css()).toBe(true);
+
+    await navigate("Recipe", "Gallery");
+    expect(css()).toBe(false);
+    // Hinweg und andere Wege behalten die Überblendung
+    await navigate("Gallery", "Recipe");
+    expect(css()).toBe(true);
+    await navigate("Favorites", "Gallery");
+    expect(css()).toBe(true);
+    // Abgebrochene Navigation ändert nichts
+    await navigate("Recipe", "Gallery", new Error("abgebrochen"));
+    expect(css()).toBe(true);
+
+    w.unmount();
+    mounted.splice(mounted.indexOf(w), 1);
+    expect(afterEachHooks).toHaveLength(0);
   });
 
   it("zeigt den Hinweis der Sitzung im Banner", async () => {

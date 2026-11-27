@@ -9,7 +9,7 @@ import {
   nextTick,
   watch,
 } from "vue";
-import { useRouter } from "vue-router";
+import { onBeforeRouteLeave, useRouter } from "vue-router";
 import { useRecipeHelper } from "@/composables/useRecipeHelper";
 import { useRecentRecipes } from "@/composables/useRecentRecipes";
 import { useDraftIndex } from "@/composables/useDraftIndex";
@@ -136,6 +136,14 @@ onActivated(enter);
 onDeactivated(leave);
 onBeforeUnmount(leave);
 
+// Scrollposition vor dem Verlassen (W.88): Beim Deaktivieren ist die Route
+// schon gewechselt, ohne Bottom Nav ist die Seite kürzer, und der Browser hat
+// die Position bereits gekürzt (Rückkehr sonst um die Leiste versetzt)
+let leftAt: number | null = null;
+onBeforeRouteLeave(() => {
+  leftAt = window.scrollY;
+});
+
 /** Betreten: Entwürfe neu lesen (Editor meldet sie nicht), Scrollposition */
 function enter() {
   refreshDrafts();
@@ -151,7 +159,8 @@ function enter() {
 function leave() {
   showAIImport.value = false;
   fabOpen.value = false;
-  uiStore.setGalleryScrollPosition(window.scrollY);
+  uiStore.setGalleryScrollPosition(leftAt ?? window.scrollY);
+  leftAt = null;
 }
 
 // Persist sort selection

@@ -20,6 +20,7 @@ import RecipeHeader from "@/components/recipe/display/RecipeHeader.vue";
 import RecipeNotes from "@/components/recipe/display/RecipeNotes.vue";
 import RecipeNutrition from "@/components/recipe/display/RecipeNutrition.vue";
 import RecipeSource from "@/components/recipe/display/RecipeSource.vue";
+import RecipeSkeleton from "@/components/recipe/display/RecipeSkeleton.vue";
 import { effectiveSections } from "@/js/recipeSections";
 import type { LocalStatus } from "@/js/localStatus";
 import type { Recipe } from "@/types/recipe";
@@ -42,6 +43,11 @@ const props = withDefaults(
     nutritionAction?: { busy: boolean; disabled: boolean } | null;
     /** Nährwerte zeigen; die Vorschau im Editor nicht (`stale` kennt erst der Server) */
     withNutrition?: boolean;
+    /**
+     * Vollständige Fassung lädt noch (W.87): Kopf aus der Listenzeile, Zutaten
+     * und Schritte als Skelett (verzögert) statt leerer Abschnitte
+     */
+    loading?: boolean;
   }>(),
   {
     editMode: false,
@@ -51,6 +57,7 @@ const props = withDefaults(
     titleTag: "h1",
     nutritionAction: null,
     withNutrition: true,
+    loading: false,
   },
 );
 const emit = defineEmits<{ "estimate-nutrition": []; "decide-local": [] }>();
@@ -221,7 +228,7 @@ defineExpose({ reinitObserver, scaling });
               <h2 class="card-title h3 mb-0">Zutaten</h2>
 
               <PortionControl
-                v-if="!editMode"
+                v-if="!editMode && !loading"
                 :portions="portions"
                 :unit="unit"
                 variant="desktop"
@@ -235,8 +242,10 @@ defineExpose({ reinitObserver, scaling });
                 @update:only-current="onlyCurrentDesktop = $event"
               />
             </div>
-            <div class="card-body">
+            <div class="card-body" :aria-busy="loading || undefined">
+              <RecipeSkeleton v-if="loading" :lines="6" />
               <IngredientsSection
+                v-else
                 :sections="recipe.sections"
                 :active-section="activeSection"
                 :ingredients="recipe.ingredients"
@@ -259,16 +268,18 @@ defineExpose({ reinitObserver, scaling });
             @decide="emit('decide-local')"
           />
 
-          <div class="card-body">
+          <div class="card-body" :aria-busy="loading || undefined">
             <RecipeNutrition
-              v-if="withNutrition && !editMode"
+              v-if="withNutrition && !editMode && !loading"
               :recipe="recipe"
               :action="nutritionAction"
               @estimate="emit('estimate-nutrition')"
             />
             <RecipeNotes :notes="recipe.notes" />
             <h2 class="h3">Zubereitung</h2>
+            <RecipeSkeleton v-if="loading" :lines="5" status="Rezept lädt …" />
             <StepSection
+              v-else
               :sections="recipe.sections"
               :steps="recipe.steps"
               :edit-mode="editMode"
@@ -276,7 +287,7 @@ defineExpose({ reinitObserver, scaling });
               key-prefix="desktop-"
               @select-step="selectStep"
             />
-            <RecipeSource :recipe="recipe" />
+            <RecipeSource v-if="!loading" :recipe="recipe" />
             <!-- Slot unter der Zubereitung (z. B. Vorlage des Imports) -->
             <slot name="after-steps" />
           </div>
@@ -294,16 +305,18 @@ defineExpose({ reinitObserver, scaling });
           :title-tag="titleTag"
           @decide="emit('decide-local')"
         />
-        <div class="card-body">
+        <div class="card-body" :aria-busy="loading || undefined">
           <RecipeNutrition
-            v-if="withNutrition && !editMode"
+            v-if="withNutrition && !editMode && !loading"
             :recipe="recipe"
             :action="nutritionAction"
             @estimate="emit('estimate-nutrition')"
           />
           <RecipeNotes :notes="recipe.notes" />
           <h2 class="h3">Zubereitung</h2>
+          <RecipeSkeleton v-if="loading" :lines="5" status="Rezept lädt …" />
           <StepSection
+            v-else
             :sections="recipe.sections"
             :steps="recipe.steps"
             :edit-mode="editMode"
@@ -311,7 +324,7 @@ defineExpose({ reinitObserver, scaling });
             key-prefix="mobile-"
             @select-step="selectStep"
           />
-          <RecipeSource :recipe="recipe" />
+          <RecipeSource v-if="!loading" :recipe="recipe" />
           <slot name="after-steps" />
         </div>
       </div>
@@ -327,6 +340,7 @@ defineExpose({ reinitObserver, scaling });
       :sections="recipe.sections"
       :active-section="activeSection"
       :ingredients="recipe.ingredients"
+      :loading="loading"
       @open="ingredientsExpanded = true"
       @close="ingredientsExpanded = false"
       @update:portions="setPortions"

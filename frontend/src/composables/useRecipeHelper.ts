@@ -1,11 +1,32 @@
-import { ref, computed, watch, type Ref, type ComputedRef } from "vue";
+import {
+  ref,
+  computed,
+  nextTick,
+  watch,
+  type Ref,
+  type ComputedRef,
+} from "vue";
 import { useRecipeStore } from "@/store/recipeStore";
 import { deepCopyJSON } from "@/js/deepCopy";
+import { isEqualPlain } from "@/js/isEqualPlain";
+import { sameRecipeContent } from "@/js/recipeCompare";
 import { imageApi } from "@/api/images";
+import type { CompleteEntry } from "@/store/recipeDetails";
 import type { Recipe } from "@/types/recipe";
 
 interface RecipeHelperOptions {
   recipeId: Ref<string>;
+  /**
+   * Darf eine im Hintergrund aufgefrischte Serverfassung die geladene
+   * ersetzen (W.87)? Vorgabe ja (Ansicht); der Editor nur ohne Änderungen.
+   */
+  canReplace?: () => boolean;
+  /**
+   * Eine aufgefrischte Fassung hat die geladene ersetzt und weicht im Inhalt
+   * ab (W.87 Nacharbeit 1: Hinweis „Rezept wurde aktualisiert.“). Nicht bei
+   * nur neuer Revision mit gleichem Inhalt.
+   */
+  onUpdated?: () => void;
 }
 
 interface RecipeHelperReturn {
@@ -209,8 +230,9 @@ export function useRecipeHelper(
 
   /**
    * Rezept laden (tiefe Kopie). Eine Listenzeile wird über
-   * `store.loadCompleteEntry` vervollständigt (API, sonst Detail-Cache,
-   * jeweils mit Revision);
+   * `store.loadCompleteEntry` vervollständigt (Detail-Cache bei gleicher
+   * Revision wie die Liste, sonst API, sonst Detail-Cache, jeweils mit
+   * Revision; ohne Listen-Revision Cache samt Auffrischen, W.87);
    * gelingt das nicht, bleibt die Listenzeile mit `listOnly` stehen und
    * `loadFailed` ist gesetzt (Edit sperrt dann das Speichern).
    */
@@ -236,6 +258,46 @@ export function useRecipeHelper(
     else if (complete !== recipe) current_recipe.value = deepCopyJSON(complete);
 
     isLoaded.value = true;
+    if (entry?.refresh) void applyRefresh(seq, entry.recipe, entry.refresh);
+  }
+
+  /**
+   * Fassung aus dem Detail-Cache, im Hintergrund von der API aufgefrischt
+   * (W.87): Eine neuere Serverfassung ersetzt die geladene samt Revision,
+   * solange dasselbe Laden gilt (`loadSeq`) und `canReplace` zustimmt
+   * (Editor: nichts geändert). `isLoaded` geht dafür kurz auf `false`, damit
+   * der Editor den Stand neu fasst (Schnappschuss, Basis, Verlauf).
+   */
+  async function applyRefresh(
+    seq: number,
+    loaded: Recipe,
+    refresh: Promise<CompleteEntry | null>,
+  ): Promise<void> {
+    const fresh = await refresh;
+    const allowed = () => seq === loadSeq && (options.canReplace?.() ?? true);
+    if (!fresh || !allowed()) return;
+    isLoaded.value = false;
+    await nextTick();
+    if (!allowed()) {
+      if (seq === loadSeq) isLoaded.value = true;
+      return;
+    }
+    current_recipe.value = deepCopyJSON(fresh.recipe);
+    loadedRevision.value = fresh.revision;
+    isLoaded.value = true;
+    if (!sameShownContent(loaded, fresh.recipe)) options.onUpdated?.();
+  }
+
+  /**
+   * Gleicher sichtbarer Inhalt: Nutzlast wie beim Speichern
+   * (`sameRecipeContent`), dazu Nährwerte und Foto, die nur der Server setzt.
+   */
+  function sameShownContent(a: Recipe, b: Recipe): boolean {
+    return (
+      sameRecipeContent(a, b) &&
+      isEqualPlain(a.nutrition ?? null, b.nutrition ?? null) &&
+      (a.first_image_id ?? null) === (b.first_image_id ?? null)
+    );
   }
 
   /**

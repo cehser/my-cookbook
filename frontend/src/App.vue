@@ -91,6 +91,18 @@ useToastClearance("nav", showBottomNav);
 // Zwischengespeicherte Ansichten (Komponentenname), nur die Startseite (W.79)
 const KEEP_ALIVE = ["HomeView"];
 
+// Rückweg Rezept → Startseite ohne Überblendung (W.88): Die Startseite steht
+// erhalten und an ihrer Stelle bereit; eine Überblendung zeigte das Rezept
+// erneut, blendete über eine leere Fläche und doppelte am iPhone die
+// Zurück-Geste von Safari. Gesetzt nach jeder abgeschlossenen Navigation,
+// vor dem Rendern der neuen Ansicht.
+const instantSwap = ref(false);
+const stopInstantSwap = router.afterEach((to, from, failure) => {
+  if (failure) return;
+  instantSwap.value = from.name === "Recipe" && to.name === "Gallery";
+});
+onUnmounted(stopInstantSwap);
+
 onMounted(() => {
   // Wartet intern auf den Auth-Zustand (inkl. Token-Erneuerung). Auf
   // /callback ist noch keine Sitzung da; geladen wird dann über userLoaded.
@@ -132,7 +144,7 @@ onMounted(() => {
     </div>
     <main class="app-shell" :class="{ 'has-bottom-nav': showBottomNav }">
       <router-view v-slot="{ Component }">
-        <transition name="page" mode="out-in">
+        <transition name="page" mode="out-in" :css="!instantSwap">
           <!-- Nur die Startseite bleibt erhalten (W.79): Karten und Bilder
                beim Zurück ohne Neuaufbau -->
           <keep-alive :include="KEEP_ALIVE">
