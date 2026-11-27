@@ -12,16 +12,9 @@ vi.mock("idb-keyval", () => ({
   }),
   keys: vi.fn(async () => [...idb.keys()]),
 }));
-// Wie IndexedDB: Lesen, Ändern und Schreiben bzw. Löschen in einem Zug
-vi.mock("@/js/idbUpdate", () => ({
-  updateOrDelete: vi.fn(
-    async (key: string, fn: (old: unknown) => unknown): Promise<void> => {
-      const next = fn(structuredClone(idb.get(key)));
-      if (next === undefined) idb.delete(key);
-      else idb.set(key, structuredClone(next));
-    },
-  ),
-}));
+vi.mock("@/js/idbUpdate", async () =>
+  (await import("@/test/fakeIdbUpdate")).fakeIdbUpdate(idb),
+);
 vi.mock("@/api/images", () => ({
   imageApi: {
     list: vi.fn(async () => []),

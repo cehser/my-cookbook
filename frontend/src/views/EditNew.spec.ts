@@ -46,6 +46,9 @@ vi.mock("idb-keyval", () => ({
   }),
   keys: vi.fn(async () => [...idb.keys()]),
 }));
+vi.mock("@/js/idbUpdate", async () =>
+  (await import("@/test/fakeIdbUpdate")).fakeIdbUpdate(idb),
+);
 vi.mock("@/store/recipeStore", () => ({ useRecipeStore: () => store }));
 vi.mock("@/composables/useToast", () => ({ useToast: () => ({ toast }) }));
 vi.mock("@/composables/useConfirm", () => ({

@@ -26,15 +26,9 @@ vi.mock("idb-keyval", () => ({
     idb.data.set(k, structuredClone(fn(structuredClone(idb.data.get(k)))));
   }),
 }));
-vi.mock("@/js/idbUpdate", () => ({
-  updateOrDelete: vi.fn(
-    async (k: string, fn: (old: unknown) => unknown): Promise<void> => {
-      const next = fn(structuredClone(idb.data.get(k)));
-      if (next === undefined) idb.data.delete(k);
-      else idb.data.set(k, structuredClone(next));
-    },
-  ),
-}));
+vi.mock("@/js/idbUpdate", async () =>
+  (await import("@/test/fakeIdbUpdate")).fakeIdbUpdate(idb.data),
+);
 vi.mock("@/auth/userManager", () => ({
   currentUserSub: vi.fn(async () => idb.sub),
 }));
