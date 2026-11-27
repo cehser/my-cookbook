@@ -1,6 +1,6 @@
 # Bericht W.89: Wackelnder Tag-Test, Upload nach Verwerfen
 
-> Branch `W.89-wackeltest-uploads` · Basis `e60c274` (Auftrag `7cf6c05`, `main@b9faf75` hereingeholt) · Stand siehe Commits · 2026-11-27 · Dauer: 10:27 – 10:52 (25 min, davon Warten an Checkpoints 0 min) · Status: fertig
+> Branch `W.89-wackeltest-uploads` · Basis `e60c274` (Auftrag `7cf6c05`, `main@b9faf75` hereingeholt) · Stand siehe Commits · 2026-11-27 · Dauer: 10:27 – 10:51 (24 min, davon Warten an Checkpoints 0 min) · Status: fertig
 
 ## Ergebnis
 - **W.89:** Ursache benannt und behoben. Der Test „5xx bzw. `rejected` ohne Netz“ (Block „offline speichern (12.6)“) setzte `ensureAuth` auf `rejected`, ließ `isAuthenticated` aber auf `true`. Die Bearbeitung des offenen Eintrags r2 stieß deshalb über `onLocalUpdate` per `void this.transferPending()` eine Übertragung an, auf die niemand wartete. Der Single-Flight `transferInFlight` liegt auf Modulebene in `recipeStore.ts` und überlebt `createPinia()`. Lief „Ausfall des Tag-PUT …“ direkt danach, hängte sich sein `transferPending()` als Nachlauf an diesen Lauf, gebunden an den **alten** Store. Die Übertragung lief, aber `updateStates` des neuen Stores blieb auf „changed“ (`expected 'changed' to be null`). Beleg: Eine temporäre Instrumentierung meldete genau diesen Beitritt über Store-Grenzen. Ein zusätzliches `await` im `afterEach` verdeckte den Fehler, weil der alte Lauf dann Zeit zum Abschluss hatte.
