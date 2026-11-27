@@ -32,14 +32,25 @@ async function navigate(path: string) {
   await router.push(path).catch(() => undefined);
 }
 
+/**
+ * Frischer Router (neues Modul). Die History des alten zuerst abbauen: Sie
+ * hängt sonst weiter am `popstate` von `window`, navigiert bei jedem Zurück
+ * mit und schiebt den Verlauf bei einem Fehlschlag (etwa „duplicated“, weil
+ * sie schon dort steht) per `history.go` zurück (W.95, Nacharbeit 1).
+ */
+async function loadRouter() {
+  router?.options.history.destroy();
+  vi.resetModules();
+  router = (await import("@/router")).default;
+}
+
 beforeEach(async () => {
   vi.resetAllMocks();
   sessionStorage.clear();
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-11-15T12:00:00Z"));
   failWith = null;
-  vi.resetModules();
-  router = (await import("@/router")).default;
+  await loadRouter();
   router.beforeEach(() => {
     if (!failWith) return;
     if (failWith.preloadEvent) firePreloadError();
@@ -50,6 +61,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.useRealTimers();
+  router.options.history.destroy();
 });
 
 describe("Chunk-Fehler-Handler", () => {
@@ -98,8 +110,7 @@ describe("Chunk-Fehler-Handler", () => {
     await navigate("/favorites");
     expect(sessionStorage.getItem("my-cookbook-chunk-reload")).not.toBeNull();
     const before = reloadOnce.mock.calls.length;
-    vi.resetModules();
-    router = (await import("@/router")).default;
+    await loadRouter();
     router.beforeEach(() => {
       firePreloadError();
       throw new Error("x");
