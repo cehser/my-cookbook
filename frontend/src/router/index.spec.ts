@@ -178,10 +178,7 @@ describe("Neue Navigation beginnt oben (W.95)", () => {
     expect(scrollTo).toHaveBeenCalledExactlyOnceWith(TOP);
   });
 
-  it("Startseite und Rezept unverändert: kein Scrollen durch den Router", async () => {
-    await navigate("/favorites");
-    scrollTo.mockClear();
-    await navigate("/");
+  it("Rezept unverändert: kein Scrollen durch den Router (eigenes, W.83)", async () => {
     await navigate("/recipe/abc");
     expect(scrollTo).not.toHaveBeenCalled();
     expect(
@@ -189,7 +186,31 @@ describe("Neue Navigation beginnt oben (W.95)", () => {
         .getRoutes()
         .filter((r) => r.meta.startsAtTop)
         .map((r) => r.name),
-    ).toEqual(["Favorites", "Search", "Settings"]);
+    ).toEqual(["Gallery", "Favorites", "Search", "Settings"]);
+  });
+
+  // W.102: Ohne gemerkte Position blieb `scrollY` der vorigen Seite stehen;
+  // eine gemerkte stellt HomeView danach her (HomeView.spec.ts)
+  it("Startseite per push (Bottom Nav) → oben", async () => {
+    await navigate("/favorites");
+    scrollTo.mockClear();
+    await navigate("/");
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith(TOP);
+  });
+
+  it("Startseite per Zurück → keine eigene Scrollsetzung (Browser stellt her)", async () => {
+    await navigate("/favorites");
+    scrollTo.mockClear();
+    await back();
+    expect(router.currentRoute.value.path).toBe("/");
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  it("Start auf der Startseite (Neuladen) → keine Scrollsetzung", async () => {
+    await loadRouter();
+    await navigate("/");
+    expect(router.currentRoute.value.path).toBe("/");
+    expect(scrollTo).not.toHaveBeenCalled();
   });
 
   it("innerhalb derselben Seite (Query) → keine Scrollsetzung", async () => {

@@ -16,7 +16,10 @@ declare module "vue-router" {
     mode?: "browsing" | "cook" | "edit";
     /** Route without login (no login redirect on rejected session) */
     public?: boolean;
-    /** Neue Navigation (push/replace) beginnt oben, Zurück/Vor nicht (W.95) */
+    /**
+     * Neue Navigation (push/replace) beginnt oben, Zurück/Vor nicht (W.95).
+     * Die Startseite stellt danach ihre gemerkte Position selbst her (W.102).
+     */
     startsAtTop?: boolean;
   }
 }
@@ -27,7 +30,8 @@ const routes: RouteRecordRaw[] = [
     name: "Gallery",
     component: HomeView,
     beforeEnter: requireAuth,
-    meta: { mode: "browsing" },
+    // W.102: oben, falls nichts gemerkt; sonst stellt `enter()` danach her
+    meta: { mode: "browsing", startsAtTop: true },
   },
   {
     path: "/favorites",
@@ -196,6 +200,9 @@ router.onError((error, to) => {
 // der alten Position. Die Startseite hat ihre Position da schon gemerkt
 // (Leave-Guard, W.88). Nicht beim Start (Neuladen stellt der Browser her) und
 // nicht innerhalb derselben Seite (Query, Hash).
+// Startseite (W.102): Ohne gemerkte Position bliebe sonst `scrollY` der
+// vorigen Seite stehen. Mit gemerkter Position setzt `HomeView.enter()` sie
+// danach im selben Task (Aktivierung nach dem `afterEach`), kein Bild bei 0.
 const popNavigations = new WeakSet<RouteLocationNormalized>();
 let popPending = false;
 routerHistory.listen(() => {
