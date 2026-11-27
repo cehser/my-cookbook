@@ -590,13 +590,22 @@ describe("recipeStore: offline speichern (12.6)", () => {
     vi.mocked(recipeApi.update).mockRejectedValue(new ApiError(503, ""));
     expect((await editorSave(store, recipe("r1"))).status).toBe("local");
 
+    // Sitzung abgelehnt: auch `isAuthenticated` ist dann `false`. Sonst stieße
+    // die Bearbeitung des offenen Eintrags unten eine Übertragung an
+    // (`onLocalUpdate`), die niemand abwartet; sie liefe im nächsten Test
+    // weiter, dessen `transferPending` sich als Nachlauf an den Lauf mit dem
+    // alten Store hängte (W.89)
     vi.mocked(ensureAuth).mockResolvedValue("rejected");
+    vi.mocked(isAuthenticated).mockResolvedValue(false);
     expect((await editorSave(store, recipe("r2"))).status).toBe("local");
 
     vi.mocked(loginFollows).mockReturnValue(true);
     const failed = await editorSave(store, recipe("r2", "neu"));
     // r2 hat schon einen Eintrag: der gilt, auch ohne Sitzung
-    expect(failed.status).toBe("local");
+    expect(failed).toMatchObject({
+      status: "local",
+      update: { sending: false },
+    });
     idb.data.delete("pendingUpdates");
     store.updateStates = {};
     const rejected = await editorSave(store, recipe("r2", "neu"));
