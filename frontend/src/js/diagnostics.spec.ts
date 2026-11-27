@@ -108,6 +108,27 @@ describe("diagnostics (W.101)", () => {
     expect(view!.label).not.toBeNull();
   });
 
+  it("Router vor dem eigenen Listener (Chromium): ein Eintrag für den Rückweg", async () => {
+    startDiagnostics(router);
+    // Auslösung vor dem Router-Wechsel, Zustellung an die Diagnose danach
+    const event = new PopStateEvent("popstate");
+    await router.push("/");
+    showView("home-view");
+    await Promise.resolve();
+    window.dispatchEvent(event);
+    flushFrames();
+
+    expect(diagRecords.value).toHaveLength(1);
+    const rec = diagRecords.value[0]!;
+    expect(rec).toMatchObject({
+      trigger: "popstate",
+      from: "Recipe:r-1",
+      to: "Gallery",
+    });
+    const pop = rec.events.find((e) => e.e === "popstate")!;
+    expect(pop.d).toMatch(/^nach Router, ausgelöst t=-?\d/);
+  });
+
   it("enthält keine Pfade bzw. Slugs und ist gültiges JSON", async () => {
     startDiagnostics(router);
     window.dispatchEvent(new PopStateEvent("popstate"));

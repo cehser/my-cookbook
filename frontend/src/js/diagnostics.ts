@@ -219,8 +219,24 @@ function watchShell(): void {
   observer.observe(root, { childList: true });
 }
 
-function onPopstate(): void {
-  snap(begin("popstate"), "popstate");
+/**
+ * Der Router hört früher auf `popstate` (Listener vor der Diagnose
+ * registriert) und entscheidet ohne Makrotask (W.99): `afterEach` und die neue
+ * Ansicht kommen dann vor diesem Listener. Entstand der laufende Eintrag erst
+ * nach der Auslösung (`timeStamp`), gehört er zu diesem `popstate`; `d` nennt
+ * die Auslösung relativ zum Eintrag.
+ */
+function onPopstate(event: PopStateEvent): void {
+  if (current?.trigger === "router" && currentStart >= event.timeStamp) {
+    current.trigger = "popstate";
+    snap(
+      current,
+      "popstate",
+      `nach Router, ausgelöst t=${round(event.timeStamp - currentStart)}`,
+    );
+  } else {
+    snap(begin("popstate"), "popstate");
+  }
   startFrames();
 }
 
@@ -295,11 +311,11 @@ export function clearDiagnostics(): void {
 }
 
 /**
- * Bericht als JSON, ein Ereignis je Zeile (kompakt zum Kopieren, weiter
- * gültiges JSON).
+ * Bericht als JSON, neueste Navigation zuerst, ein Ereignis je Zeile
+ * (kompakt zum Kopieren, weiter gültiges JSON).
  */
 export function diagnosticsReport(): string {
-  const records = diagRecords.value.map((r) => {
+  const records = [...diagRecords.value].reverse().map((r) => {
     const { events, ...head } = r;
     const lines = events.map((e) => JSON.stringify(e)).join(",\n");
     return `${JSON.stringify(head).slice(0, -1)},"events":[\n${lines}\n]}`;
