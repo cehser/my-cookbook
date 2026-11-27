@@ -277,20 +277,71 @@ describe("uploadQueuedImages", () => {
       expect(stored()!.sources).toBeUndefined();
     });
 
-    it("während des Laufs verworfen (`discardMine`, Löschen): Eintrag entsteht nicht neu", async () => {
+    it("während des Fotos verworfen (`discardMine`, Löschen, Umzug): keine weitere Seite, Eintrag entsteht nicht neu (W.90)", async () => {
+      await queueImageUploads("user-a", "r1", {
+        photo: jpeg("alt"),
+        sources: [jpeg("s1"), jpeg("s2")],
+      });
+      await queueImageUploads("user-a", "r2", { sources: [jpeg("r2-s1")] });
+      during(async () => idb.delete(key));
+
+      // r1 beendet, zählt weder als übertragen noch als abgelehnt; r2 läuft
+      expect(await run()).toEqual({ uploaded: 1, dropped: 0, remaining: 0 });
+
+      expect(await uploaded()).toEqual(["alt", "r2-s1"]);
+      expect(idb.has(key)).toBe(false);
+    });
+
+    it("einzelne Seite während des Laufs entfernt: nur diese übersprungen (W.90)", async () => {
+      await queueImageUploads("user-a", "r1", {
+        photo: jpeg("foto"),
+        sources: [jpeg("s1"), jpeg("s2"), jpeg("s3")],
+      });
+      during(async () => {
+        const entry = stored()!;
+        idb.set(key, {
+          ...entry,
+          sources: entry.sources!.filter((s) => decode(s) !== "s2"),
+        });
+      });
+
+      expect(await run()).toMatchObject({ uploaded: 1 });
+
+      expect(await uploaded()).toEqual(["foto", "s1", "s3"]);
+      expect(idb.has(key)).toBe(false);
+    });
+
+    it("Foto eines späteren Rezepts im Lauf ersetzt bzw. entfernt: das gelesene wird übersprungen, nicht hochgeladen (W.90)", async () => {
+      await queueImageUploads("user-a", "r0", { photo: jpeg("r0") });
       await queueImageUploads("user-a", "r1", {
         photo: jpeg("alt"),
         sources: [jpeg("s1")],
       });
-      during(async () => idb.delete(key));
-      // Ausfall nach dem Foto: Der Lauf endet mit Rest aus seiner Lesung
-      vi.mocked(imageApi.upload).mockRejectedValueOnce(
-        new TypeError("offline"),
+      during(() => queueImageUploads("user-a", "r1", { photo: null }));
+
+      await run();
+
+      // altes Foto weder hochgeladen noch das Serverfoto ersetzt
+      expect(await uploaded()).toEqual(["r0", "s1"]);
+      expect(vi.mocked(imageApi.list).mock.calls).toEqual([["r0", "photo"]]);
+      expect(stored()).toMatchObject({ photo: null });
+      expect(stored()!.sources).toBeUndefined();
+    });
+
+    it("Vormerkung beim Prüfen nicht lesbar: Ausfall, Rest bleibt (W.90)", async () => {
+      await queueImageUploads("user-a", "r1", {
+        photo: jpeg("foto"),
+        sources: [jpeg("s1")],
+      });
+      const { get } = await import("idb-keyval");
+      during(async () =>
+        vi.mocked(get).mockRejectedValueOnce(new Error("IDB weg")),
       );
 
-      expect(await run()).toMatchObject({ remaining: 1 });
+      expect(await run()).toMatchObject({ uploaded: 0, remaining: 1 });
 
-      expect(idb.has(key)).toBe(false);
+      expect(await uploaded()).toEqual(["foto"]);
+      expect(stored()!.sources!.map(decode)).toEqual(["s1"]);
     });
   });
 });

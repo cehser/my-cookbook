@@ -19,6 +19,10 @@
  * (`removeQueuedUpload`, W.86): Ein währenddessen gewähltes oder entferntes
  * Foto und angehängte Vorlagenseiten bleiben und gehen mit dem nächsten
  * Lauf (der Editor stößt ihn nach dem Vormerken an, er wartet auf diesen).
+ * Vor jedem Schritt liest er den Eintrag neu (W.90): Ein inzwischen
+ * verworfenes Foto bzw. eine entfernte Seite überspringt er, ist der Eintrag
+ * ganz weg („Meine verwerfen“, Löschen, Umzug), endet das Rezept im Lauf.
+ * Ein Schritt, der bei der Verwerfung schon läuft, geht noch hoch.
  */
 
 import { isClientError } from "@/api/client";
@@ -26,8 +30,11 @@ import { imageApi } from "@/api/images";
 import {
   isEmptyImages,
   listQueuedUploads,
+  readQueuedUploadPart,
   removeQueuedUpload,
   type DraftImages,
+  type QueuedUpload,
+  type QueuedUploadPart,
 } from "@/js/draftImages";
 
 export interface ImageUploadReport {
@@ -48,39 +55,76 @@ export interface ImageUploadHandlers {
   onPhoto?: (uuid: string, imageId: string | undefined) => void;
 }
 
-/** Erledigter Schritt: das Foto bzw. die Vorlagenseite `index` aus `images.sources` */
+/** Schritt: das Foto bzw. die Vorlagenseite `index` aus `images.sources` */
 export type UploadStep = { kind: "photo" } | { kind: "source"; index: number };
 
 /**
- * Bildänderungen eines Rezepts hochladen, Schritt für Schritt. `progress`
- * erhält nach jedem erledigten Schritt diesen Schritt (der Aufrufer entfernt
- * ihn aus der Vormerkung, W.86); wirft beim ersten Fehler.
+ * Vor einem Schritt (W.90): hochladen, überspringen (nicht mehr vorgemerkt)
+ * oder das Rezept beenden (Vormerkung ganz weg).
+ */
+export type StepCheck = "upload" | "skip" | "stop";
+
+/**
+ * Bildänderungen eines Rezepts hochladen, Schritt für Schritt. `check`
+ * entscheidet vor jedem Schritt, ob er noch ansteht; `progress` erhält nach
+ * jedem erledigten Schritt diesen Schritt (der Aufrufer entfernt ihn aus der
+ * Vormerkung, W.86); wirft beim ersten Fehler. Liefert `stopped`, wenn
+ * `check` das Rezept beendet hat.
  */
 export async function uploadImages(
   uuid: string,
   images: DraftImages,
   {
     onPhoto,
+    check,
     progress,
   }: {
     onPhoto?: ImageUploadHandlers["onPhoto"];
+    check?: (step: UploadStep) => Promise<StepCheck>;
     progress?: (step: UploadStep) => Promise<void>;
   } = {},
-): Promise<void> {
+): Promise<"done" | "stopped"> {
   if (images.photo !== undefined) {
-    const photo = images.photo;
-    // Vorhandene Fotos ersetzen; Vorlagen (kind=source) bleiben
-    for (const img of await imageApi.list(uuid, "photo")) {
-      await imageApi.delete(uuid, img.id);
+    const step: UploadStep = { kind: "photo" };
+    const go = (await check?.(step)) ?? "upload";
+    if (go === "stop") return "stopped";
+    if (go === "upload") {
+      const photo = images.photo;
+      // Vorhandene Fotos ersetzen; Vorlagen (kind=source) bleiben
+      for (const img of await imageApi.list(uuid, "photo")) {
+        await imageApi.delete(uuid, img.id);
+      }
+      const id = photo ? (await imageApi.upload(uuid, photo)).id : undefined;
+      onPhoto?.(uuid, id);
+      await progress?.(step);
     }
-    const id = photo ? (await imageApi.upload(uuid, photo)).id : undefined;
-    onPhoto?.(uuid, id);
-    await progress?.({ kind: "photo" });
   }
   for (const [index, source] of (images.sources ?? []).entries()) {
+    const step: UploadStep = { kind: "source", index };
+    const go = (await check?.(step)) ?? "upload";
+    if (go === "stop") return "stopped";
+    if (go === "skip") continue;
     await imageApi.upload(uuid, source, "source");
-    await progress?.({ kind: "source", index });
+    await progress?.(step);
   }
+  return "done";
+}
+
+/**
+ * Steht `step` laut der aktuell gespeicherten Vormerkung `current` noch an?
+ * Foto: gleiche `photoId` (ein inzwischen neu gewähltes oder entferntes geht
+ * mit dem nächsten Lauf); Seite: gleiche Kennung, Seiten ohne Kennung (vor
+ * W.86) solange noch eine ohne Kennung vorgemerkt ist.
+ */
+function stillQueued(
+  step: UploadStep,
+  current: QueuedUploadPart,
+  { photoId, sourceIds }: QueuedUpload,
+): boolean {
+  if (step.kind === "photo") {
+    return current.photo !== undefined && current.photo.id === photoId;
+  }
+  return (current.sources ?? []).includes(sourceIds[step.index]);
 }
 
 const EMPTY: ImageUploadReport = { uploaded: 0, dropped: 0, remaining: 0 };
@@ -135,8 +179,15 @@ async function run({
     let photoDone = images.photo === undefined;
     let sourcesDone = 0;
     try {
-      await uploadImages(uuid, images, {
+      const outcome = await uploadImages(uuid, images, {
         onPhoto,
+        // Vor jedem Schritt: noch vorgemerkt? (W.90; Lesefehler werfen und
+        // gelten als Ausfall, der Rest bleibt)
+        check: async (step) => {
+          const current = await readQueuedUploadPart(sub, uuid);
+          if (!current) return "stop";
+          return stillQueued(step, current, upload) ? "upload" : "skip";
+        },
         progress: (step) => {
           if (step.kind === "photo") {
             photoDone = true;
@@ -148,7 +199,8 @@ async function run({
           });
         },
       });
-      report.uploaded++;
+      // Verworfen (`stopped`) zählt weder als übertragen noch als abgelehnt
+      if (outcome === "done") report.uploaded++;
     } catch (e) {
       if (isClientError(e)) {
         // Verworfen wird der Rest dieses Laufs; inzwischen Vorgemerktes

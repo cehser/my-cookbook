@@ -329,6 +329,31 @@ export interface QueuedUploadPart {
 }
 
 /**
+ * Was vom vorgemerkten Upload eines Rezepts **aktuell** noch gespeichert ist,
+ * als Kennungen (W.90): Foto bzw. Entfernen mit `photoId`, Vorlagenseiten mit
+ * ihrer `id`. `null` ohne Eintrag (verworfen, gelöscht, umgezogen) oder für
+ * einen anderen Nutzer. Wirft bei Lesefehlern: „nicht lesbar“ ist nicht
+ * „verworfen“.
+ *
+ * Nur lesend, liefert keine Blobs. Die IndexedDB liest einen Wert aber immer
+ * ganz: Jeder Aufruf deserialisiert den Eintrag samt Bilddaten (je Eintrag
+ * höchstens `MAX_DRAFT_IMAGE_BYTES`); ein Teil-Lesen gäbe es nur mit
+ * getrennt gespeicherten Kennungen.
+ */
+export async function readQueuedUploadPart(
+  sub: string,
+  uuid: string,
+): Promise<QueuedUploadPart | null> {
+  const entry = (await get(uploadKey(sub, uuid))) as StoredEntry | undefined;
+  if (!entry || !sameUser(entry.sub, sub)) return null;
+  const part: QueuedUploadPart = {
+    sources: (entry.sources ?? []).map((s) => s.id),
+  };
+  if (entry.photo !== undefined) part.photo = { id: entry.photoId };
+  return part;
+}
+
+/**
  * Erledigtes aus der Upload-Vormerkung entfernen (W.86), in einer
  * Transaktion auf dem **aktuell gespeicherten** Eintrag: Das Foto nur, wenn
  * es noch dasselbe ist (gleiche `photoId`; ein inzwischen neu gewähltes oder
