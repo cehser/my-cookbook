@@ -772,6 +772,55 @@ describe("RecipeDisplay: Rezeptinhalt (U.4)", () => {
   );
 });
 
+describe("RecipeDisplay: Bildfläche im Kopf (W.94)", () => {
+  const frame = (w: VueWrapper) => w.find(".recipe-image-frame");
+  const header = (w: VueWrapper) => w.find(".recipe-header");
+
+  it.each([1024, 390])(
+    "Breite %i: vor dem Laden 4:3 mit Platzhalter, nach `load` sichtbar",
+    async (width) => {
+      const w = await render(lasagne(), width);
+      await w.setProps({ imageSrc: "/api/v1/images/abc" });
+      // Fläche reserviert, Bild noch verborgen, Titel liegt darüber
+      expect(frame(w).exists()).toBe(true);
+      expect(frame(w).attributes("style")).toContain("aspect-ratio: 4 / 3");
+      expect(frame(w).classes()).not.toContain("loaded");
+      expect(header(w).classes()).toContain("with-image");
+      expect(w.find("#recipe_title h1").text()).toBe("Lasagne");
+
+      await w.find("#recipe_img").trigger("load");
+      expect(frame(w).classes()).toContain("loaded");
+    },
+  );
+
+  it("neues Bild beginnt wieder verborgen", async () => {
+    const w = await render(lasagne());
+    await w.setProps({ imageSrc: "/api/v1/images/abc" });
+    await w.find("#recipe_img").trigger("load");
+    await w.setProps({ imageSrc: "/api/v1/images/def" });
+    expect(frame(w).classes()).not.toContain("loaded");
+  });
+
+  it("`error`: Kopf fällt auf „ohne Bild“ zurück, neue URL versucht es erneut", async () => {
+    const w = await render(lasagne());
+    await w.setProps({ imageSrc: "https://bilder.example/weg.jpg" });
+    await w.find("#recipe_img").trigger("error");
+    expect(frame(w).exists()).toBe(false);
+    expect(header(w).classes()).toContain("without-image");
+    expect(w.find("#recipe_title h1").text()).toBe("Lasagne");
+
+    await w.setProps({ imageSrc: "/api/v1/images/abc" });
+    expect(frame(w).exists()).toBe(true);
+    expect(header(w).classes()).toContain("with-image");
+  });
+
+  it("ohne Bild keine Bildfläche", async () => {
+    const w = await render(lasagne());
+    expect(frame(w).exists()).toBe(false);
+    expect(w.find("#recipe_img").exists()).toBe(false);
+  });
+});
+
 describe("RecipeDisplay: Nährwerte (13.2)", () => {
   const nutrition = (
     extra: Partial<NonNullable<Recipe["nutrition"]>> = {},
