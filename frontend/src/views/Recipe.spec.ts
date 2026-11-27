@@ -114,10 +114,14 @@ async function openMenu(w: ReturnType<typeof render>) {
 }
 
 describe("Recipe: Laden (W.87)", () => {
-  afterEach(() => {
+  // Vorher und nachher: „Nährwerte“ setzt `listOnly` und räumt erst im
+  // eigenen `beforeEach` auf
+  const reset = () => {
     view.loaded = true;
     delete current.listOnly;
-  });
+  };
+  beforeEach(reset);
+  afterEach(reset);
 
   const loadingProp = (w: ReturnType<typeof render>) =>
     w.findComponent({ name: "RecipeDisplay" }).props("loading");
