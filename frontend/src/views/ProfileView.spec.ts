@@ -177,8 +177,15 @@ describe("ProfileView", () => {
   });
 
   it.each([
-    [1, "1 Änderung ist noch nicht übertragen. Sie bleibt"],
-    [3, "3 Änderungen sind noch nicht übertragen. Sie bleiben"],
+    // Kein Versprechen „wird übertragen“: gilt nicht für Konflikt und Ablehnung
+    [
+      1,
+      "1 Änderung ist noch nicht übertragen. Sie bleibt auf diesem Gerät erhalten.",
+    ],
+    [
+      3,
+      "3 Änderungen sind noch nicht übertragen. Sie bleiben auf diesem Gerät erhalten.",
+    ],
   ])(
     "mit %i offenen Vormerkungen: Rückfrage mit Zahl, vor dem Logout gezählt",
     async (total, text) => {
@@ -190,7 +197,7 @@ describe("ProfileView", () => {
       expect(confirm).toHaveBeenCalledWith(
         expect.objectContaining({
           title: "Trotzdem abmelden?",
-          text: expect.stringContaining(text),
+          text,
           confirmLabel: "Abmelden",
           cancelLabel: "Angemeldet bleiben",
         }),

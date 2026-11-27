@@ -150,8 +150,8 @@ export function logoutConfirmOptions(open: number): ConfirmOptions {
   if (open <= 0) return { title: "Abmelden?", ...labels };
   const text =
     open === 1
-      ? "1 Änderung ist noch nicht übertragen. Sie bleibt auf diesem Gerät und wird übertragen, sobald du dich wieder anmeldest."
-      : `${open} Änderungen sind noch nicht übertragen. Sie bleiben auf diesem Gerät und werden übertragen, sobald du dich wieder anmeldest.`;
+      ? "1 Änderung ist noch nicht übertragen. Sie bleibt auf diesem Gerät erhalten."
+      : `${open} Änderungen sind noch nicht übertragen. Sie bleiben auf diesem Gerät erhalten.`;
   return { title: "Trotzdem abmelden?", text, ...labels };
 }
 
