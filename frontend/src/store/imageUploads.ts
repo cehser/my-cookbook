@@ -19,7 +19,9 @@
  * (`removeQueuedUpload`, W.86): Ein währenddessen gewähltes oder entferntes
  * Foto und angehängte Vorlagenseiten bleiben und gehen mit dem nächsten
  * Lauf (der Editor stößt ihn nach dem Vormerken an, er wartet auf diesen).
- * Vor jedem Schritt liest er den Eintrag neu (W.90): Ein inzwischen
+ * Vor jedem Schritt prüft er den aktuellen Eintrag (W.90; gelesen nur vor
+ * dem ersten Schritt je Rezept, danach der Rest aus `removeQueuedUpload`,
+ * Nacharbeit 1): Ein inzwischen
  * verworfenes Foto bzw. eine entfernte Seite überspringt er, ist der Eintrag
  * ganz weg („Meine verwerfen“, Löschen, Umzug), endet das Rezept im Lauf.
  * Ein Schritt, der bei der Verwerfung schon läuft, geht noch hoch.
@@ -178,25 +180,40 @@ async function run({
     // gespeicherten Eintrag entfernt, nie der alte Rest geschrieben (W.86)
     let photoDone = images.photo === undefined;
     let sourcesDone = 0;
+    // Stand der Vormerkung, wie ihn `removeQueuedUpload` nach dem letzten
+    // Schritt geschrieben hat (`undefined`: unbekannt, selbst lesen). Er ist
+    // so aktuell wie eine eigene Lesung: Zwischen `progress` und dem nächsten
+    // `check` liegt kein Netz- und kein Nutzer-Await, nur Mikrotasks; eine
+    // Verwerfung danach sähe auch eine Lesung nicht (Nacharbeit 1). Gelesen
+    // wird so je Rezept einmal, vor dem ersten Schritt (bzw. nach einem
+    // Schreibfehler), nicht je Schritt den ganzen Eintrag samt Bildern.
+    let known: QueuedUploadPart | null | undefined;
+    const done = async (part: QueuedUploadPart) => {
+      known = await removeQueuedUpload(sub, uuid, part);
+    };
     try {
       const outcome = await uploadImages(uuid, images, {
         onPhoto,
         // Vor jedem Schritt: noch vorgemerkt? (W.90; Lesefehler werfen und
         // gelten als Ausfall, der Rest bleibt)
         check: async (step) => {
-          const current = await readQueuedUploadPart(sub, uuid);
+          const current =
+            known !== undefined ? known : await readQueuedUploadPart(sub, uuid);
+          // Ein übersprungener Schritt ändert nichts, `known` bleibt gültig;
+          // nach dem Start eines Uploads (Netz) gilt er nicht mehr
+          known = current;
           if (!current) return "stop";
-          return stillQueued(step, current, upload) ? "upload" : "skip";
+          if (!stillQueued(step, current, upload)) return "skip";
+          known = undefined;
+          return "upload";
         },
         progress: (step) => {
           if (step.kind === "photo") {
             photoDone = true;
-            return removeQueuedUpload(sub, uuid, { photo: { id: photoId } });
+            return done({ photo: { id: photoId } });
           }
           sourcesDone = step.index + 1;
-          return removeQueuedUpload(sub, uuid, {
-            sources: [sourceIds[step.index]],
-          });
+          return done({ sources: [sourceIds[step.index]] });
         },
       });
       // Verworfen (`stopped`) zählt weder als übertragen noch als abgelehnt
@@ -206,6 +223,8 @@ async function run({
         // Verworfen wird der Rest dieses Laufs; inzwischen Vorgemerktes
         // (neues Foto, weitere Seiten) bleibt für den nächsten Lauf
         console.warn("Image upload rejected, dropped", e);
+        // Nach übersprungenen Seiten (W.90) stehen hier auch Kennungen, die
+        // nicht mehr im Eintrag sind; `removeQueuedUpload` übergeht sie
         await removeQueuedUpload(sub, uuid, {
           photo: photoDone ? undefined : { id: photoId },
           sources: sourceIds.slice(sourcesDone),

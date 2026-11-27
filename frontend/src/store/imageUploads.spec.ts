@@ -328,19 +328,56 @@ describe("uploadQueuedImages", () => {
       expect(stored()!.sources).toBeUndefined();
     });
 
+    it("Prüfung liest den Eintrag einmal je Rezept, danach den Rest aus `removeQueuedUpload` (Nacharbeit 1)", async () => {
+      await queueImageUploads("user-a", "r1", {
+        photo: jpeg("foto"),
+        sources: [jpeg("s1"), jpeg("s2"), jpeg("s3")],
+      });
+      const { get } = await import("idb-keyval");
+      vi.mocked(get).mockClear();
+
+      expect(await run()).toMatchObject({ uploaded: 1 });
+
+      // Lesung des Laufs (`listQueuedUploads`) plus eine Prüfung vor dem Foto
+      expect(vi.mocked(get).mock.calls).toEqual([[key], [key]]);
+      expect(await uploaded()).toEqual(["foto", "s1", "s2", "s3"]);
+      expect(idb.has(key)).toBe(false);
+    });
+
+    it("Gegenprobe: Rest unbekannt (Schreibfehler) → vor jedem Schritt eigene Lesung", async () => {
+      await queueImageUploads("user-a", "r1", {
+        photo: jpeg("foto"),
+        sources: [jpeg("s1"), jpeg("s2"), jpeg("s3")],
+      });
+      const { get } = await import("idb-keyval");
+      const { updateOrDelete } = await import("@/js/idbUpdate");
+      vi.mocked(updateOrDelete).mockRejectedValue(new Error("Speicher voll"));
+      vi.mocked(get).mockClear();
+
+      await run();
+
+      expect(vi.mocked(get)).toHaveBeenCalledTimes(1 + 4);
+      // Schlimmstenfalls erneut hochgeladen: Eintrag bleibt
+      expect(await uploaded()).toEqual(["foto", "s1", "s2", "s3"]);
+      expect(idb.has(key)).toBe(true);
+    });
+
     it("Vormerkung beim Prüfen nicht lesbar: Ausfall, Rest bleibt (W.90)", async () => {
       await queueImageUploads("user-a", "r1", {
         photo: jpeg("foto"),
         sources: [jpeg("s1")],
       });
       const { get } = await import("idb-keyval");
-      during(async () =>
-        vi.mocked(get).mockRejectedValueOnce(new Error("IDB weg")),
-      );
+      // Lesung des Laufs gelingt, die Prüfung vor dem ersten Schritt nicht
+      const read = vi.mocked(get).getMockImplementation()!;
+      vi.mocked(get)
+        .mockImplementationOnce(read)
+        .mockRejectedValueOnce(new Error("IDB weg"));
 
       expect(await run()).toMatchObject({ uploaded: 0, remaining: 1 });
 
-      expect(await uploaded()).toEqual(["foto"]);
+      expect(imageApi.upload).not.toHaveBeenCalled();
+      expect(decode(stored()!.photo!)).toBe("foto");
       expect(stored()!.sources!.map(decode)).toEqual(["s1"]);
     });
   });
