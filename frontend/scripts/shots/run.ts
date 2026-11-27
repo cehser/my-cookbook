@@ -82,12 +82,16 @@ function log(line: string): void {
   process.stdout.write(`${line}\n`);
 }
 
-/** Foto als SVG: Fläche in einer Farbe aus der ID, Kreis, Beschriftung. */
+/**
+ * Foto als SVG: Fläche in einer Farbe aus der ID, Kreis, Beschriftung.
+ * Querformat 3:2; IDs mit `hoch-` am Anfang im Hochformat 2:3 (W.94).
+ */
 function photoSvg(id: string): string {
   let hash = 0;
   for (const ch of id) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
   const hue = hash % 360;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400" viewBox="0 0 600 400"><rect width="600" height="400" fill="hsl(${hue} 45% 55%)"/><circle cx="420" cy="170" r="110" fill="hsl(${(hue + 40) % 360} 55% 70%)"/><text x="40" y="360" font-family="sans-serif" font-size="48" fill="#fff">${id.slice(0, 12)}</text></svg>`;
+  const [w, h] = id.startsWith("hoch-") ? [400, 600] : [600, 400];
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="hsl(${hue} 45% 55%)"/><circle cx="${w / 2}" cy="${h / 2}" r="110" fill="hsl(${(hue + 40) % 360} 55% 70%)"/><text x="30" y="60" font-family="sans-serif" font-size="40" fill="#fff">${id.slice(0, 12)}</text><text x="30" y="${h - 30}" font-family="sans-serif" font-size="40" fill="#fff">unten</text></svg>`;
 }
 
 /** Server je Szenario: statisch `dist/`, `/config.js`, Seed-Seite, Mock-API. */
