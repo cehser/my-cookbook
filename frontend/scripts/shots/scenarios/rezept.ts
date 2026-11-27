@@ -528,6 +528,26 @@ export const scenarios: Scenario[] = [
       "[role=dialog] [aria-label='Portion mehr']",
     ],
   },
+  // W.94: Bildfläche im Kopf fest 4:3, Foto mittig beschnitten
+  ...(["quer", "hoch"] as const).map((format) => ({
+    name: `rezept-kopf-${format}`,
+    description: `Rezeptkopf mit ${
+      format === "quer" ? "Quer" : "Hoch"
+    }formatfoto (W.94): Fläche 4:3 (höchstens 60vh), Foto mittig beschnitten, Titel über dem unteren Rand`,
+    route: `/recipe/${LASAGNE_ID}`,
+    seed: {
+      user,
+      serverRecipes: [
+        {
+          ...lasagne,
+          first_image_id: format === "hoch" ? "hoch-lasagne" : "quer-lasagne",
+        },
+      ],
+    },
+    devices: ["iphone", "desktop"] as DeviceName[],
+    waitForText: "Kerntemperatur mindestens 75 °C",
+    clicks: [{ waitFor: ".recipe-image-frame.loaded" }],
+  })),
   {
     name: "rezept-ohne-bild",
     description:
