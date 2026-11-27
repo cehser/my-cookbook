@@ -13,6 +13,8 @@ export interface ServerRecipe {
   tags?: string[];
   /** Vorgabe: der `sub` des Seed-Nutzers */
   created_by?: string | null;
+  /** Foto (Liste und Detail); der Server liefert dazu ein erzeugtes SVG */
+  first_image_id?: string | null;
 }
 
 /** Eintrag der Vormerkung (IndexedDB `pendingCreates`), vgl. `PendingCreate`. */
@@ -66,7 +68,9 @@ export type Step =
   | { upload: string; images: string[]; waitFor?: string }
   | { fill: string; text: string }
   | { scrollTo: string }
-  | { waitFor: string };
+  | { waitFor: string }
+  /** Zurück im Verlauf wie Browser bzw. Geste (`history.back()`, W.88) */
+  | { historyBack: true };
 
 export type DeviceName = "iphone" | "iphone-se" | "desktop";
 export type Theme = "hell" | "dunkel";
@@ -92,4 +96,15 @@ export interface Scenario {
   clicks?: Step[];
   /** Ganze Seite statt nur Viewport */
   fullPage?: boolean;
+  /**
+   * Nicht auf Netzruhe warten (W.87): für Szenarien mit absichtlich
+   * hängender Antwort (Ladezustand), sonst liefe `networkidle` in den Timeout
+   */
+  skipNetworkIdle?: boolean;
+  /**
+   * Bildfolge (W.88): nach `clicks` diese Schritte ausführen und dabei jedes
+   * gemalte Bild (CDP-Screencast) samt Messung je Frame (Ansicht, Deckkraft,
+   * Scrollposition, Bilder, Bildabrufe) ablegen. Nur Chromium.
+   */
+  frames?: Step[];
 }

@@ -12,7 +12,13 @@
  * (Schlüssel von `DEVICES`), `SHOTS_THEMES=hell,dunkel`.
  */
 
-import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname, join, resolve } from "node:path";
@@ -76,6 +82,14 @@ function log(line: string): void {
   process.stdout.write(`${line}\n`);
 }
 
+/** Foto als SVG: Fläche in einer Farbe aus der ID, Kreis, Beschriftung. */
+function photoSvg(id: string): string {
+  let hash = 0;
+  for (const ch of id) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  const hue = hash % 360;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400" viewBox="0 0 600 400"><rect width="600" height="400" fill="hsl(${hue} 45% 55%)"/><circle cx="420" cy="170" r="110" fill="hsl(${(hue + 40) % 360} 55% 70%)"/><text x="40" y="360" font-family="sans-serif" font-size="48" fill="#fff">${id.slice(0, 12)}</text></svg>`;
+}
+
 /** Server je Szenario: statisch `dist/`, `/config.js`, Seed-Seite, Mock-API. */
 async function startServer(
   scenario: Scenario,
@@ -85,6 +99,17 @@ async function startServer(
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     const path = url.pathname;
+    // Fotos (`first_image_id`): erzeugtes SVG, Farbe aus der ID (W.88)
+    const image = /^\/api\/v1\/images\/([^/]+)(\/thumbnail)?$/.exec(path);
+    if (image && req.method === "GET") {
+      res
+        .writeHead(200, {
+          "Content-Type": MIME[".svg"],
+          "Cache-Control": "max-age=31536000, immutable",
+        })
+        .end(photoSvg(decodeURIComponent(image[1])));
+      return;
+    }
     if (path.startsWith("/api/v1/")) {
       const chunks: Buffer[] = [];
       req.on("data", (c: Buffer) => chunks.push(c));
@@ -250,9 +275,117 @@ async function runStep(page: Page, step: Step): Promise<void> {
     await page.locator(step.fill).first().fill(step.text);
   } else if ("waitFor" in step) {
     await page.locator(step.waitFor).first().waitFor();
+  } else if ("historyBack" in step) {
+    await page.evaluate(() => history.back());
   } else {
     await page.locator(step.scrollTo).first().scrollIntoViewIfNeeded();
   }
+}
+
+/** Messung je Frame im Browser (serialisiert, ohne Importe), W.88. */
+function startProbe(durationMs: number): void {
+  interface Sample {
+    t: number;
+    path: string;
+    scrollY: number;
+    view: string | null;
+    opacity: string | null;
+    transition: string;
+    imgsVisible: number;
+    imgsNotShown: number;
+    docHeight: number;
+    bottomNav: boolean;
+  }
+  const w = window as unknown as {
+    __probe: { start: number; samples: Sample[]; images: string[] };
+  };
+  const start = Date.now();
+  const perfStart = performance.now();
+  const samples: Sample[] = [];
+  w.__probe = { start, samples, images: [] };
+  const tick = () => {
+    const view = document.querySelector(".app-shell")
+      ?.firstElementChild as HTMLElement | null;
+    const imgs = [...document.querySelectorAll("img")].filter((i) => {
+      const r = i.getBoundingClientRect();
+      return r.width > 0 && r.bottom > 0 && r.top < innerHeight;
+    });
+    samples.push({
+      t: Date.now() - start,
+      path: location.pathname,
+      scrollY: Math.round(scrollY),
+      view: view ? view.id || view.className : null,
+      opacity: view ? getComputedStyle(view).opacity : null,
+      transition: view
+        ? [...view.classList].filter((c) => c.startsWith("page-")).join(" ")
+        : "",
+      imgsVisible: imgs.length,
+      // nicht geladen bzw. (Karte) noch nicht eingeblendet
+      imgsNotShown: imgs.filter(
+        (i) =>
+          !i.complete ||
+          (i.closest(".recipe_card_container") &&
+            !i.classList.contains("loaded")),
+      ).length,
+      docHeight: document.documentElement.scrollHeight,
+      bottomNav: !!document.querySelector(".bottom-nav"),
+    });
+    if (Date.now() - start < durationMs) requestAnimationFrame(tick);
+    else
+      w.__probe.images = performance
+        .getEntriesByType("resource")
+        .filter((e) => e.startTime >= perfStart && e.name.includes("/images/"))
+        .map((e) => `${Math.round(e.startTime - perfStart)}ms ${e.name}`);
+  };
+  requestAnimationFrame(tick);
+}
+
+/**
+ * Bildfolge (W.88): Screencast über CDP (jedes gemalte Bild mit Zeitstempel)
+ * und Messung je Frame, während `steps` laufen. Bilder als
+ * `<prefix>-f<nn>-<ms>ms.jpg`, Messung als `<prefix>-frames.json`.
+ */
+async function recordFrames(
+  page: Page,
+  steps: Step[],
+  prefix: string,
+): Promise<string[]> {
+  const DURATION_MS = 1500;
+  const cdp = await page.context().newCDPSession(page);
+  const frames: { at: number; data: string }[] = [];
+  cdp.on("Page.screencastFrame", (f) => {
+    frames.push({ at: (f.metadata.timestamp ?? 0) * 1000, data: f.data });
+    void cdp
+      .send("Page.screencastFrameAck", { sessionId: f.sessionId })
+      .catch(() => undefined);
+  });
+  await cdp.send("Page.startScreencast", { format: "jpeg", quality: 80 });
+  // Erst das stehende Bild abwarten, dann messen und die Schritte ausführen
+  await page.waitForTimeout(300);
+  const start: number = await page.evaluate(() => Date.now());
+  await page.evaluate(startProbe, DURATION_MS);
+  for (const step of steps) await runStep(page, step);
+  await page.waitForTimeout(DURATION_MS + 200);
+  await cdp.send("Page.stopScreencast");
+  const probe = await page.evaluate(
+    () => (window as unknown as { __probe: unknown }).__probe,
+  );
+  await cdp.detach();
+
+  const written: string[] = [];
+  // Letztes Bild vor dem Start als Ausgangsbild, dann alle danach
+  const firstAfter = frames.findIndex((f) => f.at >= start);
+  const from = firstAfter > 0 ? firstAfter - 1 : 0;
+  frames.slice(from).forEach((f, i) => {
+    const ms = Math.round(f.at - start);
+    const file = `${prefix}-f${String(i).padStart(2, "0")}-${ms}ms.jpg`;
+    writeFileSync(file, Buffer.from(f.data, "base64"));
+    written.push(file);
+  });
+  const json = `${prefix}-frames.json`;
+  writeFileSync(json, JSON.stringify(probe, null, 1));
+  written.push(json);
+  return written;
 }
 
 async function shoot(
@@ -289,8 +422,16 @@ async function shoot(
               .first()
               .waitFor({ timeout: 15_000 });
           }
-          await page.waitForLoadState("networkidle");
+          if (!scenario.skipNetworkIdle) {
+            await page.waitForLoadState("networkidle");
+          }
           for (const step of scenario.clicks ?? []) await runStep(page, step);
+          if (scenario.frames) {
+            const prefix = join(outDir, `${device}-${theme}-${scenario.name}`);
+            written.push(
+              ...(await recordFrames(page, scenario.frames, prefix)),
+            );
+          }
           // Übergänge abklingen lassen
           await page.waitForTimeout(500);
           const file = join(outDir, `${device}-${theme}-${scenario.name}.png`);
