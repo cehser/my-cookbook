@@ -376,6 +376,16 @@ async function queueTags(
  * der Listenzeile: Inhalt und Revision gehören zusammen). Ohne Detail mit
  * Revision (fehlt, Altformat, O17) und ohne offenen Eintrag `failed` mit
  * `error`, wie vor 12.9.
+ *
+ * Ging der Tag-PUT raus (`afterSend`, Nacharbeit 1):
+ * - ohne `condition` (Zeile ohne Revision, PUT unbedingt) nicht vormerken,
+ *   `failed` wie vor 12.9: Kam der PUT an, endete die Übertragung sonst in
+ *   einem Konflikt mit der eigenen Änderung
+ * - seine Revision geht nur dann als gesendet in den Eintrag, wenn er auf
+ *   derselben Basis beruhte (`baseRevision` = Detail-Revision). Sonst wäre ein
+ *   409 mit dieser Revision kein Beweis für den eigenen Stand: Dazwischen kann
+ *   eine fremde Änderung liegen (Detail älter als die Zeile), die das
+ *   erneute Senden still überschriebe. Ohne `sent` wird es ein `conflict`.
  */
 async function queueTagsOffline(
   sub: string | null,
@@ -385,17 +395,18 @@ async function queueTagsOffline(
   error: unknown,
   afterSend = false,
 ): Promise<SaveChangeResult> {
-  if (!sub) return { status: "failed", error };
+  if (!sub || (afterSend && !condition)) return { status: "failed", error };
   const cached = await readRecipeDetailEntry(uuid).catch(() => undefined);
   const base: UpdateBase | null = cached?.revision
     ? { recipe: cached.recipe, revision: cached.revision }
     : null;
+  const sameBase = base !== null && base.revision === condition?.baseRevision;
   return queueTags(
     sub,
     uuid,
     change,
     base,
     error,
-    sentOf(condition, afterSend),
+    sameBase ? sentOf(condition, afterSend) : undefined,
   );
 }
