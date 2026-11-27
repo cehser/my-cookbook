@@ -170,20 +170,14 @@ router.onError((error, to) => {
   reloadOnce(to.fullPath);
 });
 
-// Scroll restoration of the browser on back/forward (W.88): it uses the mode
-// of the target history entry and runs right at `popstate`, before the
-// router has resolved the navigation. Even without a page transition (W.91)
-// the old view stays until the guards are done, and `requireAuth` awaits an
-// IndexedDB read (`hasCachedRecipes`), so a frame can be painted in between:
-// back to the start page the recipe would jump to the start page's position
-// first. The start page restores its position itself (HomeView, W.79), so
-// its entry is `manual`; every other entry keeps `auto` (Search, Favorites
-// etc. unchanged). Set after each navigation, i.e. on the entry just pushed
-// or reached.
-router.afterEach((to, _from, failure) => {
-  if (failure || !("scrollRestoration" in history)) return;
-  history.scrollRestoration = to.name === "Gallery" ? "manual" : "auto";
-});
+// Scroll restoration of the browser on back/forward stays `auto` for every
+// entry (W.99; W.88 to W.98 set `manual` on the start page). The browser
+// restores right at `popstate`, before the router has resolved the
+// navigation, but the guards resolve in microtasks once the cache is known
+// (`hasCachedRecipes` remembers it from the initial navigation on), so the
+// new view is in the DOM within the `popstate` task and no frame shows the
+// old view at the new position (measured in the harness). The start page
+// restores its own position as well (HomeView, W.79); both agree.
 
 // --- Session Restore (iOS PWA Fix) ---
 const SESSION_KEY = "my-cookbook-session";

@@ -51,6 +51,14 @@ async function write(key: string, value: unknown): Promise<void> {
   }
 }
 
+/**
+ * Rezeptliste liegt im Cache (einmal festgestellt, gilt bis zum Seitenwechsel).
+ * Der Guard (`onNavigation`) fragt bei jeder Navigation; so kostet nur die
+ * erste eine IndexedDB-Lesung, danach entscheidet er ohne Makrotask (W.99:
+ * Zurück per Wischgeste). Kein Zurücksetzen beim Logout: Liste und Details
+ * bleiben dabei im Cache (`clearUserData`), die Antwort bliebe dieselbe.
+ * `false` wird nicht gemerkt, ohne Cache liest jede Navigation neu.
+ */
 let knownRecipes = false;
 
 /** Rezeptliste (Kopfdaten, Details separat). */
@@ -66,7 +74,7 @@ export function writeRecipes(recipes: Recipe[]): Promise<void> {
   return write(KEY_RECIPES, recipes.map(withoutListOnly));
 }
 
-/** Liegt eine Rezeptliste im Cache? (einmal gelesen, danach gemerkt) */
+/** Liegt eine Rezeptliste im Cache? (einmal gelesen, danach gemerkt, siehe `knownRecipes`) */
 export async function hasCachedRecipes(): Promise<boolean> {
   if (!knownRecipes) knownRecipes = (await readRecipes()) !== undefined;
   return knownRecipes;

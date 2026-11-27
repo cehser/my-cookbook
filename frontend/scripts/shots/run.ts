@@ -300,14 +300,47 @@ function startProbe(durationMs: number): void {
     docHeight: number;
     bottomNav: boolean;
   }
+  /** Zeitpunkt (ms ab Start, `performance.now`) und Frame-Nummer (rAF). */
+  interface Mark {
+    t: number;
+    frame: number;
+    view?: string | null;
+  }
   const w = window as unknown as {
-    __probe: { start: number; samples: Sample[]; images: string[] };
+    __probe: {
+      start: number;
+      samples: Sample[];
+      images: string[];
+      /** W.99: `popstate` und jeder Wechsel der Ansicht in `.app-shell` */
+      nav: { popstate: Mark[]; viewChanges: Mark[] };
+    };
   };
   const start = Date.now();
   const perfStart = performance.now();
   const samples: Sample[] = [];
-  w.__probe = { start, samples, images: [] };
+  const nav = { popstate: [] as Mark[], viewChanges: [] as Mark[] };
+  w.__probe = { start, samples, images: [], nav };
+  // Frame-Nummer: zählt die rAF-Läufe. 0 Frames zwischen `popstate` und dem
+  // Wechsel heißt: die neue Ansicht steht vor dem nächsten gemalten Bild.
+  let frame = 0;
+  const now = () => Math.round((performance.now() - perfStart) * 10) / 10;
+  // Capture am Ziel läuft vor dem Listener des Routers (Bubble).
+  window.addEventListener(
+    "popstate",
+    () => nav.popstate.push({ t: now(), frame }),
+    { capture: true },
+  );
+  const shell = document.querySelector(".app-shell");
+  if (shell) {
+    new MutationObserver(() => {
+      const el = shell.firstElementChild as HTMLElement | null;
+      const view = el ? el.id || el.className : null;
+      const last = nav.viewChanges[nav.viewChanges.length - 1];
+      if (last?.view !== view) nav.viewChanges.push({ t: now(), frame, view });
+    }).observe(shell, { childList: true });
+  }
   const tick = () => {
+    frame++;
     const view = document.querySelector(".app-shell")
       ?.firstElementChild as HTMLElement | null;
     const imgs = [...document.querySelectorAll("img")].filter((i) => {
