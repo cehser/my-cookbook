@@ -1,6 +1,6 @@
 # Auftrag W.95: Suche, Favoriten und Profil beginnen oben
 
-> Erstellt 2026-11-27 vom Master · Roadmap: `ROADMAP.md` Punkt W.95 · Basis: `main@<Merge von W.100>` · Aufwand: XS · Modell: Opus · Start: auto · Exklusiv: nein
+> Erstellt 2026-11-27 vom Master · Roadmap: `ROADMAP.md` Punkt W.95 · Basis: `main@5868bc4` · Aufwand: XS · Modell: Opus · Start: auto · Exklusiv: nein
 
 ## Ziel
 Wer über die Bottom Nav zu Suche, Favoriten oder Profil wechselt, sieht die Seite von oben. Zurück und Vor im Verlauf stellen die Position wie bisher wieder her.
