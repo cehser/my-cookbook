@@ -25,6 +25,7 @@ import { applyAdoptedImage, showLinkedImageHint } from "@/js/linkedImage";
 import { useNutritionEstimate } from "@/composables/useNutritionEstimate";
 import { useLocalChange } from "@/composables/useLocalChange";
 import { isChangeStatus } from "@/js/localStatus";
+import { RECIPE_UPDATED_TEXT } from "@/js/appendFeedback";
 import type { Recipe } from "@/types/recipe";
 
 const props = defineProps<{ id: string }>();
@@ -37,9 +38,19 @@ const { trackRecipe, forgetRecipe } = useRecentRecipes();
 const { deleteRecipe: removeRecipe } = useRecipeDelete();
 
 const idRef = computed(() => props.id);
-const { current_recipe, own_picture_src, loadRecipe } = useRecipeHelper({
-  recipeId: idRef,
-});
+const { current_recipe, own_picture_src, loadRecipe, isLoaded } =
+  useRecipeHelper({
+    recipeId: idRef,
+    // Neuere Fassung vom Server ersetzt die Ansicht (W.87): ohne Animation,
+    // Scrollposition bleibt, neutraler Hinweis
+    onUpdated: () => showToast(RECIPE_UPDATED_TEXT, "info"),
+  });
+
+// Nur die Listenzeile, vollständige Fassung lädt noch (W.87): Kopf sofort,
+// Zutaten und Schritte als Skelett (verzögert) statt leerer Abschnitte
+const loadingDetail = computed(
+  () => !isLoaded.value && current_recipe.value?.listOnly === true,
+);
 
 // Vorgemerkte Änderung (12.6): Kennzeichen im Kopf, Sheet bei Konflikt,
 // gelöscht, abgelehnt. Ändert sich der Stand (übertragen, entschieden),
@@ -400,6 +411,7 @@ function goBack() {
         ref="display"
         :recipe="current_recipe"
         :image-src="own_picture_src"
+        :loading="loadingDetail"
         :local-status="localStatus"
         :local-reason="store.updateReason(current_recipe.recipe_uuid)"
         :local-actionable="mayEdit"

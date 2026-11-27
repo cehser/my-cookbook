@@ -1,0 +1,136 @@
+/**
+ * Laden der Rezeptansicht (W.87: Skelett) und Rückweg zur Startseite
+ * (W.88: Bildfolge über `frames`).
+ */
+
+import type { Scenario, ServerRecipe } from "../types.ts";
+import { user } from "./common.ts";
+
+const NAMES = [
+  "Apfelstrudel",
+  "Bohneneintopf",
+  "Couscous-Salat",
+  "Dinkelbrot",
+  "Erbsensuppe",
+  "Flammkuchen",
+  "Gulasch",
+  "Hefezopf",
+  "Kartoffelsalat",
+  "Linsencurry",
+  "Minestrone",
+  "Nudelauflauf",
+  "Ofengemüse",
+  "Pfannkuchen",
+  "Quiche",
+  "Risotto",
+  "Spätzle",
+  "Tomatensuppe",
+  "Waffeln",
+  "Zwiebelkuchen",
+];
+
+/** Rezept mit Foto, Zutaten in zwei Abschnitten und vielen Schritten */
+const withPhoto = (name: string, i: number): ServerRecipe => ({
+  id: `3c7d0000-0000-4000-8000-0000000000${String(i).padStart(2, "0")}`,
+  recipe_name: name,
+  tags: ["Alltag"],
+  first_image_id: `foto-${name.toLowerCase()}`,
+  data: {
+    yields: [{ value: 4, unit: "Portionen" }],
+    sections: [{ section: "Teig" }, { section: "Füllung" }],
+    ingredients: [
+      { name: "Mehl", amounts: [{ amount: 250, unit: "g" }], section: "Teig" },
+      {
+        name: "Butter",
+        amounts: [{ amount: 125, unit: "g" }],
+        section: "Teig",
+      },
+      { name: "Ei", amounts: [{ amount: 1, unit: "" }], section: "Teig" },
+      {
+        name: "Zwiebeln",
+        amounts: [{ amount: 500, unit: "g" }],
+        section: "Füllung",
+      },
+      {
+        name: "Speck",
+        amounts: [{ amount: 100, unit: "g" }],
+        section: "Füllung",
+      },
+    ],
+    steps: Array.from({ length: 12 }, (_, n) => ({
+      step: `Schritt ${n + 1}: vorbereiten, mischen und abschmecken.`,
+      section: n < 5 ? "Teig" : "Füllung",
+    })),
+  },
+});
+
+const recipes = NAMES.map(withPhoto);
+const target = recipes[15]; // Risotto, weit unten in der Liste
+const card = `a:has(h3:has-text('${target.recipe_name}'))`;
+
+/** Startseite mit Fotos, gescrollt bis zum Ziel, Rezept geöffnet */
+const openTarget = [{ scrollTo: card }, card, { waitFor: "#recipe .step-btn" }];
+
+export const scenarios: Scenario[] = [
+  {
+    name: "rezept-skelett",
+    description:
+      "Rezept öffnen ohne Detail-Cache, langsame API (W.87): Kopf aus der Listenzeile, Zutaten und Schritte als Skelett",
+    route: `/recipe/${target.id}`,
+    seed: { user, serverRecipes: recipes },
+    responses: { "GET /recipes/:id": { status: 200, delayMs: 60_000 } },
+    skipNetworkIdle: true,
+    devices: ["iphone", "desktop"],
+    waitForText: target.recipe_name,
+    clicks: [{ waitFor: "[data-testid=recipe-skeleton]" }],
+  },
+  {
+    name: "rezept-skelett-zutaten",
+    description:
+      "… Zutaten-Sheet am iPhone während des Ladens (W.87): Skelett statt leerer Liste",
+    route: `/recipe/${target.id}`,
+    seed: { user, serverRecipes: recipes },
+    responses: { "GET /recipes/:id": { status: 200, delayMs: 60_000 } },
+    skipNetworkIdle: true,
+    themes: ["hell"],
+    waitForText: target.recipe_name,
+    clicks: [
+      { waitFor: "[data-testid=recipe-skeleton]" },
+      ".bottom-bar-collapsed",
+      { waitFor: "[role=dialog] [data-testid=recipe-skeleton]" },
+    ],
+  },
+  {
+    name: "rueckweg-knopf",
+    description:
+      "Bildfolge (W.88): Startseite mit Fotos gescrollt → Rezept → Zurück per Knopf",
+    route: "/",
+    seed: { user, serverRecipes: recipes },
+    themes: ["hell"],
+    waitForText: target.recipe_name,
+    clicks: openTarget,
+    frames: [".view-header button[title='Zurück']"],
+  },
+  {
+    name: "rueckweg-verlauf",
+    description:
+      "Bildfolge (W.88): … Zurück über den Verlauf (Browser bzw. Geste)",
+    route: "/",
+    seed: { user, serverRecipes: recipes },
+    themes: ["hell"],
+    waitForText: target.recipe_name,
+    clicks: openTarget,
+    frames: [{ historyBack: true }],
+  },
+  {
+    name: "hinweg-rezept",
+    description:
+      "Bildfolge (W.88): Startseite mit Fotos gescrollt → Rezept öffnen (nicht verschlechtern)",
+    route: "/",
+    seed: { user, serverRecipes: recipes },
+    themes: ["hell"],
+    waitForText: target.recipe_name,
+    clicks: [{ scrollTo: card }],
+    frames: [card],
+  },
+];

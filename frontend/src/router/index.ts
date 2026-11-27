@@ -170,6 +170,18 @@ router.onError((error, to) => {
   reloadOnce(to.fullPath);
 });
 
+// Scroll restoration of the browser on back/forward (W.88): it uses the mode
+// of the target history entry and runs right at `popstate`, while the old
+// view is still shown (`out-in`). Back to the start page it made the recipe
+// jump to the start page's position first. The start page restores its
+// position itself (HomeView, W.79), so its entry is `manual`; every other
+// entry keeps `auto` (Search, Favorites etc. unchanged). Set after each
+// navigation, i.e. on the entry just pushed or reached.
+router.afterEach((to, _from, failure) => {
+  if (failure || !("scrollRestoration" in history)) return;
+  history.scrollRestoration = to.name === "Gallery" ? "manual" : "auto";
+});
+
 // --- Session Restore (iOS PWA Fix) ---
 const SESSION_KEY = "my-cookbook-session";
 const SESSION_MAX_AGE_MS = 30 * 60 * 1000; // 30 minutes

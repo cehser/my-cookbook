@@ -514,6 +514,21 @@ describe("recipeStore: offline speichern (12.6)", () => {
     expect(shown?.recipe.recipe_name).toBe("Offline");
   });
 
+  it("W.87: offener Eintrag geht dem Detail-Cache vor, auch bei gleicher Revision wie die Liste", async () => {
+    goOffline();
+    const store = storeWith("r1");
+    await editorSave(store, recipe("r1", "Offline"));
+
+    // Liste und Detail-Cache auf demselben Serverstand (Prefetch)
+    goOnline();
+    store.listRevisions.r1 = "b0";
+    const shown = await store.loadCompleteEntry(store.recipes[0]);
+
+    expect(shown?.recipe.recipe_name).toBe("Offline");
+    expect(shown?.revision).toBe(entry("r1")!.changeId);
+    expect(recipeApi.get).not.toHaveBeenCalled();
+  });
+
   it("Verwerfen zeigt den Serverstand (Detail-Cache), Eintrag und Fotos weg", async () => {
     goOffline();
     const store = storeWith("r1");

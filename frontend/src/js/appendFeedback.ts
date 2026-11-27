@@ -47,6 +47,12 @@ export const LOCAL_SENDING_TEXT =
   "Auf diesem Gerät gespeichert, wird jetzt übertragen.";
 
 /**
+ * Geöffnetes Rezept durch eine neuere Fassung vom Server ersetzt (W.87,
+ * Nacharbeit 1): nur bei anderem Inhalt, neutral (`info`).
+ */
+export const RECIPE_UPDATED_TEXT = "Rezept wurde aktualisiert.";
+
+/**
  * Klartext-`detail` einer Backend-Antwort (FastAPI: `{"detail": "…"}`), etwa
  * die 422 „Zutaten und Schritte würden geleert …“. Validierungsfehler haben
  * eine Liste als `detail` und ergeben `null`.

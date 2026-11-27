@@ -9,6 +9,7 @@ import { scenarios as editor } from "./editor.ts";
 import { scenarios as fotos } from "./fotos.ts";
 import { scenarios as home } from "./home.ts";
 import { scenarios as kiImport } from "./ki-import.ts";
+import { scenarios as laden } from "./laden.ts";
 import { scenarios as offline } from "./offline.ts";
 import { scenarios as profil } from "./profil.ts";
 import { scenarios as rezept } from "./rezept.ts";
@@ -27,4 +28,5 @@ export const scenarios: Scenario[] = [
   ...offline,
   ...fotos,
   ...toast,
+  ...laden,
 ];
