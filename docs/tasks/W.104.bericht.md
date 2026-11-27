@@ -32,7 +32,7 @@ Stufe 1 ist umgesetzt: Beim Zurück/Vor aus der Rezeptansicht blendet der Listen
 - Prüfskripte: nur Scratchpad
 
 ## Struktur und Doku
-- Neues Modul `frontend/src/js/leaveHeader.ts` (88 Zeilen, statisch im Router, ohne Abhängigkeiten außer `testReset`). `diagnostics.ts` wächst um ~35 Zeilen. Keine Duplikate.
+- Neues Modul `frontend/src/js/leaveHeader.ts` (74 Zeilen, statisch im Router, ohne Abhängigkeiten außer `testReset`). `diagnostics.ts` wächst um ~35 Zeilen. Keine Duplikate.
 - Rule `.claude/rules/frontend.md`: neuer Punkt „Kopfleiste beim Zurück aus“ (Versuch, Annahme, Prüfung am Gerät). Übrige Aussagen stimmen noch.
 
 ## Mitgenommen
