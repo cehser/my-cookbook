@@ -11,6 +11,7 @@ import {
   diagRecords,
   diagnosticsReport,
 } from "@/js/diagnostics";
+import { headerVariant, setHeaderVariant } from "@/js/leaveHeader";
 
 // Gerätediagnose (W.101), nur für Admins im Profil: Schalter je Gerät,
 // Aufzeichnung der letzten Seitenwechsel zum Kopieren.
@@ -25,6 +26,14 @@ async function toggle(event: Event) {
   const on = (event.target as HTMLInputElement).checked;
   enabled.value = on;
   await setDiagnosticsEnabled(on);
+}
+
+// W.104: Stufe 2 des Versuchs gegen den braunen Balken, je Gerät
+const released = ref(headerVariant() === "stufe2");
+
+function toggleReleased(event: Event) {
+  released.value = (event.target as HTMLInputElement).checked;
+  setHeaderVariant(released.value ? "stufe2" : "stufe1");
 }
 
 async function copyReport() {
@@ -55,10 +64,28 @@ async function copyReport() {
           Diagnosemodus
         </label>
       </div>
+      <div class="form-check form-switch mb-0 mt-2">
+        <input
+          id="header-variant-switch"
+          class="form-check-input"
+          type="checkbox"
+          role="switch"
+          :checked="released"
+          aria-describedby="header-variant-hint"
+          @change="toggleReleased"
+        />
+        <label class="form-check-label" for="header-variant-switch">
+          Kopfleiste beim Zurück lösen (Stufe 2)
+        </label>
+      </div>
     </div>
     <p id="diagnostics-hint" class="diag-hint">
       Zeichnet Seitenwechsel auf diesem Gerät auf, zur Fehlersuche. Nichts geht
       an den Server.
+    </p>
+    <p id="header-variant-hint" class="diag-hint">
+      Versuch gegen den braunen Balken nach dem Zurückwischen: Die Kopfleiste
+      des Rezepts haftet beim Verlassen nicht mehr oben.
     </p>
 
     <template v-if="enabled || hasRecords">

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Router } from "vue-router";
+import type * as LeaveHeader from "@/js/leaveHeader";
 
 /**
  * Chunk-Fehler-Handler (`vite:preloadError`, Textabgleich, Schleifenschutz).
@@ -42,7 +43,10 @@ async function loadRouter() {
   router?.options.history.destroy();
   vi.resetModules();
   router = (await import("@/router")).default;
+  leave = await import("@/js/leaveHeader"); // dieselbe Instanz wie im Router
 }
+
+let leave: typeof LeaveHeader;
 
 beforeEach(async () => {
   vi.resetAllMocks();
@@ -224,6 +228,102 @@ describe("Neue Navigation beginnt oben (W.95)", () => {
     failWith = { error: new Error("Guard kaputt"), preloadEvent: false };
     await navigate("/favorites");
     expect(scrollTo).not.toHaveBeenCalled();
+  });
+});
+
+describe("Kopfleiste beim Verlassen per Verlauf (W.104)", () => {
+  let header: HTMLElement;
+  /** Zustand im ersten Guard der Navigation, also vor dem Router-Wechsel */
+  let atGuard: { from: unknown; hidden: boolean; released: boolean } | null;
+  let block: "abort" | "throw" | null;
+
+  beforeEach(async () => {
+    atGuard = null;
+    block = null;
+    router.beforeEach((_to, from) => {
+      atGuard ??= {
+        from: from.name,
+        hidden: header?.classList.contains(leave.HEADER_LEAVING_CLASS) === true,
+        released:
+          header?.classList.contains(leave.HEADER_RELEASED_CLASS) === true,
+      };
+      if (block === "abort") return false; // wie Leave-Guard „Bleiben“
+      if (block === "throw") throw new Error("Guard kaputt");
+    });
+    await navigate("/recipe/abc");
+    // Rezeptansicht ohne App: nur die Kopfleiste im DOM
+    document.body.innerHTML = `<div id="recipe"><div class="view-header"></div></div>`;
+    header = document.querySelector<HTMLElement>(".view-header")!;
+    atGuard = null;
+  });
+
+  afterEach(() => {
+    document.body.innerHTML = "";
+    localStorage.removeItem(leave.HEADER_VARIANT_KEY);
+  });
+
+  /** Zurück (`popstate`), wartet auf Ende oder Fehler der Navigation */
+  async function back() {
+    const done = new Promise<void>((resolve) => {
+      const offs = [
+        router.afterEach(() => finish()),
+        router.onError(() => finish()),
+      ];
+      function finish() {
+        offs.forEach((off) => off());
+        resolve();
+      }
+    });
+    history.back();
+    await done;
+  }
+
+  it("Zurück vom Rezept → Kopfleiste vor dem Router-Wechsel unsichtbar", async () => {
+    await back();
+    expect(atGuard).toEqual({ from: "Recipe", hidden: true, released: false });
+    expect(router.currentRoute.value.name).toBe("Gallery");
+    expect(header.classList.contains(leave.HEADER_LEAVING_CLASS)).toBe(true);
+    expect(leave.lastHeaderHide()?.variant).toBe("stufe1");
+  });
+
+  it("Stufe 2 eingeschaltet → zusätzlich ohne Haften", async () => {
+    localStorage.setItem(leave.HEADER_VARIANT_KEY, "stufe2");
+    await back();
+    expect(atGuard).toEqual({ from: "Recipe", hidden: true, released: true });
+  });
+
+  it("Pfeil (push) → Kopfleiste unverändert", async () => {
+    await navigate("/");
+    expect(atGuard).toEqual({ from: "Recipe", hidden: false, released: false });
+    expect(leave.lastHeaderHide()).toBeNull();
+  });
+
+  it("Zurück von einer anderen Seite → nichts ausgeblendet", async () => {
+    await navigate("/favorites");
+    atGuard = null;
+    await back();
+    expect(router.currentRoute.value.name).toBe("Recipe");
+    expect(atGuard).toMatchObject({ from: "Favorites", hidden: false });
+  });
+
+  it.each(["abort", "throw"] as const)(
+    "gescheiterte Navigation (%s) → wieder sichtbar",
+    async (how) => {
+      block = how;
+      await back();
+      expect(atGuard).toMatchObject({ hidden: true });
+      expect(router.currentRoute.value.name).toBe("Recipe");
+      expect(header.className).toBe("view-header");
+    },
+  );
+
+  it("Rezept → Rezept zurück (Kopfleiste bleibt im DOM) → wieder sichtbar", async () => {
+    await navigate("/recipe/xyz");
+    atGuard = null;
+    await back();
+    expect(router.currentRoute.value.path).toBe("/recipe/abc");
+    expect(atGuard).toMatchObject({ hidden: true });
+    expect(header.className).toBe("view-header");
   });
 });
 

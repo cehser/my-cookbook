@@ -10,6 +10,7 @@ import { requireAuth, requireRole } from "@/auth/guards";
 import { setLoginTargetResolver } from "@/auth/session";
 import { reloadOnce } from "@/js/reload";
 import { initDiagnostics } from "@/js/diagnosticsSwitch";
+import { hideLeavingHeader, restoreHeader } from "@/js/leaveHeader";
 
 declare module "vue-router" {
   interface RouteMeta {
@@ -207,6 +208,17 @@ const popNavigations = new WeakSet<RouteLocationNormalized>();
 let popPending = false;
 routerHistory.listen(() => {
   popPending = true;
+  // W.104: Kopfleiste der verlassenen Rezeptansicht sofort aus, vor dem
+  // Wechsel (brauner Balken nach der Wischgeste, Versuch)
+  if (router.currentRoute.value.name === "Recipe") hideLeavingHeader();
+});
+// Wieder sichtbar, wenn die Rezeptansicht bleibt: gescheiterte Navigation
+// oder Rezept → Rezept (dieselbe Komponente, Kopfleiste bleibt im DOM)
+router.afterEach((to, _from, failure) => {
+  if (failure || to.name === "Recipe") restoreHeader();
+});
+router.onError(() => {
+  restoreHeader();
 });
 router.beforeEach((to) => {
   if (!popPending) return;
