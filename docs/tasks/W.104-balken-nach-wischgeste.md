@@ -1,6 +1,6 @@
 # Auftrag W.104: Brauner Balken nach der Wischgeste (Versuch)
 
-> Erstellt 2026-11-27 vom Master · Roadmap: `ROADMAP.md` Punkt W.104 · Basis: `main@<Merge von W.102>` · Aufwand: XS · Modell: Opus · Start: auto · Exklusiv: nein
+> Erstellt 2026-11-27 vom Master · Roadmap: `ROADMAP.md` Punkt W.104 · Basis: `main@d14c61a` · Aufwand: XS · Modell: Opus · Start: auto · Exklusiv: nein
 
 ## Ziel
 Nach der iOS-Wischgeste Rezept → Startseite blitzt kein brauner Balken mehr oben auf. Der Auftrag ist ein Versuch: Er prüft eine Annahme. Ob sie stimmt, zeigt nur das Gerät.
