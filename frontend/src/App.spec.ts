@@ -4,6 +4,7 @@ import {
   defineComponent,
   h,
   Transition,
+  nextTick,
   onActivated,
   onMounted,
   ref,
@@ -18,26 +19,16 @@ const store = {
   reloadIfStale: vi.fn(),
 };
 
-const route = vi.hoisted(() => ({ meta: {} as Record<string, unknown> }));
-// Nach jeder Navigation (W.88: Rückweg ohne Überblendung)
-type AfterEach = (
-  to: { name?: string },
-  from: { name?: string },
-  failure?: unknown,
-) => void;
-const afterEachHooks = vi.hoisted(() => [] as AfterEach[]);
+const route = vi.hoisted(() => ({
+  name: undefined as string | undefined,
+  meta: {} as Record<string, unknown>,
+}));
 vi.mock("vue-router", async () => {
   const { reactive } = await import("vue");
   const reactiveRoute = reactive(route);
   return {
     useRoute: () => reactiveRoute,
-    useRouter: () => ({
-      replace,
-      afterEach: (hook: AfterEach) => {
-        afterEachHooks.push(hook);
-        return () => afterEachHooks.splice(afterEachHooks.indexOf(hook), 1);
-      },
-    }),
+    useRouter: () => ({ replace }),
   };
 });
 vi.mock("@/store/recipeStore", () => ({ useRecipeStore: () => store }));
@@ -97,6 +88,7 @@ describe("App.vue", () => {
     vi.clearAllMocks();
     store.dataSource = "api";
     hint.value = null;
+    useRoute().name = undefined;
     useRoute().meta = {};
     window.history.replaceState({}, "", "/");
     setVisibility("visible");
@@ -244,44 +236,53 @@ describe("App.vue", () => {
     expect(counts).toEqual({ home: 1, homeActivated: 3, recipe: 2 });
   });
 
-  it("Rückweg Rezept → Startseite ohne Überblendung, sonst mit (W.88)", async () => {
-    const w = mountApp(
-      defineComponent({
-        setup:
-          (_, { slots }) =>
-          () =>
-            slots.default?.({ Component: h("p", "Ansicht") }),
-      }),
-    );
-    await flushPromises();
-    const css = () =>
-      (
-        w.findComponent(Transition) as unknown as {
-          props: () => Record<string, unknown>;
-        }
-      ).props().css;
-    const navigate = async (from: string, to: string, failure?: unknown) => {
-      afterEachHooks.forEach((hook) =>
-        hook({ name: to }, { name: from }, failure),
-      );
-      await flushPromises();
+  it("Seitenwechsel ohne Überblendung: Ansicht, Bottom Nav und Toast-Lage folgen der Route im selben Durchlauf (W.91)", async () => {
+    const view = (id: string) =>
+      defineComponent({ name: id, render: () => h("div", { id }) });
+    const views: Record<string, Component> = {
+      Gallery: view("home-view"),
+      Recipe: view("recipe"),
+      Search: view("search-view"),
+      Edit: view("edit-v2"),
     };
-    expect(css()).toBe(true);
+    const modes: Record<string, "browsing" | "cook" | "edit"> = {
+      Gallery: "browsing",
+      Recipe: "cook",
+      Search: "browsing",
+      Edit: "edit",
+    };
+    // Router-Ansicht als Stub: Komponente nach dem Namen der Route
+    const RouterViewStub = defineComponent({
+      setup: (_, { slots }) => {
+        const r = useRoute();
+        return () => slots.default?.({ Component: h(views[String(r.name)]!) });
+      },
+    });
+    const go = (name: string) => {
+      useRoute().name = name;
+      useRoute().meta = { mode: modes[name] };
+    };
+    go("Gallery");
+    const w = mountApp(RouterViewStub);
+    await flushPromises();
+    expect(w.findComponent(Transition).exists()).toBe(false);
 
-    await navigate("Recipe", "Gallery");
-    expect(css()).toBe(false);
-    // Hinweg und andere Wege behalten die Überblendung
-    await navigate("Gallery", "Recipe");
-    expect(css()).toBe(true);
-    await navigate("Favorites", "Gallery");
-    expect(css()).toBe(true);
-    // Abgebrochene Navigation ändert nichts
-    await navigate("Recipe", "Gallery", new Error("abgebrochen"));
-    expect(css()).toBe(true);
+    for (const name of ["Recipe", "Gallery", "Search", "Gallery", "Edit"]) {
+      go(name);
+      // Ein Tick: kein Zwischenstand mit alter Seite und neuer Route
+      await nextTick();
+      const nav = modes[name] === "browsing";
+      const shown = w
+        .findAll(".app-shell > div")
+        .map((d) => d.attributes("id"));
+      expect(shown).toEqual([views[name]!.name]);
+      expect(w.find("bottom-nav-stub").exists()).toBe(nav);
+      expect(w.find(".app-shell").classes("has-bottom-nav")).toBe(nav);
+      expect(document.body.classList.contains("toasts-clear-nav")).toBe(nav);
+    }
 
     w.unmount();
     mounted.splice(mounted.indexOf(w), 1);
-    expect(afterEachHooks).toHaveLength(0);
   });
 
   it("zeigt den Hinweis der Sitzung im Banner", async () => {

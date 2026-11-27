@@ -6,7 +6,6 @@ import {
   onActivated,
   onBeforeUnmount,
   onDeactivated,
-  nextTick,
   watch,
 } from "vue";
 import { onBeforeRouteLeave, useRouter } from "vue-router";
@@ -136,9 +135,10 @@ onActivated(enter);
 onDeactivated(leave);
 onBeforeUnmount(leave);
 
-// Scrollposition vor dem Verlassen (W.88): Beim Deaktivieren ist die Route
-// schon gewechselt, ohne Bottom Nav ist die Seite kürzer, und der Browser hat
-// die Position bereits gekürzt (Rückkehr sonst um die Leiste versetzt)
+// Scrollposition vor dem Verlassen (W.88): `onDeactivated` läuft erst nach
+// dem Einhängen der neuen Seite. Dann ist die Startseite aus dem Dokument,
+// der Browser hat die Position auf die neue Seite gekürzt bzw. das Rezept
+// sie auf 0 gesetzt (W.91: ohne Leave-Guard Rückkehr bei 0)
 let leftAt: number | null = null;
 onBeforeRouteLeave(() => {
   leftAt = window.scrollY;
@@ -148,11 +148,11 @@ onBeforeRouteLeave(() => {
 function enter() {
   refreshDrafts();
   // `window.scrollY` gehört dem Dokument, nicht der Komponente: auch mit
-  // KeepAlive wiederherstellen. Sofort, ohne Animation (W.81).
-  void nextTick(() => {
-    const scrollPos = uiStore.galleryScrollPosition || 0;
-    if (scrollPos > 0) window.scrollTo({ top: scrollPos, behavior: "instant" });
-  });
+  // KeepAlive wiederherstellen. Sofort, ohne Animation (W.81). Ohne
+  // Überblendung (W.91) steht die Startseite hier schon im Dokument, die
+  // Position gilt vor dem ersten Bild.
+  const scrollPos = uiStore.galleryScrollPosition || 0;
+  if (scrollPos > 0) window.scrollTo({ top: scrollPos, behavior: "instant" });
 }
 
 /** Verlassen: Dialog gilt als zu (Ergebnis wird dann Entwurf, W.66) */

@@ -259,6 +259,31 @@ describe("HomeView: bleibt beim Wechsel erhalten (KeepAlive, W.79)", () => {
     setScrollY(0);
     w.unmount();
   });
+
+  it("Rückweg: an der gemerkten Position im selben Durchlauf wie das Einhängen (W.91)", async () => {
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    const w = mountHost();
+    await flushPromises();
+    Object.defineProperty(window, "scrollY", {
+      configurable: true,
+      value: 579,
+    });
+    routeLeave.guard?.();
+    await away();
+
+    scrollTo.mockClear();
+    show.value = true;
+    // Kein weiterer Tick: Ohne Überblendung wird die Startseite im selben
+    // Durchlauf gemalt, die Position muss dann schon stimmen
+    await nextTick();
+    expect(w.find("#home-view").exists()).toBe(true);
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({
+      top: 579,
+      behavior: "instant",
+    });
+    Object.defineProperty(window, "scrollY", { configurable: true, value: 0 });
+    w.unmount();
+  });
 });
 
 describe("HomeView: KI-Import als AppSheet", () => {
