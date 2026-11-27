@@ -2980,3 +2980,51 @@ describe("recipeStore.estimateNutrition (13.2)", () => {
     expect(writeRecipeDetail).not.toHaveBeenCalled();
   });
 });
+
+describe("recipeStore: Single-Flights je Store (W.93)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  // Ein nicht abgewarteter Lauf eines früheren Stores (früherer Test) darf
+  // den Aufruf eines neuen Stores nicht als Nachlauf aufnehmen (W.89)
+  it("transferPending eines neuen Stores startet einen eigenen Lauf", async () => {
+    setActivePinia(createPinia());
+    const old = useRecipeStore();
+    const hanging = deferred<void>();
+    vi.spyOn(old, "transferPendingLocked").mockReturnValue(hanging.promise);
+    const oldRun = old.transferPending();
+
+    setActivePinia(createPinia());
+    const store = useRecipeStore();
+    const locked = vi
+      .spyOn(store, "transferPendingLocked")
+      .mockResolvedValue(undefined);
+    expect(await store.transferPending()).toBe(true);
+    expect(locked).toHaveBeenCalledTimes(1);
+
+    // Im selben Store bleibt es beim Nachlauf
+    const again = old.transferPending();
+    hanging.resolve();
+    expect(await oldRun).toBe(true);
+    expect(await again).toBe(true);
+    expect(old.transferPendingLocked).toHaveBeenCalledTimes(2);
+  });
+
+  it("loadAll eines neuen Stores startet einen eigenen Lauf", async () => {
+    setActivePinia(createPinia());
+    const old = useRecipeStore();
+    const hanging = deferred<void>();
+    vi.spyOn(old, "loadAllOnce").mockReturnValue(hanging.promise);
+    const oldRun = old.loadAll();
+
+    setActivePinia(createPinia());
+    const store = useRecipeStore();
+    const once = vi.spyOn(store, "loadAllOnce").mockResolvedValue(undefined);
+    await store.loadAll();
+    expect(once).toHaveBeenCalledTimes(1);
+
+    hanging.resolve();
+    await oldRun;
+  });
+});
