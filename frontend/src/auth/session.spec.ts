@@ -132,6 +132,38 @@ describe("Zustandstabelle: Navigation", () => {
     expect(session.sessionHint.value).toBeNull();
   });
 
+  // W.99: Zurück per Wischgeste. Steht der Cache fest (Merker in
+  // `hasCachedRecipes`, offlineCache.spec.ts), entscheidet der Guard ohne
+  // Makrotask, auch wenn die Sitzung noch geprüft wird.
+  async function settlesWithoutMacrotask(promise: Promise<unknown>) {
+    let settled = false;
+    void promise.then(() => (settled = true));
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    return settled;
+  }
+
+  it("Cache bekannt → Entscheidung ohne Makrotask, Sitzung im Hintergrund", async () => {
+    stored = expired();
+    const renewal = deferred();
+    um.signinSilent.mockReturnValue(renewal.promise);
+    const result = session.onNavigation({ fullPath: "/" });
+    expect(await settlesWithoutMacrotask(result)).toBe(true);
+    expect(await result).toBe(true);
+    expect(session.currentRenewal()).not.toBeNull();
+    renewal.reject(rejectedError()); // abgelehnt: Login folgt trotzdem
+    await flushPromises();
+    expect(loginCalls()).toBe(1);
+  });
+
+  it("Gegenprobe: Cache-Abfrage mit Makrotask (erste Navigation) → Guard wartet", async () => {
+    cache.has.mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve(true), 0)),
+    );
+    const result = session.onNavigation({ fullPath: "/" });
+    expect(await settlesWithoutMacrotask(result)).toBe(false);
+    expect(await result).toBe(true);
+  });
+
   it("offline ohne Cache → durchlassen mit Hinweis „keine Daten“", async () => {
     cache.has.mockResolvedValue(false);
     stored = expired();

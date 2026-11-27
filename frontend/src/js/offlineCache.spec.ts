@@ -5,10 +5,15 @@ import { createPinia, setActivePinia } from "pinia";
 const idb = vi.hoisted(() => ({
   data: new Map<string, unknown>(),
   sub: "user-a" as string | null,
+  /** Lesungen antworten erst nach einem Makrotask (echte IndexedDB) */
+  slow: false,
 }));
 
 vi.mock("idb-keyval", () => ({
-  get: vi.fn(async (k: string) => structuredClone(idb.data.get(k))),
+  get: vi.fn(async (k: string) => {
+    if (idb.slow) await new Promise((resolve) => setTimeout(resolve, 0));
+    return structuredClone(idb.data.get(k));
+  }),
   set: vi.fn(async (k: string, v: unknown) => {
     idb.data.set(k, structuredClone(v));
   }),
@@ -75,6 +80,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   idb.data.clear();
   idb.sub = "user-a";
+  idb.slow = false;
   unlockUserData(); // clearUserData sperrt bis zum Seitenwechsel
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
@@ -326,5 +332,62 @@ describe("offlineCache: Detail mit Revision (12.3)", () => {
     expect(await readRecipeDetailEntry("fehlt")).toBeUndefined();
     vi.mocked(get).mockRejectedValueOnce(new Error("IDB gesperrt"));
     expect(await readRecipeDetail("r1")).toBeUndefined();
+  });
+});
+
+/** Löst `promise` auf, ohne dass ein Makrotask (IndexedDB, Timer) dazwischen liegt? */
+async function settlesWithoutMacrotask(promise: Promise<unknown>) {
+  let settled = false;
+  void promise.then(() => (settled = true));
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+  return settled;
+}
+
+describe("offlineCache: hasCachedRecipes (Guard, W.99)", () => {
+  /** Frisches Modul: der Merker gilt je Seitenaufruf. */
+  async function freshCache() {
+    vi.resetModules();
+    return import("@/js/offlineCache");
+  }
+  const recipeReads = () =>
+    vi.mocked(get).mock.calls.filter(([k]) => k === "recipes").length;
+
+  it("einmal gelesen, danach ohne IndexedDB und ohne Makrotask", async () => {
+    idb.data.set("recipes", []);
+    const cache = await freshCache();
+    expect(await cache.hasCachedRecipes()).toBe(true);
+    expect(recipeReads()).toBe(1);
+
+    // IndexedDB antwortet ab jetzt erst nach einem Makrotask: Der Merker
+    // darf sie nicht mehr brauchen.
+    idb.slow = true;
+    expect(await settlesWithoutMacrotask(cache.hasCachedRecipes())).toBe(true);
+    expect(await cache.hasCachedRecipes()).toBe(true);
+    expect(recipeReads()).toBe(1);
+  });
+
+  it("nach writeRecipes ohne Lesung", async () => {
+    const cache = await freshCache();
+    await cache.writeRecipes([]);
+    expect(await settlesWithoutMacrotask(cache.hasCachedRecipes())).toBe(true);
+    expect(recipeReads()).toBe(0);
+  });
+
+  it("Gegenprobe: ohne Cache liest jede Abfrage neu (wartet auf IndexedDB)", async () => {
+    const cache = await freshCache();
+    expect(await cache.hasCachedRecipes()).toBe(false);
+    idb.slow = true;
+    expect(await settlesWithoutMacrotask(cache.hasCachedRecipes())).toBe(false);
+    expect(recipeReads()).toBe(2);
+  });
+
+  it("Logout lässt Liste und Merker stehen (Liste bleibt im Cache)", async () => {
+    idb.data.set("recipes", []);
+    const cache = await freshCache();
+    expect(await cache.hasCachedRecipes()).toBe(true);
+    await cache.clearUserData();
+    cache.unlockUserData();
+    expect(idb.data.has("recipes")).toBe(true);
+    expect(await settlesWithoutMacrotask(cache.hasCachedRecipes())).toBe(true);
   });
 });
