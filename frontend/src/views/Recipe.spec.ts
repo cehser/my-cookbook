@@ -121,8 +121,7 @@ async function openMenu(w: ReturnType<typeof render>) {
 }
 
 describe("Recipe: Laden (W.87)", () => {
-  // Vorher und nachher: „Nährwerte“ setzt `listOnly` und räumt erst im
-  // eigenen `beforeEach` auf
+  // Vorher und nachher: Tests hier setzen `loaded` und `listOnly`
   const reset = () => {
     view.loaded = true;
     delete current.listOnly;
@@ -676,15 +675,19 @@ describe("Recipe: Nährwerte schätzen (13.2)", () => {
     window.dispatchEvent(new Event(online ? "online" : "offline"));
   }
 
-  beforeEach(() => {
-    vi.resetAllMocks();
+  // Vorher und nachher (W.92): Tests setzen `listOnly`, `nutrition` und
+  // `localStatus`, sonst sähen Blöcke danach eine Listenzeile
+  const reset = () => {
     store.localStatus = () => null;
     delete current.listOnly;
     delete current.nutrition;
     setOnline(true);
+  };
+  beforeEach(() => {
+    vi.resetAllMocks();
+    reset();
   });
-
-  afterEach(() => setOnline(true));
+  afterEach(reset);
 
   const entry = (w: ReturnType<typeof render>) =>
     w.findAll("[role='menuitem']").find((b) => b.text().includes("Nährwerte"));

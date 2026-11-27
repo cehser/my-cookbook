@@ -329,6 +329,42 @@ export interface QueuedUploadPart {
 }
 
 /**
+ * Was vom vorgemerkten Upload eines Rezepts **aktuell** noch gespeichert ist,
+ * als Kennungen (W.90): Foto bzw. Entfernen mit `photoId`, Vorlagenseiten mit
+ * ihrer `id`. `null` ohne Eintrag (verworfen, gelöscht, umgezogen) oder für
+ * einen anderen Nutzer. Wirft bei Lesefehlern: „nicht lesbar“ ist nicht
+ * „verworfen“.
+ *
+ * Nur lesend, liefert keine Blobs. Die IndexedDB liest einen Wert aber immer
+ * ganz: Jeder Aufruf deserialisiert den Eintrag samt Bilddaten (je Eintrag
+ * höchstens `MAX_DRAFT_IMAGE_BYTES`). Der Upload-Lauf liest deshalb nur vor
+ * dem ersten Schritt je Rezept selbst, danach nimmt er den Rest, den
+ * `removeQueuedUpload` liefert (Nacharbeit 1).
+ */
+export async function readQueuedUploadPart(
+  sub: string,
+  uuid: string,
+): Promise<QueuedUploadPart | null> {
+  return partOf(
+    (await get(uploadKey(sub, uuid))) as StoredEntry | undefined,
+    sub,
+  );
+}
+
+/** Kennungen eines Eintrags; `null` ohne Eintrag bzw. für einen anderen Nutzer */
+function partOf(
+  entry: StoredEntry | undefined,
+  sub: string,
+): QueuedUploadPart | null {
+  if (!entry || !sameUser(entry.sub, sub)) return null;
+  const part: QueuedUploadPart = {
+    sources: (entry.sources ?? []).map((s) => s.id),
+  };
+  if (entry.photo !== undefined) part.photo = { id: entry.photoId };
+  return part;
+}
+
+/**
  * Erledigtes aus der Upload-Vormerkung entfernen (W.86), in einer
  * Transaktion auf dem **aktuell gespeicherten** Eintrag: Das Foto nur, wenn
  * es noch dasselbe ist (gleiche `photoId`; ein inzwischen neu gewähltes oder
@@ -338,15 +374,21 @@ export interface QueuedUploadPart {
  * Eintrag geschrieben (`countQueuedUploads`); ein inzwischen entfernter
  * Eintrag bleibt weg. Fehler werden nur protokolliert: Schlimmstenfalls
  * wird ein Teil erneut hochgeladen.
+ *
+ * Liefert den Rest, wie ihn die Transaktion geschrieben hat, als Kennungen
+ * (wie `readQueuedUploadPart`, `null`: Eintrag weg), ohne eigene Lesung;
+ * nach einem Fehler `undefined` (Stand unbekannt).
  */
 export async function removeQueuedUpload(
   sub: string,
   uuid: string,
   part: QueuedUploadPart,
-): Promise<void> {
+): Promise<QueuedUploadPart | null | undefined> {
   const key = uploadKey(sub, uuid);
+  let rest: StoredEntry | undefined;
   try {
     await updateOrDelete<StoredEntry>(key, (old) => {
+      rest = undefined;
       if (!old) return undefined;
       if (!sameUser(old.sub, sub)) return old;
       const next: StoredEntry = { ...old };
@@ -363,13 +405,15 @@ export async function removeQueuedUpload(
         if (sources.length) next.sources = sources;
         else delete next.sources;
       }
-      return next.photo === undefined && !next.sources?.length
-        ? undefined
-        : next;
+      rest =
+        next.photo === undefined && !next.sources?.length ? undefined : next;
+      return rest;
     });
   } catch (e) {
     console.warn(`[DraftImages] Schreiben von "${key}" fehlgeschlagen`, e);
+    return undefined;
   }
+  return partOf(rest, sub);
 }
 
 /**
