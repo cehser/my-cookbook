@@ -79,7 +79,9 @@ watch(
     >
       <i class="bi bi-list-ul" aria-hidden="true"></i>
       <span class="bar-title">Zutaten</span>
-      <span class="bar-portions">{{ portions }} {{ unit }}</span>
+      <span v-if="!loading" class="bar-portions"
+        >{{ portions }} {{ unit }}</span
+      >
       <i class="bi bi-chevron-up" aria-hidden="true"></i>
     </button>
   </div>
@@ -91,6 +93,7 @@ watch(
     @update:open="!$event && $emit('close')"
   >
     <PortionControl
+      v-if="!loading"
       :portions="portions"
       :unit="unit"
       variant="sheet"

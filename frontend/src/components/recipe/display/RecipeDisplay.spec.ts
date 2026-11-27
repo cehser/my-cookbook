@@ -76,7 +76,12 @@ afterEach(() => {
 describe("RecipeDisplay: Skelett beim Laden (W.87)", () => {
   // Listenzeile: Kopf ja, Zutaten und Schritte fehlen noch
   const row = () =>
-    lasagne({ ingredients: [], steps: [], sections: [{ section: "" }] });
+    lasagne({
+      ingredients: [],
+      steps: [],
+      sections: [{ section: "" }],
+      yields: undefined,
+    });
   const skeletons = () =>
     new DOMWrapper(document.body).findAll("[data-testid=recipe-skeleton]");
 
@@ -101,6 +106,8 @@ describe("RecipeDisplay: Skelett beim Laden (W.87)", () => {
     expect(w.find("h1").text()).toBe("Lasagne");
     expect(skeletons()).toHaveLength(0);
     expect(w.findAll("[aria-busy=true]")).toHaveLength(2);
+    // Portionen erst mit der vollständigen Fassung (Listenzeile ohne `yields`)
+    expect(w.text()).not.toContain("Portion");
     await vi.advanceTimersByTimeAsync(149);
     expect(skeletons()).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(1);
@@ -114,6 +121,7 @@ describe("RecipeDisplay: Skelett beim Laden (W.87)", () => {
     expect(w.findAll("[aria-busy]")).toHaveLength(0);
     expect(shownSections(w)).toEqual(["Ragù", "Béchamel", "Schichten"]);
     expect(stepButtons(w)).toHaveLength(4);
+    expect(w.text()).toContain("Portionen");
   });
 
   it("kurze Ladezeit (Detail-Cache): kein Skelett blitzt auf", async () => {
@@ -130,6 +138,7 @@ describe("RecipeDisplay: Skelett beim Laden (W.87)", () => {
     const w = await renderLoading(390);
     await vi.advanceTimersByTimeAsync(150);
     expect(skeletons()).toHaveLength(1);
+    expect(w.find(".bar-portions").exists()).toBe(false);
 
     await w.find(".bottom-bar-collapsed").trigger("click");
     await vi.advanceTimersByTimeAsync(150);

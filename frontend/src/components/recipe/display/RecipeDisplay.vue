@@ -228,7 +228,7 @@ defineExpose({ reinitObserver, scaling });
               <h2 class="card-title h3 mb-0">Zutaten</h2>
 
               <PortionControl
-                v-if="!editMode"
+                v-if="!editMode && !loading"
                 :portions="portions"
                 :unit="unit"
                 variant="desktop"
