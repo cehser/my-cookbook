@@ -1,6 +1,6 @@
 # Bericht W.95: Suche, Favoriten und Profil beginnen oben
 
-> Branch `W.95-tabs-oben` · Basis `5868bc4` (HEAD-Start `840db14`, nur `docs(roadmap)` dazwischen) · Stand `e5cedcc` (vor dem Bericht) · 2026-11-27 · Dauer: 17:17 – 17:33 (16 min, davon Warten an Checkpoints 0 min) · Status: fertig
+> Branch `W.95-tabs-oben` · Basis `5868bc4` (HEAD-Start `840db14`, nur `docs(roadmap)` dazwischen) · Stand `e5600f7` (vor dem Bericht) · 2026-11-27 · Dauer: 17:17 – 17:33 und Nacharbeit 17:38 – 17:58 (36 min, davon Warten an Checkpoints 0 min) · Status: fertig
 
 ## Ergebnis
 Wer per Bottom Nav (oder sonst per `push`/`replace`) zu Suche, Favoriten oder Profil wechselt, sieht die Seite von oben, ohne Zwischenbild an der alten Position. Zurück/Vor überlässt die Position weiter dem Browser (`auto`, W.99). Startseite (W.79/W.88) und Rezept (W.83) sind unverändert.
@@ -13,7 +13,8 @@ Wer per Bottom Nav (oder sonst per `push`/`replace`) zu Suche, Favoriten oder Pr
 - `451265a` test(frontend): Bildfolgen für Favoriten mit langer Liste und Verlauf
 - `a2a9565` docs(frontend): Bildfolgen W.95 vorher/nachher
 - `e5cedcc` docs(frontend): Tabs beginnen oben in den Rules
-- (dieser Bericht) docs(frontend): Bericht W.95
+- `fa4eb7c` docs(frontend): Bericht W.95
+- `e5600f7` test(frontend): Router-History zwischen Tests abbauen (Nacharbeit 1)
 
 ## Verifikation
 - `npm run lint:check` → grün (34 s)
@@ -41,7 +42,12 @@ Wer per Bottom Nav (oder sonst per `push`/`replace`) zu Suche, Favoriten oder Pr
 - keine
 
 ## Nacharbeit
-- keine
+- Runde 1: Spec „Zurück/Vor (popstate) → keine eigene Scrollsetzung“ zeitweise rot (Master: Datei 4 von 6 rot, Seed `1795797440037`: `expected '/' to be '/favorites'`) → `e5600f7`
+  - **Ursache (nur Test):** Jeder Test lädt per `vi.resetModules` ein neues Router-Modul. `createWebHistory` der alten Router blieb am `popstate` von `window` registriert (nie `destroy()`). Bei `history.back()` navigierten die alten Router mit; einer, der schon auf dem Ziel stand, scheiterte als „duplicated“ und schob den Verlauf nach vue-router-Logik per `routerHistory.go(-delta)` wieder vor; der aktuelle Router folgte auf `/`. Ob ein alter Router dort stand, hing von der Testreihenfolge ab.
+  - **Behebung:** `loadRouter()` in der Spec baut die History des alten Routers vor dem Neuladen ab (`router.options.history.destroy()`), `afterEach` ebenso; auch der Test „Schleifenschutz über ein Neuladen hinweg“ nutzt das. Keine Wiederholungen.
+  - **Produktion nicht betroffen:** Es gibt genau einen Router. `popPending` wird vom ersten `beforeEach` nach dem `popstate` verbraucht; ohne `beforeEach` (Leave-Guard bricht Zurück ab) bleibt es stehen, siehe Grenze unter „Offen“, unverändert. `onTestReset` nicht nötig: Der Zustand hängt am Modul, das jeder Test neu lädt.
+  - **Belege:** Seed `1795797440037` vorher rot, nachher grün. Datei mit wechselnden Seeds: 30 Läufe (1 ohne „16 passed“, ohne gesicherte Ausgabe; derselbe Seed danach grün), danach 40 Läufe ohne Seed, 25 Läufe parallel zur vollen Suite, 30 Läufe mit expliziten Zufallsseeds, alle grün (125 von 126). Volle Suite: 108 Dateien, 1609 Tests grün (Seed `1795798476310`, 34,2 s; parallel zum Stresstest ebenso, Seed `1795798123521`). `vue-tsc` und ESLint auf die Spec grün.
+  - Einschränkung: Den einen roten Lauf aus der ersten Serie konnte ich nicht zuordnen (Ausgabe nicht mitgeschrieben, in 95 Folgeläufen nicht wieder aufgetreten).
 
 ## Abweichungen vom Auftrag
 - keine. Suche mit vielen Treffern nicht eigens als Bildfolge: Die Suche ohne Eingabe ist kürzer als der Viewport; der Mechanismus ist für alle drei Routen derselbe (Specs je Route, Bildfolge mit langer Favoritenliste).
