@@ -1,6 +1,7 @@
 import {
   createRouter,
   createWebHistory,
+  START_LOCATION,
   type RouteLocationNormalized,
   type RouteRecordRaw,
 } from "vue-router";
@@ -15,6 +16,8 @@ declare module "vue-router" {
     mode?: "browsing" | "cook" | "edit";
     /** Route without login (no login redirect on rejected session) */
     public?: boolean;
+    /** Neue Navigation (push/replace) beginnt oben, Zurück/Vor nicht (W.95) */
+    startsAtTop?: boolean;
   }
 }
 
@@ -32,7 +35,7 @@ const routes: RouteRecordRaw[] = [
     component: () =>
       import(/* webpackChunkName: "favorites" */ "../views/FavoritesView.vue"),
     beforeEnter: requireAuth,
-    meta: { mode: "browsing" },
+    meta: { mode: "browsing", startsAtTop: true },
   },
   {
     path: "/search",
@@ -40,7 +43,7 @@ const routes: RouteRecordRaw[] = [
     component: () =>
       import(/* webpackChunkName: "search" */ "../views/SearchView.vue"),
     beforeEnter: requireAuth,
-    meta: { mode: "browsing" },
+    meta: { mode: "browsing", startsAtTop: true },
   },
   {
     path: "/recipe/:id/:slug?",
@@ -65,7 +68,7 @@ const routes: RouteRecordRaw[] = [
     component: () =>
       import(/* webpackChunkName: "profile" */ "../views/ProfileView.vue"),
     beforeEnter: requireAuth,
-    meta: { mode: "browsing" },
+    meta: { mode: "browsing", startsAtTop: true },
   },
   {
     path: "/administration",
@@ -98,8 +101,9 @@ const routes: RouteRecordRaw[] = [
   { path: "/recipe", redirect: "/recipe/0" },
 ];
 
+const routerHistory = createWebHistory(import.meta.env.BASE_URL);
 const router = createRouter({
-  history: createWebHistory(import.meta.env.BASE_URL),
+  history: routerHistory,
   routes,
 });
 
@@ -179,6 +183,34 @@ router.onError((error, to) => {
 // new view is in the DOM within the `popstate` task and no frame shows the
 // old view at the new position (measured in the harness). The start page
 // restores its own position as well (HomeView, W.79); both agree.
+
+// Neue Navigation beginnt oben (W.95): Suche, Favoriten und Profil
+// (`meta.startsAtTop`) liegen nicht in KeepAlive und setzen keine Position;
+// nach einem push bliebe sonst `scrollY` der Startseite stehen. Kein
+// `scrollBehavior`: Damit setzt vue-router `history.scrollRestoration` auf
+// `manual` (createRouter), das machte W.99 rückgängig. Zurück/Vor erkennt der
+// Listener der History: Er läuft im `popstate`-Handler synchron, vor den
+// Guards der Navigation (Mikrotasks); ihr erstes `beforeEach` übernimmt die
+// Kennung. Dort stellt weiter der Browser her (`auto`). Gescrollt wird im
+// `afterEach`, vor dem Einhängen der neuen Seite im selben Task: kein Bild an
+// der alten Position. Die Startseite hat ihre Position da schon gemerkt
+// (Leave-Guard, W.88). Nicht beim Start (Neuladen stellt der Browser her) und
+// nicht innerhalb derselben Seite (Query, Hash).
+const popNavigations = new WeakSet<RouteLocationNormalized>();
+let popPending = false;
+routerHistory.listen(() => {
+  popPending = true;
+});
+router.beforeEach((to) => {
+  if (!popPending) return;
+  popPending = false;
+  popNavigations.add(to);
+});
+router.afterEach((to, from, failure) => {
+  if (failure || !to.meta.startsAtTop || popNavigations.has(to)) return;
+  if (from === START_LOCATION || from.name === to.name) return;
+  window.scrollTo({ top: 0, behavior: "instant" });
+});
 
 // --- Session Restore (iOS PWA Fix) ---
 const SESSION_KEY = "my-cookbook-session";

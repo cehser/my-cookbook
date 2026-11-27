@@ -136,8 +136,9 @@ const isFavorite = computed(() => {
  * Überblendung (W.91) behielte das Rezept sonst die Position der Startseite,
  * sobald es beim ersten Bild schon lang genug ist (etwa vollständig aus dem
  * Speicher); `onMounted` läuft vor dem ersten Bild. Hier statt `scrollBehavior`
- * im Router: Der gälte für alle Routen, die Startseite stellt sich selbst her
- * und Suche, Favoriten behalten die Wiederherstellung des Browsers.
+ * im Router: Der setzte `history.scrollRestoration` auf `manual` (W.99) und
+ * gälte für alle Routen; die Startseite stellt sich selbst her, Suche,
+ * Favoriten und Profil regelt der Router ohne `scrollBehavior` (W.95).
  */
 const scrollToTop = () => window.scrollTo({ top: 0, behavior: "instant" });
 

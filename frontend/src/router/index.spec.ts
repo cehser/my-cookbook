@@ -117,6 +117,84 @@ describe("Scroll-Wiederherstellung des Browsers (W.99)", () => {
   });
 });
 
+describe("Neue Navigation beginnt oben (W.95)", () => {
+  const TOP = { top: 0, behavior: "instant" };
+  let scrollTo: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    scrollTo.mockRestore();
+  });
+
+  /** Zurück im Verlauf (`popstate`), wartet auf das Ende der Navigation */
+  async function back() {
+    const done = new Promise<void>((resolve) => {
+      const off = router.afterEach(() => {
+        off();
+        resolve();
+      });
+    });
+    history.back();
+    await done;
+  }
+
+  it.each(["/favorites", "/search", "/settings"])(
+    "push von der Startseite auf %s → oben",
+    async (path) => {
+      await navigate(path);
+      expect(router.currentRoute.value.path).toBe(path);
+      expect(scrollTo).toHaveBeenCalledExactlyOnceWith(TOP);
+    },
+  );
+
+  it("replace → oben", async () => {
+    await router.replace("/search");
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith(TOP);
+  });
+
+  it("Zurück/Vor (popstate) → keine eigene Scrollsetzung", async () => {
+    await navigate("/favorites");
+    await navigate("/");
+    scrollTo.mockClear();
+    await back();
+    expect(router.currentRoute.value.path).toBe("/favorites");
+    expect(scrollTo).not.toHaveBeenCalled();
+    // danach zählt ein push wieder als neue Navigation
+    await navigate("/search");
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith(TOP);
+  });
+
+  it("Startseite und Rezept unverändert: kein Scrollen durch den Router", async () => {
+    await navigate("/favorites");
+    scrollTo.mockClear();
+    await navigate("/");
+    await navigate("/recipe/abc");
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(
+      router
+        .getRoutes()
+        .filter((r) => r.meta.startsAtTop)
+        .map((r) => r.name),
+    ).toEqual(["Favorites", "Search", "Settings"]);
+  });
+
+  it("innerhalb derselben Seite (Query) → keine Scrollsetzung", async () => {
+    await navigate("/search");
+    scrollTo.mockClear();
+    await navigate("/search?q=x");
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  it("gescheiterte Navigation → keine Scrollsetzung", async () => {
+    failWith = { error: new Error("Guard kaputt"), preloadEvent: false };
+    await navigate("/favorites");
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+});
+
 describe("Verwaltung", () => {
   it("nur für admin (Guard unverändert)", () => {
     const route = router.getRoutes().find((r) => r.name === "Administration");
