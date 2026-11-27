@@ -11,8 +11,14 @@
  *
  * Nacheinander, Single-Flight. Ausfall (offline, 5xx, 401): Rest bleibt
  * vorgemerkt, der Lauf endet, die nächste Übertragung versucht es erneut.
- * 404 (Rezept inzwischen gelöscht) und übrige 4xx: Eintrag entfällt
- * (`dropped`), eine Wiederholung hülfe nicht.
+ * 404 (Rezept inzwischen gelöscht) und übrige 4xx: Der Rest dieses Laufs
+ * entfällt (`dropped`), eine Wiederholung hülfe nicht.
+ *
+ * Der Lauf arbeitet auf seiner Lesung der Vormerkung. Nach jedem Schritt
+ * entfernt er nur das Erledigte aus dem aktuell gespeicherten Eintrag
+ * (`removeQueuedUpload`, W.86): Ein währenddessen gewähltes oder entferntes
+ * Foto und angehängte Vorlagenseiten bleiben und gehen mit dem nächsten
+ * Lauf (der Editor stößt ihn nach dem Vormerken an, er wartet auf diesen).
  */
 
 import { isClientError } from "@/api/client";
@@ -20,7 +26,7 @@ import { imageApi } from "@/api/images";
 import {
   isEmptyImages,
   listQueuedUploads,
-  updateQueuedUpload,
+  removeQueuedUpload,
   type DraftImages,
 } from "@/js/draftImages";
 
@@ -42,9 +48,13 @@ export interface ImageUploadHandlers {
   onPhoto?: (uuid: string, imageId: string | undefined) => void;
 }
 
+/** Erledigter Schritt: das Foto bzw. die Vorlagenseite `index` aus `images.sources` */
+export type UploadStep = { kind: "photo" } | { kind: "source"; index: number };
+
 /**
  * Bildänderungen eines Rezepts hochladen, Schritt für Schritt. `progress`
- * erhält nach jedem erledigten Schritt den Rest; wirft beim ersten Fehler.
+ * erhält nach jedem erledigten Schritt diesen Schritt (der Aufrufer entfernt
+ * ihn aus der Vormerkung, W.86); wirft beim ersten Fehler.
  */
 export async function uploadImages(
   uuid: string,
@@ -54,26 +64,22 @@ export async function uploadImages(
     progress,
   }: {
     onPhoto?: ImageUploadHandlers["onPhoto"];
-    progress?: (rest: DraftImages) => Promise<void>;
+    progress?: (step: UploadStep) => Promise<void>;
   } = {},
 ): Promise<void> {
-  const rest: DraftImages = { ...images, sources: [...(images.sources ?? [])] };
-  if (rest.photo !== undefined) {
+  if (images.photo !== undefined) {
+    const photo = images.photo;
     // Vorhandene Fotos ersetzen; Vorlagen (kind=source) bleiben
     for (const img of await imageApi.list(uuid, "photo")) {
       await imageApi.delete(uuid, img.id);
     }
-    const id = rest.photo
-      ? (await imageApi.upload(uuid, rest.photo)).id
-      : undefined;
-    delete rest.photo;
+    const id = photo ? (await imageApi.upload(uuid, photo)).id : undefined;
     onPhoto?.(uuid, id);
-    await progress?.(rest);
+    await progress?.({ kind: "photo" });
   }
-  while (rest.sources?.length) {
-    await imageApi.upload(uuid, rest.sources[0], "source");
-    rest.sources = rest.sources.slice(1);
-    await progress?.(rest);
+  for (const [index, source] of (images.sources ?? []).entries()) {
+    await imageApi.upload(uuid, source, "source");
+    await progress?.({ kind: "source", index });
   }
 }
 
@@ -122,17 +128,36 @@ async function run({
   const queued = (await listQueuedUploads(sub)).filter(
     (q) => !skip.has(q.uuid) && !isEmptyImages(q.images),
   );
-  for (const [i, { uuid, images }] of queued.entries()) {
+  for (const [i, upload] of queued.entries()) {
+    const { uuid, images, photoId, sourceIds } = upload;
+    // Erledigtes wird mit den gelesenen Kennungen aus dem aktuell
+    // gespeicherten Eintrag entfernt, nie der alte Rest geschrieben (W.86)
+    let photoDone = images.photo === undefined;
+    let sourcesDone = 0;
     try {
       await uploadImages(uuid, images, {
         onPhoto,
-        progress: (rest) => updateQueuedUpload(sub, uuid, rest),
+        progress: (step) => {
+          if (step.kind === "photo") {
+            photoDone = true;
+            return removeQueuedUpload(sub, uuid, { photo: { id: photoId } });
+          }
+          sourcesDone = step.index + 1;
+          return removeQueuedUpload(sub, uuid, {
+            sources: [sourceIds[step.index]],
+          });
+        },
       });
       report.uploaded++;
     } catch (e) {
       if (isClientError(e)) {
+        // Verworfen wird der Rest dieses Laufs; inzwischen Vorgemerktes
+        // (neues Foto, weitere Seiten) bleibt für den nächsten Lauf
         console.warn("Image upload rejected, dropped", e);
-        await updateQueuedUpload(sub, uuid, {});
+        await removeQueuedUpload(sub, uuid, {
+          photo: photoDone ? undefined : { id: photoId },
+          sources: sourceIds.slice(sourcesDone),
+        });
         report.dropped++;
         continue;
       }

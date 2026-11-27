@@ -12,6 +12,9 @@ vi.mock("idb-keyval", () => ({
   }),
   keys: vi.fn(async () => [...idb.keys()]),
 }));
+vi.mock("@/js/idbUpdate", async () =>
+  (await import("@/test/fakeIdbUpdate")).fakeIdbUpdate(idb),
+);
 vi.mock("@/api/images", () => ({
   imageApi: {
     list: vi.fn(async () => []),
@@ -165,5 +168,129 @@ describe("uploadQueuedImages", () => {
       "s1",
       "s2",
     ]);
+  });
+
+  describe("Änderungen während eines Laufs (W.86)", () => {
+    const key = "imageUploads:user-a:r1";
+    type StoredBlob = { data: ArrayBuffer; id?: string };
+    type Stored = { photo?: StoredBlob | null; sources?: StoredBlob[] };
+    const stored = () => idb.get(key) as Stored | undefined;
+    const decode = (b: StoredBlob) => new TextDecoder().decode(b.data);
+    const uploaded = () =>
+      Promise.all(
+        vi.mocked(imageApi.upload).mock.calls.map((c) => textOf(c[1])),
+      );
+    /** Beim nächsten Upload zuerst `action` (Nutzer im Editor), dann `result` */
+    const during = (
+      action: () => Promise<unknown>,
+      result: () => Promise<unknown> = async () => ({ id: "img-alt" }),
+    ) =>
+      vi.mocked(imageApi.upload).mockImplementationOnce(async () => {
+        await action();
+        return (await result()) as never;
+      });
+
+    it("neues Foto während des Uploads des alten: bleibt vorgemerkt, der nächste Lauf lädt es hoch", async () => {
+      await queueImageUploads("user-a", "r1", { photo: jpeg("alt") });
+      let next: Promise<unknown> | undefined;
+      // Editor speichert ein neues Foto und stößt den Upload an (`commit`)
+      during(async () => {
+        await queueImageUploads("user-a", "r1", { photo: jpeg("neu") });
+        next = run();
+      });
+
+      expect(await run()).toMatchObject({ uploaded: 1 });
+      expect(decode(stored()!.photo!)).toBe("neu");
+
+      expect(await next).toMatchObject({ uploaded: 1 });
+      expect(await uploaded()).toEqual(["alt", "neu"]);
+      expect(onPhoto).toHaveBeenLastCalledWith("r1", "img-new");
+      expect(idb.has(key)).toBe(false);
+    });
+
+    it("„Foto entfernt“ während des Uploads: bleibt vorgemerkt", async () => {
+      await queueImageUploads("user-a", "r1", { photo: jpeg("alt") });
+      during(() => queueImageUploads("user-a", "r1", { photo: null }));
+
+      await run();
+      expect(stored()!.photo).toBeNull();
+
+      vi.mocked(imageApi.list).mockResolvedValue([{ id: "img-alt" }] as never);
+      expect(await run()).toMatchObject({ uploaded: 1 });
+      expect(imageApi.delete).toHaveBeenCalledWith("r1", "img-alt");
+      expect(onPhoto).toHaveBeenLastCalledWith("r1", undefined);
+      expect(idb.has(key)).toBe(false);
+    });
+
+    it("Vorlagenseite während des Laufs angehängt: bleibt, nur die hochgeladenen entfallen", async () => {
+      await queueImageUploads("user-a", "r1", {
+        photo: jpeg("foto"),
+        sources: [jpeg("s1")],
+      });
+      during(() =>
+        queueImageUploads("user-a", "r1", { sources: [jpeg("s2")] }),
+      );
+
+      expect(await run()).toMatchObject({ uploaded: 1 });
+      expect(stored()!.photo).toBeUndefined();
+      expect(stored()!.sources!.map(decode)).toEqual(["s2"]);
+
+      vi.mocked(imageApi.upload).mockClear();
+      await run();
+      expect(await uploaded()).toEqual(["s2"]);
+      expect(idb.has(key)).toBe(false);
+    });
+
+    it("Vorlagenseiten ohne Kennung (vor W.86): per Position, neue bleiben", async () => {
+      await queueImageUploads("user-a", "r1", {
+        sources: [jpeg("s1"), jpeg("s2")],
+      });
+      const legacy = stored()!;
+      idb.set(key, {
+        ...legacy,
+        sources: legacy.sources!.map(({ id: _, ...s }) => s),
+      });
+      during(() =>
+        queueImageUploads("user-a", "r1", { sources: [jpeg("s3")] }),
+      );
+
+      await run();
+
+      expect(await uploaded()).toEqual(["s1", "s2"]);
+      expect(stored()!.sources!.map(decode)).toEqual(["s3"]);
+    });
+
+    it("Client-Fehler beim alten Foto, neues währenddessen vorgemerkt: neues bleibt, Rest des Laufs entfällt", async () => {
+      await queueImageUploads("user-a", "r1", {
+        photo: jpeg("alt"),
+        sources: [jpeg("s1")],
+      });
+      during(
+        () => queueImageUploads("user-a", "r1", { photo: jpeg("neu") }),
+        async () => {
+          throw new ApiError(413, "");
+        },
+      );
+
+      expect(await run()).toMatchObject({ dropped: 1, uploaded: 0 });
+      expect(decode(stored()!.photo!)).toBe("neu");
+      expect(stored()!.sources).toBeUndefined();
+    });
+
+    it("während des Laufs verworfen (`discardMine`, Löschen): Eintrag entsteht nicht neu", async () => {
+      await queueImageUploads("user-a", "r1", {
+        photo: jpeg("alt"),
+        sources: [jpeg("s1")],
+      });
+      during(async () => idb.delete(key));
+      // Ausfall nach dem Foto: Der Lauf endet mit Rest aus seiner Lesung
+      vi.mocked(imageApi.upload).mockRejectedValueOnce(
+        new TypeError("offline"),
+      );
+
+      expect(await run()).toMatchObject({ remaining: 1 });
+
+      expect(idb.has(key)).toBe(false);
+    });
   });
 });
