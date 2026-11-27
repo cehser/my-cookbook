@@ -281,6 +281,8 @@ async function runStep(page: Page, step: Step): Promise<void> {
     await page.locator(step.waitFor).first().waitFor();
   } else if ("historyBack" in step) {
     await page.evaluate(() => history.back());
+  } else if ("reload" in step) {
+    await page.reload({ waitUntil: "load" });
   } else {
     await page.locator(step.scrollTo).first().scrollIntoViewIfNeeded();
   }

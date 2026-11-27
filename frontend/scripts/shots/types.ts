@@ -70,7 +70,12 @@ export type Step =
   | { scrollTo: string }
   | { waitFor: string }
   /** Zurück im Verlauf wie Browser bzw. Geste (`history.back()`, W.88) */
-  | { historyBack: true };
+  | { historyBack: true }
+  /**
+   * Seite neu laden wie der Browser (W.102: Wiederherstellung beim Start);
+   * nur in `clicks`, in `frames` endete damit die Messung
+   */
+  | { reload: true };
 
 export type DeviceName = "iphone" | "iphone-se" | "desktop";
 export type Theme = "hell" | "dunkel";
