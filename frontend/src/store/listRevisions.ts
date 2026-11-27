@@ -212,7 +212,11 @@ export async function saveRecipe(
   return result;
 }
 
-/** Ablauf von `recipeStore.setRecipeTags` (Tag-PUT, mit Revision bedingt). */
+/**
+ * Ablauf von `recipeStore.setRecipeTags` (Tag-PUT, mit Revision bedingt).
+ * Ohne gültige Sitzung bzw. bei Ausfall vorgemerkt wie eine Bearbeitung
+ * (12.9, T-B, siehe `TagChange`), mit offenem Eintrag nur dort (12.6).
+ */
 export async function saveTags(
   host: RevisionHost,
   uuid: string,
@@ -222,7 +226,9 @@ export async function saveTags(
   if (!current) {
     return { status: "failed", error: new Error("Rezept nicht gefunden") };
   }
-  // Vorgemerkt: Die Listenzeile ist das vollständige Rezept
+  // Vorgemerkte Anlage: Die Listenzeile ist das vollständige Rezept. Eine
+  // vorgemerkte Änderung (offline, Ausfall, offener Eintrag) nimmt die
+  // vollständige Fassung aus Eintrag bzw. Detail-Cache (12.9, T-B)
   const changed = { ...deepCopyJSON(current), tags: [...tags] };
   const baseRevision = host.revisions()[uuid];
   const result = await saveChange(
@@ -230,6 +236,7 @@ export async function saveTags(
     { tags: [...tags] },
     known(host, uuid),
     baseRevision ? { baseRevision, revision: generateUUID() } : undefined,
+    { tags },
   );
   if (result.status === "failed") {
     if (result.error instanceof ConflictError) {
@@ -246,7 +253,17 @@ export async function saveTags(
       result.detail.revision,
     );
   }
-  applySaved(host, uuid, (r) => ({ ...r, tags: [...tags] }), result);
+  // Vorgemerkt: Die Zeile zeigt die vorgemerkte Fassung (Überlagerung 12.6)
+  const queued = result.status === "local" ? result.update?.recipe : undefined;
+  applySaved(
+    host,
+    uuid,
+    (r) =>
+      queued
+        ? withoutListOnly(deepCopyJSON(queued))
+        : { ...r, tags: [...tags] },
+    result,
+  );
   // Die Zeile gleicht dem Server nur, wenn sie ihn vorher kannte (Basis)
   if (result.status === "saved" && baseRevision) {
     host.revisions()[uuid] = result.detail.revision;

@@ -7,6 +7,7 @@ import { logout } from "@/auth/oidc";
 import { readStoredProfile, refreshRoleOnce, roleLabel } from "@/auth/role";
 import { usePendingUsers } from "@/composables/usePendingUsers";
 import { useConfirm } from "@/composables/useConfirm";
+import { logoutConfirmOptions } from "@/js/appendFeedback";
 
 declare const __COMMIT_HASH__: string;
 const commitHash = __COMMIT_HASH__;
@@ -44,12 +45,14 @@ const initials = computed(() =>
 
 const { pendingCount } = usePendingUsers();
 
+/**
+ * Abmelden mit Rückfrage; offene Vormerkungen nennt sie mit Zahl (12.9, O9).
+ * Gezählt wird vor `logout()`, danach ist Schreiben gesperrt. Nicht lesbar:
+ * Rückfrage ohne Zahl (Warnung im Log, `pendingSummary`).
+ */
 async function handleLogout() {
-  const ok = await confirm({
-    title: "Abmelden?",
-    confirmLabel: "Abmelden",
-    cancelLabel: "Angemeldet bleiben",
-  });
+  const open = await recipeStore.pendingSummary();
+  const ok = await confirm(logoutConfirmOptions(open?.total ?? 0));
   if (!ok) return;
   await logout();
 }

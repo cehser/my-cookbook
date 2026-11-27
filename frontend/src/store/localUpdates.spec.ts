@@ -200,6 +200,246 @@ afterEach(() => {
   uninstallLocks();
 });
 
+describe("recipeStore: Tags an der Karte offline (12.9, T-B)", () => {
+  /** Karte: Listenzeile (Revision `b0`) samt Detail-Cache mit `b0`. */
+  function cardStore() {
+    const store = storeWith("r1");
+    store.recipes[0] = {
+      recipe_uuid: "r1",
+      recipe_name: "r1 Server",
+      tags: ["alt"],
+      ingredients: [],
+      steps: [],
+      listOnly: true,
+    } as unknown as Recipe;
+    return store;
+  }
+
+  it("Tag offline mit Detail → `local`: vollständige Fassung vorgemerkt, Basis = Detail-Cache", async () => {
+    goOffline();
+    const store = cardStore();
+    idb.data.set("recipe:r1", {
+      recipe: recipe("r1", "r1 Server", { tags: ["alt"] }),
+      revision: "d1",
+    });
+
+    const result = await store.setRecipeTags("r1", ["alt", "neu"]);
+
+    expect(result).toMatchObject({
+      status: "local",
+      update: { queued: "added" },
+    });
+    expect(recipeApi.update).not.toHaveBeenCalled();
+    expect(entry("r1")).toMatchObject({
+      recipe: {
+        recipe_name: "r1 Server",
+        tags: ["alt", "neu"],
+        ingredients: [{ name: "Mehl" }],
+        steps: [{ step: "Backen" }],
+      },
+      base: { tags: ["alt"], ingredients: [{ name: "Mehl" }] },
+      baseRevision: "d1",
+      sentChangeIds: [],
+    });
+    expect(entry("r1")!.recipe.listOnly).toBeUndefined();
+    // Karte: neue Tags, Kennzeichen „Geändert“, Zeile ist die Vormerkung
+    expect(store.recipes[0]).toMatchObject({
+      tags: ["alt", "neu"],
+      ingredients: [{ name: "Mehl" }],
+    });
+    expect(store.recipes[0].listOnly).toBeUndefined();
+    expect(store.localStatus("r1")).toBe("changed");
+    expect(store.listRevisions.r1).toBeUndefined();
+  });
+
+  it("Tag offline ohne Detail → `failed`, nichts vorgemerkt, Zeile unverändert", async () => {
+    goOffline();
+    const store = cardStore();
+    idb.data.delete("recipe:r1");
+
+    const result = await store.setRecipeTags("r1", ["neu"]);
+
+    expect(result.status).toBe("failed");
+    expect(stored()).toEqual([]);
+    expect(store.recipes[0].tags).toEqual(["alt"]);
+    expect(store.localStatus("r1")).toBeNull();
+  });
+
+  it("Ausfall des Tag-PUT → vorgemerkt mit dessen Revision; später genau ein PUT mit Basis", async () => {
+    const store = cardStore();
+    vi.mocked(recipeApi.update).mockRejectedValueOnce(new ApiError(503, ""));
+
+    const result = await store.setRecipeTags("r1", ["neu"]);
+
+    expect(result.status).toBe("local");
+    const sent = puts()[0];
+    expect(sent).toMatchObject({ id: "r1", base: "b0" });
+    expect(entry("r1")).toMatchObject({
+      baseRevision: "b0",
+      changeId: sent.revision,
+      sentChangeIds: [sent.revision],
+      recipe: { tags: ["neu"], ingredients: [{ name: "Mehl" }] },
+    });
+
+    // Übertragung: vollständige Fassung gegen die Basis des Detail-Cache
+    vi.mocked(recipeApi.update).mockImplementation(async (id, body) =>
+      detail(id, (body as RecipeUpdatePayload).revision!, "r1 Server", {
+        tags: ["neu"],
+      }),
+    );
+    await store.transferPending();
+
+    expect(puts()).toHaveLength(2);
+    expect(puts()[1]).toEqual({
+      id: "r1",
+      base: "b0",
+      revision: sent.revision,
+    });
+    const body = vi.mocked(recipeApi.update).mock.calls[1][1];
+    expect(body).toMatchObject({
+      tags: ["neu"],
+      data: { ingredients: [{ name: "Mehl" }] },
+    });
+    expect(stored()).toEqual([]);
+    expect(store.localStatus("r1")).toBeNull();
+    expect(store.recipes[0].tags).toEqual(["neu"]);
+  });
+
+  /**
+   * Nacharbeit 1: Tag-PUT (Basis = Listen-Revision `b0`) kam an, Antwort
+   * verloren (503); Detail-Cache trägt Revision `detailRevision`. Danach
+   * offline weiterbearbeitet; die Übertragung trifft auf den Stand des
+   * Tag-PUT (409 mit dessen Revision).
+   */
+  async function lostTagPutThenEdit(detailRevision: string) {
+    const store = cardStore();
+    idb.data.set("recipe:r1", {
+      recipe: recipe("r1", "r1 Detail", { tags: ["alt"] }),
+      revision: detailRevision,
+    });
+    vi.mocked(recipeApi.update).mockRejectedValueOnce(new ApiError(503, ""));
+    expect((await store.setRecipeTags("r1", ["neu"])).status).toBe("local");
+    const tagRevision = puts()[0].revision!;
+
+    goOffline();
+    const loaded = await store.loadCompleteEntry(store.recipes[0]);
+    await store.setRecipe(
+      { ...loaded!.recipe, recipe_name: "Weiter bearbeitet" },
+      { baseRevision: loaded!.revision, revision: "c2" },
+    );
+
+    goOnline();
+    vi.mocked(recipeApi.update).mockImplementation(async (id, body) => {
+      const b = body as RecipeUpdatePayload;
+      if (b.base_revision !== tagRevision) {
+        throw new ConflictError(
+          null,
+          detail(id, tagRevision, "Fremd geändert", { tags: ["neu"] }),
+        );
+      }
+      return detail(id, b.revision!, "Weiter bearbeitet");
+    });
+    await store.transferPending();
+    return { store, tagRevision };
+  }
+
+  it("Ausfall des Tag-PUT, Detail älter als die Zeile: fremder Stand wird `conflict`, nicht überschrieben", async () => {
+    const { store, tagRevision } = await lostTagPutThenEdit("d-alt");
+
+    // Basis bleibt das Detail, die Revision des Tag-PUT gilt nicht als eigene
+    expect(entry("r1")).toMatchObject({
+      baseRevision: "d-alt",
+      state: "conflict",
+      serverRevision: tagRevision,
+      recipe: { recipe_name: "Weiter bearbeitet", tags: ["neu"] },
+    });
+    expect(entry("r1")!.sentChangeIds).not.toContain(tagRevision);
+    // Tag-PUT und genau ein PUT der Übertragung, kein erneutes Senden
+    expect(puts()).toHaveLength(2);
+    expect(puts()[1].base).toBe("d-alt");
+    expect(store.localStatus("r1")).toBe("conflict");
+  });
+
+  it("Gegenprobe: Detail gleich der Zeile → Revision des Tag-PUT ist eigene, erneut gesendet ohne Konflikt", async () => {
+    const { store, tagRevision } = await lostTagPutThenEdit("b0");
+
+    expect(puts()).toHaveLength(3);
+    expect(puts()[1].base).toBe("b0");
+    expect(puts()[2].base).toBe(tagRevision);
+    expect(stored()).toEqual([]);
+    expect(store.localStatus("r1")).toBeNull();
+  });
+
+  it("Ausfall des Tag-PUT ohne Listen-Revision (unbedingt gesendet): `failed`, nichts vorgemerkt", async () => {
+    const store = cardStore();
+    delete store.listRevisions.r1;
+    vi.mocked(recipeApi.update).mockRejectedValueOnce(new ApiError(503, ""));
+
+    const result = await store.setRecipeTags("r1", ["neu"]);
+
+    expect(puts()).toEqual([
+      { id: "r1", base: undefined, revision: undefined },
+    ]);
+    expect(result.status).toBe("failed");
+    expect(stored()).toEqual([]);
+    expect(store.recipes[0].tags).toEqual(["alt"]);
+    expect(store.localStatus("r1")).toBeNull();
+  });
+
+  it("spätere Vollbearbeitung behält die Basis des Tag-Eintrags", async () => {
+    goOffline();
+    const store = cardStore();
+    await store.setRecipeTags("r1", ["neu"]);
+    const before = entry("r1")!;
+
+    // Editor lädt die Fassung des Eintrags und speichert offline
+    const loaded = await store.loadCompleteEntry(store.recipes[0]);
+    expect(loaded?.recipe.tags).toEqual(["neu"]);
+    const result = await store.setRecipe(
+      { ...loaded!.recipe, recipe_name: "Umbenannt" },
+      { baseRevision: loaded!.revision, revision: "c2" },
+    );
+
+    expect(result).toMatchObject({
+      status: "local",
+      update: { queued: "edited" },
+    });
+    expect(entry("r1")).toMatchObject({
+      recipe: { recipe_name: "Umbenannt", tags: ["neu"] },
+      base: before.base,
+      baseRevision: "b0",
+    });
+    expect(entry("r1")!.changeId).not.toBe(before.changeId);
+  });
+
+  it("offener Eintrag → Tag nur im Eintrag, mit Sitzung genau ein PUT", async () => {
+    goOffline();
+    const store = cardStore();
+    await editorSave(store, recipe("r1", "Offline"));
+
+    goOnline();
+    vi.mocked(recipeApi.update).mockImplementation(async (id, body) =>
+      detail(id, (body as RecipeUpdatePayload).revision!, "Offline", {
+        tags: ["neu"],
+      }),
+    );
+    const result = await store.setRecipeTags("r1", ["neu"]);
+
+    expect(result).toMatchObject({
+      status: "local",
+      update: { queued: "edited", sending: true },
+    });
+    await vi.waitFor(() => expect(stored()).toEqual([]));
+    // Kein Tag-PUT ohne `data`: ein einziger PUT mit der Fassung des Eintrags
+    expect(puts()).toHaveLength(1);
+    expect(puts()[0].base).toBe("b0");
+    expect(vi.mocked(recipeApi.update).mock.calls[0][1]).toMatchObject({
+      tags: ["neu"],
+      recipe_name: "Offline",
+    });
+  });
+});
+
 describe("recipeStore: offline speichern (12.6)", () => {
   it("offline speichern → `local`: Vormerkung mit Basis aus dem Editor, kein PUT", async () => {
     goOffline();
@@ -383,8 +623,9 @@ describe("recipeStore: offline speichern (12.6)", () => {
       revision: "c1",
     });
     expect(noBase.status).toBe("failed");
-    // Karte: Listenzeile ohne Zutaten (Tags offline erst mit 12.9)
+    // Karte: Listenzeile ohne Zutaten, Detail-Cache im Altformat (O17)
     store.recipes[0] = { ...recipe("r1"), ingredients: [], listOnly: true };
+    idb.data.set("recipe:r1", recipe("r1", "Altformat"));
     const tags = await store.setRecipeTags("r1", ["neu"]);
     expect(tags.status).toBe("failed");
     expect(stored()).toEqual([]);

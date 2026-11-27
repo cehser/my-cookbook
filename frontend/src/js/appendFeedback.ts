@@ -137,6 +137,24 @@ export function revokeShareConfirmOptions(
   };
 }
 
+/**
+ * Rückfrage beim Abmelden (12.9, O9). `open`: noch nicht übertragene
+ * Vormerkungen des Nutzers (`store.pendingSummary`); sie bleiben in jedem
+ * Fall auf diesem Gerät beim Nutzer.
+ */
+export function logoutConfirmOptions(open: number): ConfirmOptions {
+  const labels = {
+    confirmLabel: "Abmelden",
+    cancelLabel: "Angemeldet bleiben",
+  };
+  if (open <= 0) return { title: "Abmelden?", ...labels };
+  const text =
+    open === 1
+      ? "1 Änderung ist noch nicht übertragen. Sie bleibt auf diesem Gerät erhalten."
+      : `${open} Änderungen sind noch nicht übertragen. Sie bleiben auf diesem Gerät erhalten.`;
+  return { title: "Trotzdem abmelden?", text, ...labels };
+}
+
 /** Fehlermeldung, wenn das Löschen scheiterte; das Rezept bleibt. */
 export function deleteFailedMessage(error: unknown, name?: string): string {
   const what = name ? `Rezept „${name}“` : "Rezept";

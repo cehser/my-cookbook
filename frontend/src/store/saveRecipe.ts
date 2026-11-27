@@ -32,6 +32,7 @@ import {
   updatePending,
 } from "@/store/pendingCreates";
 import {
+  queueTagsEntry,
   queueUpdateEntry,
   readPendingUpdate,
   type SentRevisions,
@@ -53,6 +54,21 @@ export interface LocalUpdate {
   queued: "added" | "edited";
   /** Wird jetzt übertragen (Sitzung, Eintrag war offen; setzt der Store) */
   sending?: boolean;
+  /**
+   * Vorgemerkte vollständige Fassung (nur Tag-Änderung an der Karte, T-B,
+   * 12.9): Die Liste zeigt sie statt der Listenzeile (Überlagerung)
+   */
+  recipe?: Recipe;
+}
+
+/**
+ * Nur die Tags einer Listenzeile ändern (Karte, `setRecipeTags`, 12.9 T-B).
+ * Online geht `payload` (nur `tags`) raus. Vorgemerkt wird nie die
+ * Listenzeile, sondern die vollständige Fassung mit diesen Tags: offener
+ * Eintrag, sonst Detail-Cache mit Revision (Basis). Ohne beides `failed`.
+ */
+export interface TagChange {
+  tags: readonly string[];
 }
 
 /**
@@ -150,12 +166,16 @@ export function sessionError(auth: AuthState): Error {
  * (Listenzeile, Basis ohne Revision, ohne `sub`) bleibt es bei `failed` mit
  * dem Grund. `rejected` mit Netz → `failed` (401, Login folgt). Ist die
  * Vormerkung nicht schreibbar, `failed` mit `LocalSaveError`.
+ *
+ * `tagChange` (Karte, 12.9 T-B): `recipe` ist die Listenzeile; vorgemerkt
+ * wird statt ihrer die vollständige Fassung (`TagChange`).
  */
 export async function saveChange(
   recipe: Recipe,
   payload: RecipeUpdatePayload,
   known: KnownState,
   condition?: SaveCondition,
+  tagChange?: TagChange,
 ): Promise<SaveChangeResult> {
   const uuid = recipe.recipe_uuid;
   if (!uuid) return { status: "failed", error: new Error("Rezept ohne ID") };
@@ -174,12 +194,18 @@ export async function saveChange(
   const sub = await currentUserSub().catch(() => null);
   const open = await openUpdate(sub, uuid, known.update === true);
   if (open instanceof LocalReadError) return { status: "failed", error: open };
-  if (open && sub) return queueLocal(sub, recipe, null);
+  if (open && sub) {
+    return tagChange
+      ? queueTags(sub, uuid, tagChange, null, new LocalSaveError(null))
+      : queueLocal(sub, recipe, null);
+  }
   const auth = await ensureAuth();
   if (auth !== "valid") {
     const error = sessionError(auth);
     if (loginFollows(auth)) return { status: "failed", error };
-    return queueOffline(sub, recipe, condition, error);
+    return tagChange
+      ? queueTagsOffline(sub, uuid, tagChange, condition, error)
+      : queueOffline(sub, recipe, condition, error);
   }
   let sent = false;
   try {
@@ -211,7 +237,9 @@ export async function saveChange(
     ) {
       return { status: "failed", error: e };
     }
-    return queueOffline(sub, recipe, condition, e, true);
+    return tagChange
+      ? queueTagsOffline(sub, uuid, tagChange, condition, e, true)
+      : queueOffline(sub, recipe, condition, e, true);
   }
 }
 
@@ -287,11 +315,98 @@ async function queueOffline(
   const base: UpdateBase = known
     ? { recipe: known, revision }
     : { recipe, revision, unknown: true };
-  const sent: SentRevisions | undefined = afterSend
-    ? {
-        changeId: condition.revision,
-        sent: [...(condition.sent ?? []), condition.revision],
-      }
-    : undefined;
-  return queueLocal(sub, recipe, base, sent);
+  return queueLocal(sub, recipe, base, sentOf(condition, afterSend));
+}
+
+/** Ging der PUT raus, übernimmt der Eintrag seine Revision (12.6). */
+function sentOf(
+  condition: SaveCondition | undefined,
+  afterSend: boolean,
+): SentRevisions | undefined {
+  if (!afterSend || !condition) return undefined;
+  return {
+    changeId: condition.revision,
+    sent: [...(condition.sent ?? []), condition.revision],
+  };
+}
+
+/**
+ * Tag-Änderung an der Karte vormerken (12.9, T-B): Tags in der vollständigen
+ * Fassung setzen (Eintrag bzw. `base`, `queueTagsEntry`). `missing`: weder
+ * Eintrag noch Basis, `failed` mit `missing`.
+ */
+async function queueTags(
+  sub: string,
+  uuid: string,
+  { tags }: TagChange,
+  base: UpdateBase | null,
+  missing: unknown,
+  sent?: SentRevisions,
+): Promise<SaveChangeResult> {
+  try {
+    const queued = await queueTagsEntry(
+      sub,
+      uuid,
+      tags,
+      base,
+      Date.now(),
+      sent,
+    );
+    if (queued.outcome === "missing" || !queued.changeId) {
+      return { status: "failed", error: missing };
+    }
+    const update: LocalUpdate = {
+      changeId: queued.changeId,
+      queued: queued.outcome,
+    };
+    if (queued.state) update.state = queued.state;
+    if (queued.recipe) update.recipe = queued.recipe;
+    return { status: "local", update };
+  } catch (e) {
+    console.warn("Tag change not kept on this device", e);
+    const error =
+      e instanceof IncompleteRecipeError ? e : new LocalSaveError(e);
+    return { status: "failed", error };
+  }
+}
+
+/**
+ * Tag-Änderung ohne Verbindung bzw. nach Ausfall des Tag-PUT vormerken (12.9,
+ * T-B). Basis ist die Fassung im Detail-Cache samt deren Revision (nicht die
+ * der Listenzeile: Inhalt und Revision gehören zusammen). Ohne Detail mit
+ * Revision (fehlt, Altformat, O17) und ohne offenen Eintrag `failed` mit
+ * `error`, wie vor 12.9.
+ *
+ * Ging der Tag-PUT raus (`afterSend`, Nacharbeit 1):
+ * - ohne `condition` (Zeile ohne Revision, PUT unbedingt) nicht vormerken,
+ *   `failed` wie vor 12.9: Kam der PUT an, endete die Übertragung sonst in
+ *   einem Konflikt mit der eigenen Änderung
+ * - seine Revision geht nur dann als gesendet in den Eintrag, wenn er auf
+ *   derselben Basis beruhte (`baseRevision` = Detail-Revision). Sonst wäre ein
+ *   409 mit dieser Revision kein Beweis für den eigenen Stand: Dazwischen kann
+ *   eine fremde Änderung liegen (Detail älter als die Zeile), die das
+ *   erneute Senden still überschriebe. Ohne `sent` wird es ein `conflict`.
+ */
+async function queueTagsOffline(
+  sub: string | null,
+  uuid: string,
+  change: TagChange,
+  condition: SaveCondition | undefined,
+  error: unknown,
+  afterSend = false,
+): Promise<SaveChangeResult> {
+  if (!sub || (afterSend && !condition)) return { status: "failed", error };
+  const cached = await readRecipeDetailEntry(uuid).catch(() => undefined);
+  const base: UpdateBase | null = cached?.revision
+    ? { recipe: cached.recipe, revision: cached.revision }
+    : null;
+  const sameBase = base !== null && base.revision === condition?.baseRevision;
+  return queueTags(
+    sub,
+    uuid,
+    change,
+    base,
+    error,
+    sameBase ? sentOf(condition, afterSend) : undefined,
+  );
 }

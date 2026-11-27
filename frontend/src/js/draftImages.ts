@@ -271,6 +271,27 @@ export async function listQueuedUploads(
 }
 
 /**
+ * Zahl der Rezepte mit vorgemerktem Upload des Nutzers (Abmelde-Rückfrage,
+ * 12.9). Anders als `listQueuedUploads` wirft sie bei Lesefehlern: „nicht
+ * lesbar“ ist nicht „nichts vorgemerkt“.
+ *
+ * Nur über die Schlüssel (`imageUploads:<sub>:<uuid>`), ohne die Einträge
+ * samt Fotos zu lesen (Nacharbeit 1): Ein Schlüssel steht nur für eine
+ * nicht leere Vormerkung (`queueImageUploads` schreibt keine leere,
+ * `updateQueuedUpload` entfernt den Schlüssel ohne Rest), und der `sub` im
+ * Schlüssel ist der des Eintrags. Der `sub` reicht bis zum letzten `:`.
+ */
+export async function countQueuedUploads(sub: string): Promise<number> {
+  let count = 0;
+  for (const key of await keys()) {
+    if (typeof key !== "string" || !key.startsWith(UPLOAD_PREFIX)) continue;
+    const rest = key.slice(UPLOAD_PREFIX.length);
+    if (sameUser(rest.slice(0, rest.lastIndexOf(":")), sub)) count++;
+  }
+  return count;
+}
+
+/**
  * Rest eines vorgemerkten Uploads speichern (nach Teilerfolg), ohne Rest den
  * Eintrag entfernen. Fehler werden nur protokolliert: Schlimmstenfalls wird
  * ein Teil erneut hochgeladen.

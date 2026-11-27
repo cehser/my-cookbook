@@ -1,12 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { reactive, ref } from "vue";
+import type { PendingSummary } from "@/store/pendingSummary";
 
 const store = vi.hoisted(() => ({
   settings: { role: "editor" },
   roleKnown: true,
   userSub: "sub-1" as string | null,
+  pendingSummary: vi.fn(async () => null as PendingSummary | null),
 }));
+const summary = (total: number): PendingSummary => ({
+  creates: total,
+  updates: 0,
+  uploads: 0,
+  favorites: 0,
+  deletes: 0,
+  total,
+});
 const push = vi.hoisted(() => vi.fn());
 const pending = vi.hoisted(() => ({ count: null as { value: number } | null }));
 
@@ -40,6 +50,7 @@ function render(role: string, count = 0, roleKnown = true) {
 describe("ProfileView", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    store.pendingSummary.mockResolvedValue(summary(0));
     vi.mocked(readStoredProfile).mockReturnValue({
       sub: "sub-1",
       displayName: "Lena Neumann",
@@ -126,11 +137,12 @@ describe("ProfileView", () => {
     w.unmount();
   });
 
+  const logoutButton = (w: ReturnType<typeof render>) =>
+    w.findAll("button").find((b) => b.text().includes("Abmelden"))!;
+
   it("Abmelden: Abbrechen meldet nicht ab, Bestätigen schon", async () => {
     const w = render("editor");
-    const button = w
-      .findAll("button")
-      .find((b) => b.text().includes("Abmelden"))!;
+    const button = logoutButton(w);
 
     confirm.mockResolvedValue(false);
     await button.trigger("click");
@@ -147,6 +159,74 @@ describe("ProfileView", () => {
     confirm.mockResolvedValue(true);
     await button.trigger("click");
     await flushPromises();
+    expect(logout).toHaveBeenCalledOnce();
+    w.unmount();
+  });
+
+  it("ohne offene Vormerkungen: Rückfrage ohne Hinweis auf Änderungen", async () => {
+    store.pendingSummary.mockResolvedValue(summary(0));
+    confirm.mockResolvedValue(true);
+    const w = render("editor");
+    await logoutButton(w).trigger("click");
+    await flushPromises();
+    const options = confirm.mock.calls[0]![0];
+    expect(options.title).toBe("Abmelden?");
+    expect(options.text).toBeUndefined();
+    expect(logout).toHaveBeenCalledOnce();
+    w.unmount();
+  });
+
+  it.each([
+    // Kein Versprechen „wird übertragen“: gilt nicht für Konflikt und Ablehnung
+    [
+      1,
+      "1 Änderung ist noch nicht übertragen. Sie bleibt auf diesem Gerät erhalten.",
+    ],
+    [
+      3,
+      "3 Änderungen sind noch nicht übertragen. Sie bleiben auf diesem Gerät erhalten.",
+    ],
+  ])(
+    "mit %i offenen Vormerkungen: Rückfrage mit Zahl, vor dem Logout gezählt",
+    async (total, text) => {
+      store.pendingSummary.mockResolvedValue(summary(total));
+      confirm.mockResolvedValue(true);
+      const w = render("editor");
+      await logoutButton(w).trigger("click");
+      await flushPromises();
+      expect(confirm).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: "Trotzdem abmelden?",
+          text,
+          confirmLabel: "Abmelden",
+          cancelLabel: "Angemeldet bleiben",
+        }),
+      );
+      expect(store.pendingSummary.mock.invocationCallOrder[0]).toBeLessThan(
+        vi.mocked(logout).mock.invocationCallOrder[0]!,
+      );
+      w.unmount();
+    },
+  );
+
+  it("„Angemeldet bleiben“ mit offenen Vormerkungen meldet nicht ab", async () => {
+    store.pendingSummary.mockResolvedValue(summary(2));
+    confirm.mockResolvedValue(false);
+    const w = render("editor");
+    await logoutButton(w).trigger("click");
+    await flushPromises();
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(logout).not.toHaveBeenCalled();
+    w.unmount();
+  });
+
+  it("Vormerkung nicht lesbar: Rückfrage ohne Zahl", async () => {
+    store.pendingSummary.mockResolvedValue(null);
+    confirm.mockResolvedValue(true);
+    const w = render("editor");
+    await logoutButton(w).trigger("click");
+    await flushPromises();
+    expect(confirm.mock.calls[0]![0].title).toBe("Abmelden?");
     expect(logout).toHaveBeenCalledOnce();
     w.unmount();
   });
