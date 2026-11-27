@@ -46,9 +46,8 @@ Erledigt (Archiv): 11.1, 11.2 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 ## 12 — Offline-Bearbeitung
 Rezepte auch ohne Netz anlegen und bearbeiten, Synchronisation beim Wiederverbinden. Plan: [konzept-offline-bearbeitung.md](docs/plans/konzept-offline-bearbeitung.md) (O1–O18 entschieden 2026-11-24, wie empfohlen). Reihenfolge: 12.2 → 12.3 → 12.4 → 12.5 → 12.6 → 12.8/12.9 → 12.10 (12.7 verworfen: Minimal-Sheet genügt, O5 geändert 2026-11-24); jeder Punkt einzeln deploybar.
 
-Erledigt (Archiv): 12.1, 12.2, 12.3, 12.4, 12.5, 12.6, 12.8 → [roadmap-archiv.md](docs/roadmap-archiv.md)
+Erledigt (Archiv): 12.1, 12.2, 12.3, 12.4, 12.5, 12.6, 12.8, 12.9 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
-- [~] 12.9 Abmelde-Rückfrage mit offenen Vormerkungen, Tags an der Karte offline · S · Opus · 2026-11-26 · [Auftrag](docs/tasks/12.9-abmelden-und-tags-offline.md)
 - [ ] 12.10 Gerätetest iPhone (Offline-Bearbeitung, Konflikt, verlorene Antwort, Login nach Ablauf, `persist`) · S · nach Deploy 12.6–12.9
 
 ## 13 — Nährwerte
