@@ -8,6 +8,7 @@ import HomeView from "@/views/HomeView.vue";
 import { requireAuth, requireRole } from "@/auth/guards";
 import { setLoginTargetResolver } from "@/auth/session";
 import { reloadOnce } from "@/js/reload";
+import { initDiagnostics } from "@/js/diagnosticsSwitch";
 
 declare module "vue-router" {
   interface RouteMeta {
@@ -216,5 +217,10 @@ export function restoreSession(): string | null {
     return null;
   }
 }
+
+// Gerätediagnose (W.101): lädt und startet nur, wenn im Profil eingeschaltet
+void initDiagnostics(router).catch(() => {
+  // Chunk nicht ladbar: ohne Diagnose weiter
+});
 
 export default router;

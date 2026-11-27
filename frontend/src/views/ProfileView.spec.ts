@@ -44,7 +44,9 @@ function render(role: string, count = 0, roleKnown = true) {
   store.settings = reactive({ role });
   store.roleKnown = roleKnown;
   pending.count = ref(count);
-  return mount(ProfileView);
+  return mount(ProfileView, {
+    global: { stubs: { DiagnosticsPanel: true } },
+  });
 }
 
 describe("ProfileView", () => {
@@ -115,9 +117,16 @@ describe("ProfileView", () => {
     (role) => {
       const w = render(role, 3);
       expect(w.find(".admin-link").exists()).toBe(false);
+      expect(w.find("diagnostics-panel-stub").exists()).toBe(false);
       w.unmount();
     },
   );
+
+  it("Diagnose nur für admin (W.101)", () => {
+    const w = render("admin");
+    expect(w.find("diagnostics-panel-stub").exists()).toBe(true);
+    w.unmount();
+  });
 
   it("Verwaltungszeile für admin mit Untertitel und Zähler", async () => {
     const w = render("admin", 2);

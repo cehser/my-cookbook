@@ -8,6 +8,7 @@ import { readStoredProfile, refreshRoleOnce, roleLabel } from "@/auth/role";
 import { usePendingUsers } from "@/composables/usePendingUsers";
 import { useConfirm } from "@/composables/useConfirm";
 import { logoutConfirmOptions } from "@/js/appendFeedback";
+import DiagnosticsPanel from "@/components/admin/DiagnosticsPanel.vue";
 
 declare const __COMMIT_HASH__: string;
 const commitHash = __COMMIT_HASH__;
@@ -135,6 +136,9 @@ async function handleLogout() {
           :class="{ 'ms-auto': !pendingCount }"
         ></i>
       </button>
+
+      <!-- Gerätediagnose (nur admin, W.101) -->
+      <DiagnosticsPanel v-if="isAdmin" />
 
       <!-- Logout -->
       <div class="mt-3 mb-4">
