@@ -21,6 +21,8 @@ import { readonly, shallowRef } from "vue";
 import { ErrorResponse, type User } from "oidc-client-ts";
 import { userManager } from "@/auth/userManager";
 import { hasCachedRecipes, unlockUserData } from "@/js/offlineCache";
+import { createFlight } from "@/js/singleFlight";
+import { onTestReset } from "@/js/testReset";
 
 /**
  * Ergebnis der Auth-Prüfung:
@@ -87,7 +89,8 @@ export function onRoleUnavailable(state: AuthState): void {
 
 // --- Token renewal (single flight, Web Lock, Backoff) ---
 
-let renewInFlight: Promise<AuthState> | null = null;
+/** Erneuerung als Single-Flight (in Specs je Test neu, W.93) */
+const renewal = createFlight<AuthState>();
 let backoffUntil = 0;
 
 /** Nach `offline` mit Netz: Erneuerung für RENEW_BACKOFF_MS aussetzen. */
@@ -216,15 +219,12 @@ async function renewOnce(): Promise<AuthState> {
 
 /** Erneuert den Access-Token; parallele Aufrufer teilen sich einen Versuch. */
 export function renewToken(): Promise<AuthState> {
-  renewInFlight ??= doRenew().finally(() => {
-    renewInFlight = null;
-  });
-  return renewInFlight;
+  return renewal.run(doRenew);
 }
 
 /** Laufende Erneuerung oder `null` (logout() wartet darauf). */
 export function currentRenewal(): Promise<AuthState> | null {
-  return renewInFlight;
+  return renewal.current;
 }
 
 // Proaktive Erneuerung kurz vor Ablauf (Single-Flight wie alle anderen).
@@ -439,6 +439,9 @@ function resetLoginAttempts(): void {
 }
 
 let callbackRun: { key: string; result: Promise<boolean> } | null = null;
+onTestReset(() => {
+  callbackRun = null;
+});
 
 /**
  * Verarbeitet die Antwort des IdP auf /callback genau einmal: Ein zweiter

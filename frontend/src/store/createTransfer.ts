@@ -12,6 +12,7 @@
  * `resumeHandOver`).
  */
 
+import { createFlight } from "@/js/singleFlight";
 import { ApiError } from "@/api/client";
 import type { RecipeDetail } from "@/api/recipes";
 import { currentUserSub } from "@/auth/session";
@@ -64,7 +65,8 @@ export interface TransferHandlers {
   held?: ReadonlySet<string>;
 }
 
-let transferInFlight: Promise<TransferReport> | null = null;
+/** Single-Flight je Tab (Modulebene, in Specs je Test zurückgesetzt, W.93) */
+const flight = createFlight<TransferReport>();
 
 /**
  * Überträgt die vorgemerkten Rezepte des angemeldeten Nutzers nacheinander.
@@ -80,10 +82,7 @@ let transferInFlight: Promise<TransferReport> | null = null;
 export function transferPending(
   handlers: TransferHandlers,
 ): Promise<TransferReport> {
-  transferInFlight ??= doTransfer(handlers).finally(() => {
-    transferInFlight = null;
-  });
-  return transferInFlight;
+  return flight.run(() => doTransfer(handlers));
 }
 
 /** Höchstens so viele PUTs je Rezept und Lauf, falls weiter bearbeitet wird. */

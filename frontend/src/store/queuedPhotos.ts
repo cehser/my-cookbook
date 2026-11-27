@@ -15,6 +15,8 @@
  */
 
 import { listQueuedPhotos, type QueuedPhoto } from "@/js/draftImages";
+import { createFlight } from "@/js/singleFlight";
+import { onTestReset } from "@/js/testReset";
 
 /** Rezept-ID → Object-URL des vorgemerkten Fotos bzw. `""` (entfernt) */
 export type QueuedPhotoUrls = Record<string, string>;
@@ -27,8 +29,8 @@ interface Shown {
 
 /** Je Rezept-ID das angezeigte vorgemerkte Foto (Tab, nicht persistent) */
 const shown = new Map<string, Shown>();
-let inFlight: Promise<void> | null = null;
-let rerun = false;
+/** Abgleich als Single-Flight mit Nachlauf (in Specs je Test neu, W.93) */
+const flight = createFlight<void>({ again: () => true });
 /** Während der laufenden Lesung per `noteQueuedPhoto` gezeigte Rezepte */
 const notedDuringRead = new Set<string>();
 
@@ -59,36 +61,22 @@ export function refreshQueuedPhotos(
   sub: string | null,
   apply: (urls: QueuedPhotoUrls) => void,
 ): Promise<void> {
-  if (inFlight) {
-    rerun = true;
-    return inFlight;
-  }
-  inFlight = (async () => {
-    try {
-      do {
-        rerun = false;
-        notedDuringRead.clear();
-        const queued = sub ? await listQueuedPhotos(sub) : [];
-        // Während der Lesung vorgemerkt (`noteQueuedPhoto`): Die Lesung kann
-        // älter sein, sie entscheidet darüber nicht; der Nachlauf liest neu
-        const ids = new Set(queued.map((q) => q.uuid));
-        for (const [uuid, entry] of shown) {
-          if (ids.has(uuid) || notedDuringRead.has(uuid)) continue;
-          revoke(entry);
-          shown.delete(uuid);
-        }
-        for (const q of queued) {
-          if (!notedDuringRead.has(q.uuid)) show(q);
-        }
-        apply(urls());
-      } while (rerun);
-    } finally {
-      inFlight = null;
-      rerun = false;
-      notedDuringRead.clear();
+  return flight.run(async () => {
+    notedDuringRead.clear();
+    const queued = sub ? await listQueuedPhotos(sub) : [];
+    // Während der Lesung vorgemerkt (`noteQueuedPhoto`): Die Lesung kann
+    // älter sein, sie entscheidet darüber nicht; der Nachlauf liest neu
+    const ids = new Set(queued.map((q) => q.uuid));
+    for (const [uuid, entry] of shown) {
+      if (ids.has(uuid) || notedDuringRead.has(uuid)) continue;
+      revoke(entry);
+      shown.delete(uuid);
     }
-  })();
-  return inFlight;
+    for (const q of queued) {
+      if (!notedDuringRead.has(q.uuid)) show(q);
+    }
+    apply(urls());
+  });
 }
 
 /**
@@ -103,10 +91,10 @@ export function noteQueuedPhoto(
   apply: (urls: QueuedPhotoUrls) => void,
 ): void {
   show(photo);
-  if (inFlight) {
+  if (flight.current) {
     // Laufender Abgleich hat womöglich vor dem Vormerken gelesen
     notedDuringRead.add(photo.uuid);
-    rerun = true;
+    flight.requestRerun();
   }
   apply(urls());
 }
@@ -116,6 +104,5 @@ export function resetQueuedPhotos(): void {
   for (const entry of shown.values()) revoke(entry);
   shown.clear();
   notedDuringRead.clear();
-  inFlight = null;
-  rerun = false;
 }
+onTestReset(resetQueuedPhotos);

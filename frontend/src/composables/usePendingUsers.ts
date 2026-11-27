@@ -20,13 +20,16 @@ import {
 import { useDocumentVisibility, useOnline } from "@vueuse/core";
 import { adminApi } from "@/api/admin";
 import { isAuthenticated } from "@/auth/session";
+import { createFlight } from "@/js/singleFlight";
+import { onTestReset } from "@/js/testReset";
 import { useRecipeStore } from "@/store/recipeStore";
 
 type Role = string | null | undefined;
 
 const count = ref<number | null>(null);
 let fetched = false;
-let running: Promise<void> | null = null;
+/** Abruf als Single-Flight (in Specs je Test neu, W.93) */
+const running = createFlight<void>();
 
 /**
  * Anzahl wartender Nutzer abrufen. Nur für `admin` und mit Netz; ohne
@@ -38,9 +41,8 @@ export function refreshPendingUsers(role: Role, force = false): Promise<void> {
     if (role !== "admin") count.value = null;
     return Promise.resolve();
   }
-  if (running) return running;
-  if (fetched && !force) return Promise.resolve();
-  running = (async () => {
+  if (!running.current && fetched && !force) return Promise.resolve();
+  return running.run(async () => {
     try {
       // Ohne gültige Sitzung gilt der Abruf nicht als erledigt.
       if (!(await isAuthenticated())) return;
@@ -49,11 +51,8 @@ export function refreshPendingUsers(role: Role, force = false): Promise<void> {
       count.value = users.filter((u) => u.role === "pending").length;
     } catch {
       count.value = null;
-    } finally {
-      running = null;
     }
-  })();
-  return running;
+  });
 }
 
 /**
@@ -116,5 +115,5 @@ export function resetPendingUsers(): void {
   online.value = true;
   count.value = null;
   fetched = false;
-  running = null;
 }
+onTestReset(resetPendingUsers);

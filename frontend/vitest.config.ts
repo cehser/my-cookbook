@@ -48,6 +48,8 @@ export default defineConfig({
     // Zustand teilen. Der Seed steht im Kopf jedes Laufs („Running tests with
     // seed …“), wiederholen mit `npx vitest run --sequence.seed=<seed>`.
     sequence: { shuffle: true },
+    // Läufe auf Modulebene nach jedem Test zurücksetzen (W.93)
+    setupFiles: ["src/test/setup.ts"],
     ...(lowerDriveLetter ? { pool: "vmThreads" as const } : {}),
   },
 });

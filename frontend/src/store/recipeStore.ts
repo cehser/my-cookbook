@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
 import { deepCopyJSON } from "@/js/deepCopy";
+import { createFlight, type Flight } from "@/js/singleFlight";
 import { detailToRecipe } from "@/js/recipeMapping";
 import { writeRecipeDetail, writeRecipes } from "@/js/offlineCache";
 import { OfflineError } from "@/api/client";
@@ -129,19 +130,39 @@ export interface UpdateTransferReport extends UpdateReport {
   decide: string[];
 }
 
-// Single-Flight für loadAll(): Anfragen während eines Laufs lösen genau einen
-// weiteren Lauf aus, falls der laufende keine API-Daten geliefert hat.
-let loadAllInFlight: Promise<void> | null = null;
-let loadAllRerun = false;
+/**
+ * Single-Flights je Store-Instanz (W.93), nicht je Modul: In Produktion gibt
+ * es einen Store je Tab, in Specs je Test einen neuen. Ein Lauf, den ein
+ * Test nicht abwartet, bleibt so an seinem Store, und ein Aufruf des
+ * nächsten Tests hängt sich nicht an ihn (W.89).
+ * - `loadAll`: Anfragen während eines Laufs lösen genau einen weiteren Lauf
+ *   aus, falls der laufende keine API-Daten geliefert hat.
+ * - `transfer` (`transferPending`, Nacharbeit 1, Muster `loadAll`): Ein
+ *   Aufruf während eines Laufs in diesem Tab wird nicht übersprungen,
+ *   sondern löst direkt danach genau einen weiteren Lauf aus (sonst blieben
+ *   eben bearbeitete bzw. freigegebene Änderungen bis zum nächsten Auslöser
+ *   liegen). Hält ein anderer Tab den Lock, bleibt es beim Überspringen
+ *   (`ran: false`).
+ */
+interface StoreFlights {
+  loadAll: Flight<void>;
+  transfer: Flight<boolean>;
+}
+const storeFlights = new WeakMap<object, StoreFlights>();
 
-// Single-Flight für transferPending() je Tab (Nacharbeit 1, Muster
-// loadAll): Ein Aufruf während eines Laufs in diesem Tab wird nicht
-// übersprungen, sondern löst direkt danach genau einen weiteren Lauf aus
-// (sonst blieben eben bearbeitete bzw. freigegebene Änderungen bis zum
-// nächsten Auslöser liegen). Hält ein anderer Tab den Lock, bleibt es beim
-// Überspringen (`ran: false`).
-let transferInFlight: Promise<boolean> | null = null;
-let transferRerun = false;
+function flightsOf(store: { dataSource: DataSource }): StoreFlights {
+  let flights = storeFlights.get(store);
+  if (!flights) {
+    flights = {
+      loadAll: createFlight<void>({
+        again: () => store.dataSource !== "api",
+      }),
+      transfer: createFlight<boolean>({ again: (ran) => ran }),
+    };
+    storeFlights.set(store, flights);
+  }
+  return flights;
+}
 
 /**
  * Ergebnis des Anstoßens einer Übertragung (Entscheidungen, 12.6):
@@ -250,22 +271,7 @@ export const useRecipeStore = defineStore("recipe", {
      * `cache` nur mit tatsächlich gelesenen Cache-Daten, sonst `none`.
      */
     loadAll(): Promise<void> {
-      if (loadAllInFlight) {
-        loadAllRerun = true;
-        return loadAllInFlight;
-      }
-      loadAllInFlight = (async () => {
-        try {
-          do {
-            loadAllRerun = false;
-            await this.loadAllOnce();
-          } while (loadAllRerun && this.dataSource !== "api");
-        } finally {
-          loadAllInFlight = null;
-          loadAllRerun = false;
-        }
-      })();
-      return loadAllInFlight;
+      return flightsOf(this).loadAll.run(() => this.loadAllOnce());
     },
 
     /** Lädt neu, wenn die Daten (noch) nicht von der API stammen. */
@@ -284,28 +290,13 @@ export const useRecipeStore = defineStore("recipe", {
      *
      * Liefert `true`, wenn ein Lauf dieses Tabs die Anfrage abgedeckt hat,
      * `false`, wenn ein anderer Tab den Lock hielt. Ein Aufruf während eines
-     * Laufs dieses Tabs bekommt einen Nachlauf (`transferRerun`).
+     * Laufs dieses Tabs bekommt einen Nachlauf (`StoreFlights.transfer`).
      */
     transferPending(): Promise<boolean> {
-      if (transferInFlight) {
-        transferRerun = true;
-        return transferInFlight;
-      }
-      transferInFlight = (async () => {
-        try {
-          let ran: boolean;
-          do {
-            transferRerun = false;
-            ran = (await withTransferLock(() => this.transferPendingLocked()))
-              .ran;
-          } while (ran && transferRerun);
-          return ran;
-        } finally {
-          transferInFlight = null;
-          transferRerun = false;
-        }
-      })();
-      return transferInFlight;
+      return flightsOf(this).transfer.run(
+        async () =>
+          (await withTransferLock(() => this.transferPendingLocked())).ran,
+      );
     },
 
     /** Übertragung anstoßen, nur mit gültiger Sitzung (`TransferKick`). */

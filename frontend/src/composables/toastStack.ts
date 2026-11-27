@@ -1,4 +1,5 @@
 import { computed, nextTick, ref } from "vue";
+import { onTestReset } from "@/js/testReset";
 
 /**
  * Sichtbare Toasts (W.80): `useToast` meldet jeden Toast an (`trackToast`)
@@ -67,3 +68,4 @@ export function resetToastStack(): void {
   count.value = 0;
   update();
 }
+onTestReset(resetToastStack);
