@@ -109,21 +109,11 @@ describe("Chunk-Fehler-Handler", () => {
   });
 });
 
-describe("Scroll-Wiederherstellung des Browsers (W.88)", () => {
-  it("Eintrag der Startseite manual (stellt selbst wieder her), andere auto", async () => {
-    expect(history.scrollRestoration).toBe("manual");
-
+describe("Scroll-Wiederherstellung des Browsers (W.99)", () => {
+  it("bleibt auto, auch auf der Startseite (kein manual mehr seit W.99)", async () => {
     await navigate("/favorites");
-    expect(history.scrollRestoration).toBe("auto");
-
-    // Abgebrochene Navigation: Eintrag und Modus bleiben
-    failWith = { error: new Error("abgebrochen"), preloadEvent: false };
     await navigate("/");
     expect(history.scrollRestoration).toBe("auto");
-
-    failWith = null;
-    await navigate("/");
-    expect(history.scrollRestoration).toBe("manual");
   });
 });
 
