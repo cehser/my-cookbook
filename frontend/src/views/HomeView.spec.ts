@@ -31,7 +31,14 @@ const ui = vi.hoisted(() => ({
   setGallerySortBy: () => {},
 }));
 vi.mock("@/store/uiStore", () => ({ useUIStore: () => ui }));
-vi.mock("vue-router", () => ({ useRouter: () => ({ push }) }));
+// Leave-Guard der Startseite (W.88: Scrollposition vor dem Routenwechsel)
+const routeLeave = vi.hoisted(() => ({ guard: null as null | (() => void) }));
+vi.mock("vue-router", () => ({
+  useRouter: () => ({ push }),
+  onBeforeRouteLeave: (guard: () => void) => {
+    routeLeave.guard = guard;
+  },
+}));
 vi.mock("@/composables/useToast", () => ({
   useToast: () => ({ toast: vi.fn() }),
 }));
@@ -225,6 +232,31 @@ describe("HomeView: bleibt beim Wechsel erhalten (KeepAlive, W.79)", () => {
     await back();
     expect(scrollTo).toHaveBeenCalledWith({ top: 640, behavior: "instant" });
     Object.defineProperty(window, "scrollY", { configurable: true, value: 0 });
+    w.unmount();
+  });
+
+  it("Scrollposition vor dem Routenwechsel gilt, nicht die vom Browser gekürzte (W.88)", async () => {
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    const setScrollY = (value: number) =>
+      Object.defineProperty(window, "scrollY", { configurable: true, value });
+    const w = mountHost();
+    await flushPromises();
+    setScrollY(579);
+    routeLeave.guard?.();
+    // Ohne Bottom Nav kürzer: beim Deaktivieren schon gekürzt
+    setScrollY(543);
+    await away();
+    expect(ui.galleryScrollPosition).toBe(579);
+
+    scrollTo.mockClear();
+    await back();
+    expect(scrollTo).toHaveBeenCalledWith({ top: 579, behavior: "instant" });
+
+    // Nächstes Verlassen ohne Guard (Abbau): wieder die aktuelle Position
+    setScrollY(100);
+    await away();
+    expect(ui.galleryScrollPosition).toBe(100);
+    setScrollY(0);
     w.unmount();
   });
 });
