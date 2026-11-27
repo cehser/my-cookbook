@@ -6,12 +6,13 @@ Aufwand: XS ≲ 30 min · S ≲ 1 h · M ≈ 2–4 h · L ≈ 1 Tag+
 Erledigt (Archiv): Sprints 0–3, UX-1 bis UX-7, Sprint 9 (Design-System) → [ui-roadmap-2025-26.md](docs/plans/ui-roadmap-2025-26.md)
 
 ## W — Wartung 🔜
-Projektstandard, Altlasten, Qualitätssicherung und Zuverlässigkeit. Reihenfolge der offenen Punkte: W.102 + W.103; W.21; W.96 zurückgestellt nach Release von PostgreSQL 19.1 (vor dem Umzug Gesamtexport ziehen).
+Projektstandard, Altlasten, Qualitätssicherung und Zuverlässigkeit. Reihenfolge der offenen Punkte: W.102 + W.103; W.104 (nach W.102); W.21; W.96 zurückgestellt nach Release von PostgreSQL 19.1 (vor dem Umzug Gesamtexport ziehen).
 Erledigt (Archiv): W.1, W.2, W.3, W.4, W.5, W.6, W.7, W.8, W.9, W.10, W.11, W.12, W.13, W.14, W.15, W.16, W.17, W.18, W.19, W.20, W.22, W.23, W.25, W.26, W.27, W.28, W.29, W.30, W.31, W.32, W.33, W.34, W.35, W.36, W.37, W.38, W.40, W.41, W.42, W.43, W.45, W.46, W.47, W.48, W.49, W.50, W.52, W.53, W.86, W.87, W.88, W.89, W.90, W.92, W.91, W.93, W.94, W.99, W.100, W.101, W.95 · verworfen: W.39, W.51 → [roadmap-archiv.md](docs/roadmap-archiv.md)
 
 - [ ] W.96 Echtes Seitenverhältnis der Rezeptbilder: Breite und Höhe beim Upload speichern (Migration, Bestand nachtragen), Rezeptkopf nutzt es statt 4:3 ohne Beschnitt; verlinkte Bilder (`imageurl`) bleiben bei 4:3 · M · Opus · zurückgestellt (PO 2026-11-27: 4:3 genügt)
 - [~] W.102 Startseite übernimmt beim ersten Betreten (App auf Favoriten/Suche/Profil gestartet) deren Scrollposition, weil `HomeView.enter()` nur bei gemerkter Position > 0 scrollt; gemerkte Stelle bzw. oben · XS · Opus · Bericht W.95 · 2026-11-27 · [Auftrag](docs/tasks/W.102-startseite-oben-und-loeschtest.md)
 - [~] W.103 Seltener Ausreißer `Recipe.spec.ts` › „Löschen ohne Rückfrage: erst zur Übersicht, dort Toast …“ (einmal rot in voller Suite, nicht reproduziert): Seed festhalten, Ursache beheben · S · Opus · Verifikation W.95 · 2026-11-27 · [Auftrag](docs/tasks/W.102-startseite-oben-und-loeschtest.md)
+- [~] W.104 Brauner Balken nach der Wischgeste (Versuch): Kopfleiste der Rezeptansicht beim `popstate` sofort ausblenden; Annahme: WebKit zeigt im ersten Frame nach der Geste noch ihre Compositing-Ebene; Gerätetest PO · XS · Opus · Diagnose W.101 · nach W.102 · 2026-11-27 · [Auftrag](docs/tasks/W.104-balken-nach-wischgeste.md)
 - [ ] W.21 PostgreSQL 16 → 19: Dump/Restore als Skript mit Zielversion als Parameter (`scripts/pg-major-upgrade.sh`: Backup, Stopp, neues Volume an `/var/lib/postgresql` – ab 18 liegt PGDATA unter `/<major>/docker`, Restore, Gegenprüfung; altes Volume als Rückweg), CI, DB-Tests, Compose-Beispiel und Doku auf 19, Probelauf mit Kopie der Produktivdaten, Checkpoint vor dem Live-Schritt · M · Opus · nach Release von 19.1 (voraussichtlich 2027-02; PG 16 hat Support bis 2028-11) · Server ohne Git-Checkout (Skript per `scp`), vorher Backup laut README
 
 ## U — UX-2
