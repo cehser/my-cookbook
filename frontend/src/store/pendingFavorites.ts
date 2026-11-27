@@ -23,6 +23,7 @@ import { get, update } from "idb-keyval";
 import { isClientError } from "@/api/client";
 import { favoritesApi } from "@/api/favorites";
 import { sameUser } from "@/auth/userId";
+import { onTestReset } from "@/js/testReset";
 
 const KEY_PENDING_FAVORITES = "pendingFavorites";
 
@@ -211,3 +212,4 @@ export async function transferFavorites(
 export function resetPendingFavorites(): void {
   sending = Promise.resolve();
 }
+onTestReset(resetPendingFavorites);

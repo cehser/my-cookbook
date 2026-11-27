@@ -38,6 +38,7 @@ import {
   type QueuedUpload,
   type QueuedUploadPart,
 } from "@/js/draftImages";
+import { onTestReset } from "@/js/testReset";
 
 export interface ImageUploadReport {
   /** Rezepte, deren Bildänderungen vollständig übertragen sind */
@@ -145,14 +146,23 @@ export function uploadQueuedImages(
   handlers: ImageUploadHandlers,
 ): Promise<ImageUploadReport> {
   if (waiting) return waiting;
-  const next = tail.then(() => {
-    waiting = null;
+  const next: Promise<ImageUploadReport> = tail.then(() => {
+    // Nur den eigenen Platz räumen: Nach `onTestReset` kann schon ein
+    // neuer Lauf warten
+    if (waiting === next) waiting = null;
     return run(handlers);
   });
   waiting = next;
   tail = next.catch(() => EMPTY);
   return next;
 }
+
+// Specs (W.93): Der nächste Test reiht sich nicht hinter einen Lauf, den
+// ein früherer nicht abgewartet hat (gebunden an dessen Store)
+onTestReset(() => {
+  tail = Promise.resolve();
+  waiting = null;
+});
 
 /**
  * `fn` in der Reihe der Upload-Läufe ausführen: nach dem laufenden und dem
