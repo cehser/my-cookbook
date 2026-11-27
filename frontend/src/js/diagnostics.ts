@@ -15,6 +15,11 @@
 import { shallowRef, triggerRef } from "vue";
 import type { RouteLocationNormalized, Router } from "vue-router";
 import { onTestReset } from "./testReset";
+import {
+  HEADER_LEAVING_CLASS,
+  headerVariant,
+  lastHeaderHide,
+} from "./leaveHeader";
 
 /** Navigationen im Ringpuffer */
 export const MAX_RECORDS = 5;
@@ -28,6 +33,16 @@ export interface Box {
   bottom: number;
   /** im Viewport sichtbar (Höhe > 0, schneidet den Viewport) */
   visible: boolean;
+  /** per Klasse ausgeblendet (W.104), nur wenn gesetzt */
+  hidden?: true;
+}
+
+/** Ausblenden der Kopfleiste beim Rückweg (W.104) */
+export interface HeaderHideInfo {
+  /** aktive Variante (`stufe1`, `stufe2`) */
+  variant: string;
+  /** ms nach Auslösung des `popstate`, `null` = nicht ausgeblendet */
+  t: number | null;
 }
 
 export interface DiagEvent {
@@ -53,6 +68,8 @@ export interface NavRecord {
   trigger: string;
   from?: string;
   to?: string;
+  /** nur bei `popstate`: hat W.104 die Kopfleiste ausgeblendet? */
+  headerHide?: HeaderHideInfo;
   events: DiagEvent[];
 }
 
@@ -107,10 +124,22 @@ function viewIds(): string | null {
 function box(el: Element | null): Box | null {
   if (!el) return null;
   const r = el.getBoundingClientRect();
-  return {
+  const result: Box = {
     top: round(r.top),
     bottom: round(r.bottom),
     visible: r.height > 0 && r.bottom > 0 && r.top < window.innerHeight,
+  };
+  if (el.classList.contains(HEADER_LEAVING_CLASS)) result.hidden = true;
+  return result;
+}
+
+/** Hat der Router zu diesem `popstate` die Kopfleiste ausgeblendet? */
+function headerHideFor(event: PopStateEvent): HeaderHideInfo {
+  const hide = lastHeaderHide();
+  const own = hide !== null && hide.at >= event.timeStamp;
+  return {
+    variant: hide && own ? hide.variant : headerVariant(),
+    t: own ? round(hide.at - event.timeStamp) : null,
   };
 }
 
@@ -227,16 +256,20 @@ function watchShell(): void {
  * die Auslösung relativ zum Eintrag.
  */
 function onPopstate(event: PopStateEvent): void {
+  let record: NavRecord;
   if (current?.trigger === "router" && currentStart >= event.timeStamp) {
-    current.trigger = "popstate";
+    record = current;
+    record.trigger = "popstate";
     snap(
-      current,
+      record,
       "popstate",
       `nach Router, ausgelöst t=${round(event.timeStamp - currentStart)}`,
     );
   } else {
-    snap(begin("popstate"), "popstate");
+    record = begin("popstate");
+    snap(record, "popstate");
   }
+  record.headerHide = headerHideFor(event);
   startFrames();
 }
 
