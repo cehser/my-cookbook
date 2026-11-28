@@ -18,7 +18,6 @@ import {
   setDiagnosticsEnabled,
 } from "@/js/diagnosticsSwitch";
 import { diagRecords, type NavRecord } from "@/js/diagnostics";
-import { HEADER_VARIANT_KEY, headerVariant } from "@/js/leaveHeader";
 import DiagnosticsPanel from "./DiagnosticsPanel.vue";
 
 const record: NavRecord = {
@@ -46,7 +45,6 @@ describe("DiagnosticsPanel (W.101)", () => {
   });
   afterEach(() => {
     diagRecords.value = [];
-    localStorage.removeItem(HEADER_VARIANT_KEY);
   });
 
   it("aus und ohne Aufzeichnung: nur der Schalter", () => {
@@ -86,26 +84,6 @@ describe("DiagnosticsPanel (W.101)", () => {
     expect(diagRecords.value).toHaveLength(0);
     expect(w.find(".diag-report").exists()).toBe(false);
     w.unmount();
-  });
-
-  it("Schalter Stufe 2 (W.104): Vorgabe aus, speichert je Gerät", async () => {
-    const w = mount(DiagnosticsPanel);
-    const input = w.find<HTMLInputElement>("#header-variant-switch");
-    expect(input.element.checked).toBe(false);
-    expect(headerVariant()).toBe("stufe1");
-
-    await input.setValue(true);
-    expect(localStorage.getItem(HEADER_VARIANT_KEY)).toBe("stufe2");
-    expect(headerVariant()).toBe("stufe2");
-    w.unmount();
-
-    // neu geöffnet: Stand bleibt, aus setzt zurück
-    const again = mount(DiagnosticsPanel);
-    const input2 = again.find<HTMLInputElement>("#header-variant-switch");
-    expect(input2.element.checked).toBe(true);
-    await input2.setValue(false);
-    expect(localStorage.getItem(HEADER_VARIANT_KEY)).toBeNull();
-    again.unmount();
   });
 
   it("Kopieren scheitert: Meldung", async () => {

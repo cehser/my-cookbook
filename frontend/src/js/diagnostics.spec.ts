@@ -11,7 +11,6 @@ import {
   startDiagnostics,
   stopDiagnostics,
 } from "./diagnostics";
-import { HEADER_VARIANT_KEY, hideLeavingHeader } from "./leaveHeader";
 
 // Frames von Hand: jeder Aufruf von `nextFrame` führt die wartenden aus
 let frames: FrameRequestCallback[] = [];
@@ -128,35 +127,6 @@ describe("diagnostics (W.101)", () => {
     });
     const pop = rec.events.find((e) => e.e === "popstate")!;
     expect(pop.d).toMatch(/^nach Router, ausgelöst t=-?\d/);
-  });
-
-  it("W.104: vermerkt Ausblenden der Kopfleiste und Variante je Rückweg", async () => {
-    startDiagnostics(router);
-    // Router blendet beim popstate aus (vor der Zustellung an die Diagnose)
-    const event = new PopStateEvent("popstate");
-    hideLeavingHeader();
-    window.dispatchEvent(event);
-    await router.push("/");
-    flushFrames();
-
-    const rec = diagRecords.value[0]!;
-    expect(rec.headerHide?.variant).toBe("stufe1");
-    expect(rec.headerHide?.t).toBeGreaterThanOrEqual(0);
-    const pop = rec.events.find((e) => e.e === "popstate")!;
-    expect(pop.header).toMatchObject({ hidden: true });
-    expect(JSON.parse(diagnosticsReport()).records[0].headerHide).toEqual(
-      rec.headerHide,
-    );
-
-    // Gegenprobe: Rückweg ohne Ausblenden (Stufe 2 aktiv) → t null
-    localStorage.setItem(HEADER_VARIANT_KEY, "stufe2");
-    clearDiagnostics();
-    showView("recipe-view");
-    window.dispatchEvent(new PopStateEvent("popstate"));
-    const next = diagRecords.value[0]!;
-    expect(next.headerHide).toEqual({ variant: "stufe2", t: null });
-    expect(next.events[0]!.header).not.toHaveProperty("hidden");
-    localStorage.removeItem(HEADER_VARIANT_KEY);
   });
 
   it("enthält keine Pfade bzw. Slugs und ist gültiges JSON", async () => {
