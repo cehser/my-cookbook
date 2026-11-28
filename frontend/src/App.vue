@@ -476,16 +476,6 @@ body.toasts-clear-bar {
   z-index: 1030;
 }
 
-/* W.104 (Versuch): beim Verlassen per Verlauf sofort aus (js/leaveHeader.ts);
-   Stufe 2 zusätzlich ohne Haften (eigene Compositing-Ebene) */
-.view-header.view-header-leaving {
-  visibility: hidden;
-}
-
-.view-header.view-header-released {
-  position: static;
-}
-
 .view-header-title {
   flex: 1;
   font-size: var(--font-size-md);

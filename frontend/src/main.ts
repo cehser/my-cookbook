@@ -19,6 +19,13 @@ app.use(createPinia());
 
 setupSwUpdate(router);
 
+// W.105: Schalter des zurückgebauten Versuchs W.104 (Stufe 2) entfernen
+try {
+  localStorage.removeItem("my-cookbook-header-variant");
+} catch {
+  // ohne localStorage nichts zu entfernen
+}
+
 // Global Vue error handler — prevents white screen on render errors
 app.config.errorHandler = (err, instance, info) => {
   console.error(`[Vue Error] ${info}:`, err);
